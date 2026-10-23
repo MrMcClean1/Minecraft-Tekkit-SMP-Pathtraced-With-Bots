@@ -158,6 +158,8 @@ public class BuildAlphaPack {
     static BufferedImage chest(BufferedImage at, boolean dbl) throws IOException {
         BufferedImage im = base(dbl ? "entity/chest/normal_double.png" : "entity/chest/normal.png");
         int w = dbl ? 30 : 14, d = 14;
+        // Alpha's chest was a plain block with the latch drawn on its front: no knob sticking out (1.12.2's 2x4x1 box at 0,0).
+        for (int y = 0; y < 5; y++) for (int x = 0; x < 6; x++) im.setRGB(x, y, 0);
         BufferedImage top = strip(at, dbl ? new int[]{25, 25} : new int[]{25}, 1, 14), side = strip(at, new int[]{26}, 0, 16),
             front = strip(at, dbl ? new int[]{41, 42} : new int[]{27}, 0, 16), back = strip(at, dbl ? new int[]{57, 58} : new int[]{26}, 0, 16);
         for (int part = 0; part < 2; part++) {
