@@ -29,6 +29,7 @@ final class SelfTest {
         FakePlayer p = new FakePlayer(w, new GameProfile(UUID.randomUUID(), "BetaSurvivalTest"));
         p.setPosition(0, 100, 0);
         FoodStats f = p.getFoodStats();
+        check(w.getGameRules().hasRule(Rules.GAMERULE) && Rules.on(w), "gamerule betaSurvival set and on by default");
         // hunger held
         f.setFoodLevel(3);
         mod.playerTick(new TickEvent.PlayerTickEvent(TickEvent.Phase.START, p));
@@ -50,6 +51,13 @@ final class SelfTest {
         check(start.getDuration() == 1, "eating takes no time (duration " + start.getDuration() + ")");
         mod.eaten(new LivingEntityUseItemEvent.Finish(p, pork, 0, pork));
         check(p.getHealth() == 18f, "cooked porkchop heals 4 hearts (health " + p.getHealth() + ", expected 18)");
+        // off in this world: 1.12's own rules again
+        w.getGameRules().setOrCreateGameRule(Rules.GAMERULE, "false");
+        f.setFoodLevel(3);
+        p.setSprinting(true);
+        mod.playerTick(new TickEvent.PlayerTickEvent(TickEvent.Phase.START, p));
+        check(f.getFoodLevel() == 3 && p.isSprinting(), "with the gamerule off, hunger and sprinting are 1.12's (food " + f.getFoodLevel() + ")");
+        w.getGameRules().setOrCreateGameRule(Rules.GAMERULE, "true");
         BetaSurvival.LOG.info("Self test finished: passed {}, failed {}", passed, failed);
         server.initiateShutdown();
     }

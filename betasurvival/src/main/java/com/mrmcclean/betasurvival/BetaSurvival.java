@@ -20,7 +20,8 @@ import org.apache.logging.log4j.Logger;
 
 /**
  * Beta 1.7.3's survival rules on Minecraft 1.12.2 (for Tekkit SMP): no sprinting, no hunger bar, food heals at once
- * (as much as it would have filled), and no healing over time. Each one can be switched off in
+ * (as much as it would have filled), and no healing over time. On by default, per world (Rules: the betaSurvival
+ * gamerule). Each one can be switched off in
  * config/betasurvival.cfg (or Mods > Beta Survival > Config). On a server the server's settings decide; install the
  * mod on clients too so the food bar is hidden and sprinting doesn't flicker.
  */
@@ -34,6 +35,9 @@ public class BetaSurvival {
 
     @Config(modid = MOD_ID, name = MOD_ID)
     public static class Settings {
+        @Config.Comment({"Beta survival in new worlds: on by default. Each world keeps its own choice in the gamerule",
+                "betaSurvival (/gamerule betaSurvival false turns it off there); the Create World screen has a button for it."})
+        public static boolean enabledByDefault = true;
         @Config.Comment("No sprinting, as in Beta.")
         public static boolean noSprinting = true;
         @Config.Comment("No hunger: the food bar is hidden and never goes down, and you never starve.")
@@ -49,6 +53,8 @@ public class BetaSurvival {
     @Mod.EventHandler
     public void preInit(FMLPreInitializationEvent e) {
         MinecraftForge.EVENT_BUS.register(this);
+        MinecraftForge.EVENT_BUS.register(new Rules());
+        Rules.network();
         LOG.info("Beta survival rules: sprint {}, hunger {}, food heals {}, instant eating {}, natural healing {}",
                 Settings.noSprinting ? "off" : "on", Settings.noHunger ? "off" : "on", Settings.foodHeals ? "on" : "off",
                 Settings.instantEating ? "on" : "off", Settings.noNaturalHealing ? "off" : "on");
@@ -67,7 +73,7 @@ public class BetaSurvival {
 
     @SubscribeEvent
     public void playerTick(TickEvent.PlayerTickEvent e) {
-        if (e.phase != TickEvent.Phase.START) return;
+        if (e.phase != TickEvent.Phase.START || !Rules.on(e.player.world)) return;
         EntityPlayer p = e.player;
         if (Settings.noSprinting && p.isSprinting()) p.setSprinting(false);
         if (p.world.isRemote || p.capabilities.isCreativeMode) return;
@@ -88,12 +94,13 @@ public class BetaSurvival {
 
     @SubscribeEvent
     public void eatStart(LivingEntityUseItemEvent.Start e) {
-        if (Settings.instantEating && e.getEntityLiving() instanceof EntityPlayer && e.getItem().getItem() instanceof ItemFood) e.setDuration(1);
+        if (Settings.instantEating && e.getEntityLiving() instanceof EntityPlayer && e.getItem().getItem() instanceof ItemFood
+                && Rules.on(e.getEntityLiving().world)) e.setDuration(1);
     }
 
     @SubscribeEvent
     public void eaten(LivingEntityUseItemEvent.Finish e) {
-        if (!Settings.foodHeals || !(e.getEntityLiving() instanceof EntityPlayer)) return;
+        if (!Settings.foodHeals || !(e.getEntityLiving() instanceof EntityPlayer) || !Rules.on(e.getEntityLiving().world)) return;
         EntityPlayer p = (EntityPlayer) e.getEntityLiving();
         ItemStack s = e.getItem();
         if (p.world.isRemote || !(s.getItem() instanceof ItemFood)) return;

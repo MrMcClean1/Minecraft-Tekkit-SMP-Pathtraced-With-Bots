@@ -2,7 +2,12 @@
 
 Beta 1.7.3's survival rules for Tekkit SMP (2025): no sprinting, no hunger bar, food heals at once (as much as it
 would have filled the bar: cooked porkchop 4 hearts, as in Beta), eating takes no time, and no healing over time.
-Each is a setting in `config/betasurvival.cfg` (or Mods > Beta Survival > Config). Install it on the server and on
+Optional, on by default: each world keeps its own choice in the gamerule `betaSurvival` (the Create World screen has
+a "Beta survival: ON" button; `/gamerule betaSurvival false` turns it off later), and the config's `enabledByDefault`
+is the default for new worlds. Each rule is a setting in `config/betasurvival.cfg` (or Mods > Beta Survival > Config).
+
+While you hold food, the hearts it would give back flash on your health bar (like AppleSkin, and the Beta pack's
+Apple Slices, which is already its newest version, 1.0.2). Install it on the server and on
 every client (the client side hides the food bar and the sprint key).
 
 Build: `gradle build` (RetroFuturaGradle, CleanroomMC's ForgeDevEnv template; Gradle runs on Java 17+, the mod
