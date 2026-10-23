@@ -1,0 +1,56 @@
+package com.mrmcclean.betasurvival;
+
+import com.mojang.authlib.GameProfile;
+import net.minecraft.init.Items;
+import net.minecraft.item.ItemStack;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.util.FoodStats;
+import net.minecraft.world.WorldServer;
+import net.minecraftforge.common.util.FakePlayer;
+import net.minecraftforge.event.entity.living.LivingEntityUseItemEvent;
+import net.minecraftforge.fml.common.ObfuscationReflectionHelper;
+import net.minecraftforge.fml.common.gameevent.TickEvent;
+
+import java.util.UUID;
+
+/** -Dbetasurvival.selftest=true on a server: checks the rules on a stand-in player, logs PASS / FAIL, stops the server. */
+final class SelfTest {
+    private SelfTest() {}
+
+    static int passed, failed;
+
+    private static void check(boolean ok, String what) {
+        if (ok) passed++; else failed++;
+        BetaSurvival.LOG.info("Self test: {} {}", ok ? "PASS" : "FAIL", what);
+    }
+
+    static void run(MinecraftServer server, BetaSurvival mod) {
+        WorldServer w = server.getWorld(0);
+        FakePlayer p = new FakePlayer(w, new GameProfile(UUID.randomUUID(), "BetaSurvivalTest"));
+        p.setPosition(0, 100, 0);
+        FoodStats f = p.getFoodStats();
+        // hunger held
+        f.setFoodLevel(3);
+        mod.playerTick(new TickEvent.PlayerTickEvent(TickEvent.Phase.START, p));
+        float sat = ObfuscationReflectionHelper.getPrivateValue(FoodStats.class, f, "field_75125_b");
+        check(f.getFoodLevel() == BetaSurvival.KEPT_FOOD && sat == 0f, "food held at " + BetaSurvival.KEPT_FOOD + ", no saturation (got " + f.getFoodLevel() + ", " + sat + ")");
+        // sprinting stopped
+        p.setSprinting(true);
+        mod.playerTick(new TickEvent.PlayerTickEvent(TickEvent.Phase.START, p));
+        check(!p.isSprinting(), "sprinting stopped");
+        // no natural healing: 1.12's food update for 400 ticks at the kept level
+        p.setHealth(10f);
+        for (int i = 0; i < 400; i++) { mod.playerTick(new TickEvent.PlayerTickEvent(TickEvent.Phase.START, p)); f.onUpdate(p); }
+        check(p.getHealth() == 10f, "no healing over 20 s (health " + p.getHealth() + " of 10)");
+        check(p.getFoodStats().getFoodLevel() > 0, "never starves");
+        // food heals at once
+        ItemStack pork = new ItemStack(Items.COOKED_PORKCHOP);
+        LivingEntityUseItemEvent.Start start = new LivingEntityUseItemEvent.Start(p, pork, 32);
+        mod.eatStart(start);
+        check(start.getDuration() == 1, "eating takes no time (duration " + start.getDuration() + ")");
+        mod.eaten(new LivingEntityUseItemEvent.Finish(p, pork, 0, pork));
+        check(p.getHealth() == 18f, "cooked porkchop heals 4 hearts (health " + p.getHealth() + ", expected 18)");
+        BetaSurvival.LOG.info("Self test finished: passed {}, failed {}", passed, failed);
+        server.initiateShutdown();
+    }
+}
