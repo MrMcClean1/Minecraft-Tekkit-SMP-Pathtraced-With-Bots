@@ -17,12 +17,12 @@ public final class HideFoodBar {
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void overlay(RenderGameOverlayEvent.Pre e) {
-        if (BetaSurvival.Settings.noHunger && e.getType() == RenderGameOverlayEvent.ElementType.FOOD) e.setCanceled(true);
+        if (BetaSurvival.Settings.noHunger && e.getType() == RenderGameOverlayEvent.ElementType.FOOD && com.mrmcclean.betasurvival.Rules.clientOn) e.setCanceled(true);
     }
 
     @SubscribeEvent
     public static void tick(TickEvent.ClientTickEvent e) {
-        if (e.phase != TickEvent.Phase.START || !BetaSurvival.Settings.noSprinting) return;
+        if (e.phase != TickEvent.Phase.START || !BetaSurvival.Settings.noSprinting || !com.mrmcclean.betasurvival.Rules.clientOn) return;
         Minecraft mc = Minecraft.getMinecraft();
         if (mc.gameSettings == null) return;
         KeyBinding.setKeyBindState(mc.gameSettings.keyBindSprint.getKeyCode(), false);
