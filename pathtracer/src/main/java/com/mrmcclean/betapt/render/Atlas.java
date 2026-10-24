@@ -1,0 +1,186 @@
+package com.mrmcclean.betapt.render;
+
+import com.mrmcclean.betapt.BetaPT;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.client.renderer.texture.TextureMap;
+import org.lwjgl.BufferUtils;
+import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL12;
+import org.lwjgl.opengl.GL30;
+
+import java.nio.ByteBuffer;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * 1.12 packs every block texture into one big atlas (TextureMap, often 4096 or 8192 pixels square with 200 mods),
+ * wherever each fits, at whatever size the texture is. The tracers want a grid instead: 16 tiles wide, one 16 x 16
+ * tile per texture (tile t at column t % 16, row t / 16), as Beta's terrain.png was. This builds that grid on the GPU
+ * (a framebuffer blit per texture, scaled to the tile; 128 tiles wide, as 20,000 textures 16 wide would be taller than
+ * the 16384 pixels a GPU texture can be), keeps the animated ones (water, lava, fire, portals, modded
+ * machines) copied over every other frame, and answers "which tile is under this texture coordinate" for the block
+ * table, which reads the block models' texture coordinates.
+ */
+public final class Atlas {
+    private Atlas() {}
+
+    /** Highest block ID + 1 the tracers handle: 12 bits, as 1.12 (and Forge) allows 4096 block IDs. */
+    public static final int MAX_ID = 4096;
+    /** Pixels per tile in the grid, and tiles per row (a power of two: the shaders split a tile number by bits). */
+    public static final int TILE = 16, COLS = 128, SHIFT = 7;
+    /** The grid texture (0 = not built), its rows of 16 tiles. */
+    public static int gridTexture;
+    public static int gridRows = 1;
+    /** Set when the game atlas was rebuilt (resource reload, F3+T): the palette and table are rebuilt with it. */
+    public static volatile boolean stale;
+
+    private static int builtAtlas, builtW, builtH, readFbo, drawFbo, frame;
+    private static int[] copies = new int[0]; // per animated tile: srcX, srcY, srcW, srcH, dstX, dstY
+    private static int copyCount;
+    private static int[] cells;               // grid tile per 8 x 8 atlas pixels, -1 none
+    private static int cellsW, cellsH;
+    private static final java.util.IdentityHashMap<TextureAtlasSprite, Integer> TILES = new java.util.IdentityHashMap<>();
+    private static final java.util.HashMap<String, Integer> BY_NAME = new java.util.HashMap<>();
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, TextureAtlasSprite> sprites(TextureMap map) {
+        return net.minecraftforge.fml.common.ObfuscationReflectionHelper.getPrivateValue(TextureMap.class, map, "field_94252_e"); // mapUploadedSprites
+    }
+
+    /** Builds the grid from the block atlas. Returns its RGBA pixels (COLS * 16 wide, gridRows * 16 high), read back for the CPU side. */
+    public static ByteBuffer build(Minecraft mc) {
+        TextureMap map = mc.getTextureMapBlocks();
+        int atlas = map.getGlTextureId();
+        int prev = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
+        GL11.glBindTexture(GL11.GL_TEXTURE_2D, atlas);
+        int aw = GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_WIDTH);
+        int ah = GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_HEIGHT);
+        GL11.glBindTexture(GL11.GL_TEXTURE_2D, prev);
+        builtAtlas = atlas; builtW = aw; builtH = ah; stale = false;
+
+        List<TextureAtlasSprite> list = new ArrayList<>(sprites(map).values());
+        list.sort((a, b) -> a.getIconName().compareTo(b.getIconName()));
+        TextureAtlasSprite missing = map.getMissingSprite();
+        list.remove(missing);
+        list.add(0, missing); // tile 0: the purple "no texture" square
+        TILES.clear(); BY_NAME.clear();
+        int n = list.size();
+        gridRows = Math.max(1, (n + COLS - 1) / COLS);
+        int gw = COLS * TILE, gh = gridRows * TILE;
+        cellsW = Math.max(1, aw / 8); cellsH = Math.max(1, ah / 8);
+        cells = new int[cellsW * cellsH];
+        java.util.Arrays.fill(cells, -1);
+
+        if (gridTexture == 0) gridTexture = GL11.glGenTextures();
+        GL11.glBindTexture(GL11.GL_TEXTURE_2D, gridTexture);
+        GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA8, gw, gh, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, (ByteBuffer) null);
+        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_NEAREST);
+        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_NEAREST);
+        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL12.GL_TEXTURE_MAX_LEVEL, 0);
+        GL11.glBindTexture(GL11.GL_TEXTURE_2D, prev);
+
+        int[] cp = new int[n * 6];
+        int cpn = 0;
+        bindFbos(atlas);
+        for (int t = 0; t < n; t++) {
+            TextureAtlasSprite s = list.get(t);
+            TILES.put(s, t);
+            BY_NAME.put(s.getIconName(), t);
+            int sx = s.getOriginX(), sy = s.getOriginY(), sw = s.getIconWidth(), sh = s.getIconHeight();
+            if (sw <= 0 || sh <= 0 || sx < 0 || sy < 0 || sx + sw > aw || sy + sh > ah) continue;
+            int dx = (t & (COLS - 1)) * TILE, dy = (t >> SHIFT) * TILE;
+            GL30.glBlitFramebuffer(sx, sy, sx + sw, sy + sh, dx, dy, dx + TILE, dy + TILE, GL11.GL_COLOR_BUFFER_BIT, GL11.GL_NEAREST);
+            for (int cy = sy / 8; cy < Math.min(cellsH, (sy + sh + 7) / 8); cy++)
+                for (int cx = sx / 8; cx < Math.min(cellsW, (sx + sw + 7) / 8); cx++) cells[cy * cellsW + cx] = t;
+            if (s.hasAnimationMetadata() || s.getFrameCount() > 1) {
+                cp[cpn * 6] = sx; cp[cpn * 6 + 1] = sy; cp[cpn * 6 + 2] = sw; cp[cpn * 6 + 3] = sh; cp[cpn * 6 + 4] = dx; cp[cpn * 6 + 5] = dy; cpn++;
+            }
+        }
+        unbindFbos();
+        copies = cp; copyCount = cpn;
+
+        ByteBuffer px = BufferUtils.createByteBuffer(gw * gh * 4);
+        GL11.glBindTexture(GL11.GL_TEXTURE_2D, gridTexture);
+        GL11.glPixelStorei(GL11.GL_PACK_ALIGNMENT, 1);
+        GL11.glGetTexImage(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, px);
+        GL11.glBindTexture(GL11.GL_TEXTURE_2D, prev);
+        BetaPT.LOGGER.info("Block textures: {} sprites from the {}x{} atlas into a {}x{} grid ({} animated)", n, aw, ah, gw, gh, cpn);
+        if (Boolean.getBoolean("betapt.debugAtlas")) dump(px, gw, gh);
+        return px;
+    }
+
+    private static int prevRead, prevDraw;
+
+    private static void bindFbos(int atlas) {
+        if (readFbo == 0) { readFbo = GL30.glGenFramebuffers(); drawFbo = GL30.glGenFramebuffers(); }
+        prevRead = GL11.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
+        prevDraw = GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
+        GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, readFbo);
+        GL30.glFramebufferTexture2D(GL30.GL_READ_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT0, GL11.GL_TEXTURE_2D, atlas, 0);
+        GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, drawFbo);
+        GL30.glFramebufferTexture2D(GL30.GL_DRAW_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT0, GL11.GL_TEXTURE_2D, gridTexture, 0);
+    }
+
+    private static void unbindFbos() {
+        GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, prevRead);
+        GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, prevDraw);
+    }
+
+    /** The grid tile a block model's texture coordinate lands on (the atlas's u, v), or -1. */
+    public static int tileAtUV(double u, double v) {
+        if (cells == null || u < 0 || v < 0 || u >= 1 || v >= 1) return -1;
+        return cells[(int) (v * cellsH) * cellsW + (int) (u * cellsW)];
+    }
+
+    /** The grid tile of a sprite (-1 if it isn't in the block atlas). */
+    public static int tileOf(TextureAtlasSprite s) {
+        Integer t = s == null ? null : TILES.get(s);
+        return t == null ? -1 : t;
+    }
+
+    /** The grid tile of a texture by name ("minecraft:blocks/grass_side_overlay"), -1 if none. */
+    public static int tileOf(String name) {
+        Integer t = BY_NAME.get(name);
+        return t == null ? -1 : t;
+    }
+
+    /** The animated tiles in the grid: x, y per tile. */
+    public static int[] animatedTiles() {
+        int[] out = new int[copyCount * 2];
+        for (int i = 0; i < copyCount; i++) { out[i * 2] = copies[i * 6 + 4]; out[i * 2 + 1] = copies[i * 6 + 5]; }
+        return out;
+    }
+
+    /** The texture the tracers sample, with the animated tiles copied over from the game atlas every other frame. */
+    public static int terrainTexture(Minecraft mc) {
+        int atlas = mc.getTextureMapBlocks().getGlTextureId();
+        if (gridTexture == 0) return atlas;
+        if ((frame & 31) == 0 && (atlas != builtAtlas
+                || org.lwjgl.opengl.GL45.glGetTextureLevelParameteri(atlas, 0, GL11.GL_TEXTURE_WIDTH) != builtW
+                || org.lwjgl.opengl.GL45.glGetTextureLevelParameteri(atlas, 0, GL11.GL_TEXTURE_HEIGHT) != builtH)) stale = true;
+        if (stale) { frame++; return gridTexture; }
+        if ((frame++ & 1) == 0 && copyCount > 0) {
+            bindFbos(atlas);
+            for (int i = 0; i < copyCount; i++) {
+                int sx = copies[i * 6], sy = copies[i * 6 + 1], sw = copies[i * 6 + 2], sh = copies[i * 6 + 3], dx = copies[i * 6 + 4], dy = copies[i * 6 + 5];
+                GL30.glBlitFramebuffer(sx, sy, sx + sw, sy + sh, dx, dy, dx + TILE, dy + TILE, GL11.GL_COLOR_BUFFER_BIT, GL11.GL_NEAREST);
+            }
+            unbindFbos();
+        }
+        return gridTexture;
+    }
+
+    private static void dump(ByteBuffer px, int w, int h) {
+        try {
+            java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(w, h, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++) {
+                    int o = (y * w + x) * 4;
+                    img.setRGB(x, y, (px.get(o + 3) & 255) << 24 | (px.get(o) & 255) << 16 | (px.get(o + 1) & 255) << 8 | (px.get(o + 2) & 255));
+                }
+            javax.imageio.ImageIO.write(img, "png", new java.io.File(Minecraft.getMinecraft().gameDir, "betapt-grid.png"));
+        } catch (Throwable t) { BetaPT.LOGGER.warn("grid dump failed", t); }
+    }
+}
