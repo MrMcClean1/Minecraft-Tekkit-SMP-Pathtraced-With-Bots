@@ -15,7 +15,7 @@ import java.util.Properties;
  */
 public final class BetaPTConfig {
     public static boolean startEnabled = true;
-    public static boolean borderless = false; // fullscreen windowed on the primary monitor
+    public static boolean borderless = true; // fullscreen windowed on the primary monitor (1.12: the window is made the screen's size, without borders)
 
     // Automated test run: load a fixed world, look a fixed way, measure, screenshot, quit.
     public static boolean autotest = false;

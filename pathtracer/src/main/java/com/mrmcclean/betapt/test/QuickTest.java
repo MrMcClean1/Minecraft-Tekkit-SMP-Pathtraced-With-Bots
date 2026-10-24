@@ -45,8 +45,17 @@ public final class QuickTest {
                 }
                 String[] near = {"setblock -3 4 5 chest 2", "setblock -1 4 5 crafting_table", "setblock 0 4 5 furnace 2", "setblock 1 4 5 red_flower",
                         "setblock 2 4 5 tallgrass 1", "setblock 3 4 5 torch", "setblock 4 4 5 oak_stairs", "setblock 5 4 5 stone_slab", "setblock -5 4 5 fence",
-                        "setblock -6 4 5 glowstone", "fill -6 3 11 6 3 13 water", "setblock 6 4 6 lava"};
+                        "setblock -6 4 5 glowstone",  "fill -6 3 11 6 3 13 water", "setblock 6 4 6 lava"};
                 for (String x : near) sv.getCommandManager().executeCommand(sv, at.apply(x));
+                // a modded fluid (BuildCraft's oil in Tekkit), placed through the fluid registry
+                for (String fn : new String[]{"oil", "crude_oil", "oil_heat_0"}) {
+                    net.minecraftforge.fluids.Fluid fl = net.minecraftforge.fluids.FluidRegistry.getFluid(fn);
+                    if (fl == null || fl.getBlock() == null) continue;
+                    for (int dx = 0; dx < 2; dx++) for (int dz = 0; dz < 2; dz++)
+                        pl.world.setBlockState(new net.minecraft.util.math.BlockPos(bx - 3 + dx, by, bz + 3 + dz), fl.getBlock().getDefaultState());
+                    BetaPT.LOGGER.info("QUICKTEST placed fluid {} ({})", fn, fl.getBlock().getRegistryName());
+                    break;
+                }
                 pl.connection.setPlayerLocation(bx + 0.5, by + 1, bz + 0.5, 0f, 20f);
             });
         } else if (state == 2 && ++ticks == 200) {
