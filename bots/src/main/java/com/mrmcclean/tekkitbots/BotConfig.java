@@ -1,0 +1,122 @@
+package com.mrmcclean.tekkitbots;
+
+import net.minecraftforge.common.config.Configuration;
+
+import java.io.File;
+
+/**
+ * config/tekkitbots.cfg. Defaults suit single player on a PC; the "scaling" section is what a server (or a
+ * Raspberry Pi) turns down: how many bots, how often they think, how far they look, how many chunks each keeps loaded.
+ */
+public final class BotConfig {
+    private BotConfig() {}
+
+    public static Configuration cfg;
+
+    // general
+    public static boolean enabled = true;
+    public static int autoSpawn = 3;            // bots that join a world on their own (single player and servers)
+    public static int maxBots = 8;
+    public static String[] names = {"Ash", "Bea", "Cody", "Dana", "Eli", "Fern", "Gus", "Hana", "Ivo", "June", "Kip", "Lena"};
+    public static boolean announceJoin = true;
+
+    // scaling
+    public static int thinkInterval = 5;        // ticks between a bot's decisions (its moves still run every tick)
+    public static int tickBudgetMicros = 4000;  // all bots' thinking per server tick; the rest waits for the next tick
+    public static int pathNodes = 6000;         // most nodes one path search may look at
+    public static int scanRadius = 16;          // blocks around a bot it looks at for ores, trees and the like
+    public static int scanInterval = 40;
+    public static int chunkRadius = 2;          // chunks each bot keeps loaded around itself (0: load like a real player)
+    public static boolean idleWhenAlone = false; // bots with no real player in their dimension wait (servers)
+
+    // behaviour
+    public static boolean fairVision = true;    // bots only "see" ores that touch air (no x-ray)
+    public static boolean allowBreak = true;
+    public static boolean allowPlace = true;
+    public static boolean useContainers = true;
+    public static boolean pvp = false;          // bots may fight players of enemy factions
+    public static boolean selfDefense = true;   // bots hit back at a player who attacks them (needs pvp for players)
+    public static boolean skipNightWithoutBots = true; // the night passes when every real player sleeps
+    public static boolean shareQuestsInTeam = true;
+
+    // chat
+    public static int hearingRadius = 32;       // bots hear chat this close (and anything with their name in it)
+    public static boolean proximityChat = false; // real players' chat only reaches players this close too (servers)
+    public static int proximityRadius = 64;
+    public static int chattiness = 50;          // 0 quiet, 100 talks a lot
+    public static boolean botProximity = true;  // what a bot says only reaches players and bots within botChatRadius
+    public static int botChatRadius = 48;
+    public static boolean botsTalkToBots = true; // bots hear each other: questions, requests and orders between them
+
+    // optional local language model (chat wording only; everything else stays scripted)
+    public static String llmMode = "auto";       // auto: on in single player, off on a dedicated server; on; off
+    public static boolean llmAutoPull = true;    // ask Ollama to download the model if it's missing
+    public static String llmApi = "ollama";     // "ollama" (/api/chat) or "openai" (LM Studio, llama.cpp server: /v1/chat/completions)
+    public static String llmUrl = "http://localhost:11434";
+    public static String llmModel = "qwen3.5:9b";
+    public static int llmTimeoutMs = 8000;
+    public static int llmMaxPerMinute = 20;
+
+    // protection
+    public static boolean protectClaims = true;
+    public static boolean protectPlayerBuilds = true; // bots never break or take from what someone else placed
+    public static int rollbackEntries = 50000;
+    public static int claimsPerMember = 16;
+
+    public static void load(File file) {
+        cfg = new Configuration(file);
+        cfg.load();
+        String g = "general", s = "scaling", b = "behaviour", c = "chat", p = "protection";
+        enabled = cfg.getBoolean("enabled", g, enabled, "Bots at all.");
+        autoSpawn = cfg.getInt("autoSpawn", g, autoSpawn, 0, 64, "Bots that join each world by themselves.");
+        maxBots = cfg.getInt("maxBots", g, maxBots, 0, 64, "Most bots at once (/bot spawn stops there).");
+        names = cfg.getStringList("names", g, names, "Names new bots take, in order.");
+        announceJoin = cfg.getBoolean("announceJoin", g, announceJoin, "Bots say hello when they join.");
+
+        thinkInterval = cfg.getInt("thinkInterval", s, thinkInterval, 1, 100, "Ticks between a bot's decisions.");
+        tickBudgetMicros = cfg.getInt("tickBudgetMicros", s, tickBudgetMicros, 200, 50000, "Microseconds of bot thinking per server tick (all bots).");
+        pathNodes = cfg.getInt("pathNodes", s, pathNodes, 200, 100000, "Most blocks one path search looks at.");
+        scanRadius = cfg.getInt("scanRadius", s, scanRadius, 4, 48, "How far bots look around (blocks).");
+        scanInterval = cfg.getInt("scanInterval", s, scanInterval, 5, 400, "Ticks between looks around.");
+        chunkRadius = cfg.getInt("chunkRadius", s, chunkRadius, 0, 8, "Chunks loaded around each bot; 0 = like a real player (the whole view distance).");
+        idleWhenAlone = cfg.getBoolean("idleWhenAlone", s, idleWhenAlone, "Bots wait while no real player is in their dimension.");
+
+        fairVision = cfg.getBoolean("fairVision", b, fairVision, "Bots only notice ores and blocks that touch air.");
+        allowBreak = cfg.getBoolean("allowBreak", b, allowBreak, "Bots may break blocks.");
+        allowPlace = cfg.getBoolean("allowPlace", b, allowPlace, "Bots may place blocks.");
+        useContainers = cfg.getBoolean("useContainers", b, useContainers, "Bots may use chests, furnaces and machines.");
+        pvp = cfg.getBoolean("pvp", b, pvp, "Bots may fight players of enemy factions.");
+        selfDefense = cfg.getBoolean("selfDefense", b, selfDefense, "Bots hit back at players who attack them (only with pvp on).");
+        skipNightWithoutBots = cfg.getBoolean("skipNightWithoutBots", b, skipNightWithoutBots, "Night passes once every real player sleeps.");
+        shareQuestsInTeam = cfg.getBoolean("shareQuestsInTeam", b, shareQuestsInTeam, "A quest done by one member counts for the whole faction.");
+
+        hearingRadius = cfg.getInt("hearingRadius", c, hearingRadius, 4, 1000, "Bots hear chat this close (and anything that names them).");
+        proximityChat = cfg.getBoolean("proximityChat", c, proximityChat, "Players' chat only reaches players within proximityRadius.");
+        proximityRadius = cfg.getInt("proximityRadius", c, proximityRadius, 8, 10000, "Proximity chat range in blocks.");
+        chattiness = cfg.getInt("chattiness", c, chattiness, 0, 100, "How much bots talk.");
+        botProximity = cfg.getBoolean("botProximity", c, botProximity, "Proximity chat for bots: what they say only reaches players and bots within botChatRadius.");
+        botChatRadius = cfg.getInt("botChatRadius", c, botChatRadius, 4, 10000, "How far a bot's voice carries (blocks).");
+        botsTalkToBots = cfg.getBoolean("botsTalkToBots", c, botsTalkToBots, "Bots hear each other and answer questions, requests and orders from other bots.");
+
+        String l = "localmodel";
+        cfg.setCategoryComment(l, "Optional: a model running on this computer (Ollama or LM Studio) words the bots' chat and reads requests the script doesn't understand. No internet service, no tokens. If it isn't running the bots use their scripted chat.");
+        llmMode = cfg.getString("mode", l, llmMode, "auto (on in single player, off on servers), on, or off.", new String[]{"auto", "on", "off"});
+        llmAutoPull = cfg.getBoolean("autoPull", l, llmAutoPull, "Ask Ollama to download the model the first time if it isn't there (about 6.6 GB for qwen3.5:9b).");
+        llmApi = cfg.getString("api", l, llmApi, "ollama or openai (LM Studio, llama.cpp server).");
+        llmUrl = cfg.getString("url", l, llmUrl, "Where the model server is (Ollama 11434, LM Studio 1234).");
+        llmModel = cfg.getString("model", l, llmModel, "The model's name on that server.");
+        llmTimeoutMs = cfg.getInt("timeoutMs", l, llmTimeoutMs, 500, 60000, "Longer than this and the bot answers from its script.");
+        llmMaxPerMinute = cfg.getInt("maxPerMinute", l, llmMaxPerMinute, 1, 600, "Most model calls a minute (all bots).");
+
+        protectClaims = cfg.getBoolean("protectClaims", p, protectClaims, "Only a faction (and its allies) builds in its claims.");
+        protectPlayerBuilds = cfg.getBoolean("protectPlayerBuilds", p, protectPlayerBuilds, "Bots never break or take from blocks other players placed.");
+        rollbackEntries = cfg.getInt("rollbackEntries", p, rollbackEntries, 1000, 1000000, "Bot block changes kept for /bot rollback.");
+        claimsPerMember = cfg.getInt("claimsPerMember", p, claimsPerMember, 1, 1000, "Chunks a faction may claim per member.");
+        if (cfg.hasChanged()) cfg.save();
+    }
+
+    public static boolean hasName(String n) {
+        for (String s : names) if (s.equalsIgnoreCase(n)) return true;
+        return false;
+    }
+}

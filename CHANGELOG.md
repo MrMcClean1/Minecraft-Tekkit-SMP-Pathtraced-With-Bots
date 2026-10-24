@@ -1,0 +1,41 @@
+# Changelog
+
+## v0.1.0 (October 2026)
+
+First public version.
+
+### Tekkit Path Tracer 0.1.0
+
+- **The traced world:** every block state's shape and textures are read from its baked model, so modded blocks trace the way they look.
+  - Water, lava and modded fluids appear in their own colours.
+  - Biome grass and leaf colours, sky, sun, moon and clouds.
+  - Block lights take their texture's colour.
+- **Blocks whose look comes from their tile entity:** Forge Multipart and microblocks, ProjectRed, Chisels & Bits, Charset, and machine facings. These are read from the world block by block into spare rows of the block table.
+- **Traced mobs and tile entities:** chests, signs and modded machines' moving parts. These are model boxes recorded from Minecraft's renderers each frame, plus quads that renderers, items and display lists draw directly. They cast shadows and show in reflections.
+- **Two tracers with the same denoiser and AMD FSR 3.1 upscaling:** Vulkan hardware ray tracing (the default where available) and OpenGL 4.3 compute.
+- **Fog:** starts at 1.12's distance.
+- **Keys:** keys that clash with another mod's move to free ones at first start.
+- **The window:** a normal window that fills the screen.
+- **The pack test:** start-up, a block gallery compared with Minecraft's renderer, lights, mobs and tile entities, menus at every GUI scale, key clashes, presets, and every dimension.
+- **Not on 1.12 yet:** the traced first-person hand, traced light on particles and rain, and LabPBR resource packs.
+
+### Tekkit Bots 0.1.0
+
+- **Joining:** bots join as real players, are saved like players and respawn. Each keeps only 25 chunks loaded.
+- **Getting around:** pathfinding with digging, pillaring, bridging, swimming, ladders and doors.
+- **A planner on the pack's real recipes, smelting and block drops:** chop, mine, branch-mine, craft, smelt, hunt and fill buckets.
+- **Survival:** eat, fight, flee, wear armour, build a hut, sleep, store spare things.
+- **Quests:** a quest book shared with players (`/quests`), with team sharing.
+- **Chat:** orders, item requests, questions, team-ups and trading (ProjectE EMC prices).
+  - Proximity chat.
+  - Bots talk to each other and help each other.
+  - When a player goes through a portal, bots following them go too.
+- **Learning:** how each way of getting things went, danger spots, what each player keeps asking for, personality drift, and shared team knowledge.
+- **Factions, claims and anti-grief:** player-placed blocks are protected, there's a rollback log, and each bot has permissions.
+- **An optional local AI model for chat:** Ollama or LM Studio, `qwen3.5:9b` by default. It's on in single player, off on servers, and bots fall back to scripts when it isn't there.
+- **Scaling settings** for servers and the Raspberry Pi.
+- **The bot test.**
+
+### Beta Survival 1.0.1
+
+- Beta 1.7.3 survival rules for 1.12.2.

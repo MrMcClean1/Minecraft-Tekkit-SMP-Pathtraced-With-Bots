@@ -1,0 +1,458 @@
+package com.mrmcclean.tekkitbots.social;
+
+import com.mrmcclean.tekkitbots.*;
+import com.mrmcclean.tekkitbots.act.Basic;
+import com.mrmcclean.tekkitbots.act.Home;
+import com.mrmcclean.tekkitbots.act.Task;
+import com.mrmcclean.tekkitbots.faction.Factions;
+import com.mrmcclean.tekkitbots.plan.Want;
+import com.mrmcclean.tekkitbots.quest.QuestBook;
+import com.mrmcclean.tekkitbots.trade.Trading;
+import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.item.ItemStack;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.text.ITextComponent;
+import net.minecraft.util.text.TextComponentString;
+import net.minecraft.util.text.TextComponentTranslation;
+import net.minecraftforge.event.ServerChatEvent;
+
+import java.util.*;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Talking: bots say things in chat like players do, hear players near them (or anyone who says their name), and
+ * understand plain requests ("follow me", "bring me 16 iron", "join my team", "trade 4 iron for a diamond").
+ * Anything else goes to the local model, if there is one, or gets a short scripted answer.
+ */
+public final class Chat {
+    private Chat() {}
+
+    // ------------------------------------------------------------------ saying
+
+    public static void say(Bot b, String msg) { say(b, msg, true); }
+
+    /**
+     * A bot speaks. With proximity chat for bots (the default) only players and bots within botChatRadius hear it.
+     * Other bots in range hear it as they'd hear a player (hearable: false for answers to another bot, so two bots
+     * don't talk to each other forever).
+     */
+    public static void say(Bot b, String msg, boolean hearable) {
+        if (b.entity == null || msg == null || msg.isEmpty()) return;
+        ITextComponent line = new TextComponentTranslation("chat.type.text", b.entity.getDisplayName(), msg);
+        net.minecraft.server.MinecraftServer s = BotManager.INSTANCE.server();
+        if (s == null) return;
+        int r = BotConfig.botProximity ? BotConfig.botChatRadius : -1;
+        for (EntityPlayerMP p : s.getPlayerList().getPlayers()) {
+            if (BotManager.INSTANCE.isBot(p)) continue;
+            if (r > 0 && (p.dimension != b.entity.dimension || p.getDistance(b.entity) > r)) continue;
+            p.sendMessage(line);
+        }
+        TekkitBots.LOG.info("<{}> {}", b.name, msg);
+        b.stats.merge("said", 1, Integer::sum);
+        if (!hearable || !BotConfig.botsTalkToBots) return;
+        for (Bot o : new ArrayList<>(BotManager.INSTANCE.all())) {
+            if (o == b || o.entity == null || o.entity.dimension != b.entity.dimension) continue;
+            if (r > 0 && o.entity.getDistance(b.entity) > r) continue;
+            botHeard(o, b, msg);
+        }
+    }
+
+    /** Set while a bot answers another bot: what it says then doesn't go back to bots. */
+    static boolean answeringBot;
+
+    /**
+     * One bot hears another. It acts on requests, orders and questions that name it (or "everyone"), answers
+     * them, and ignores small talk, so bots cooperate without chattering at each other.
+     */
+    static void botHeard(Bot listener, Bot speaker, String msg) {
+        String low = msg.toLowerCase(Locale.ROOT);
+        boolean named = mentions(low, listener.name.toLowerCase(Locale.ROOT));
+        boolean everyone = low.matches(".*\\b(everyone|everybody|anyone|anybody|guys|team)\\b.*");
+        if (!named && !everyone) return;
+        // only teammates (or those it likes) take orders; anyone may ask a question
+        boolean question = msg.trim().endsWith("?");
+        String text = msg.replaceAll("(?i)\\b" + Pattern.quote(listener.name) + "\\b[,:]?", " ").trim();
+        if (everyone && !named) {
+            // "anyone have 3 iron spare?": answer only with the goods, if it has them and the asker is a teammate
+            Matcher m = Pattern.compile("(\\d+)\\s+(.+?)\\s+(?:spare|if)").matcher(low);
+            if (m.find() && Factions.get().sameSide(listener.uuid, speaker.uuid)) {
+                Want w = ItemNames.find(m.group(2));
+                int n = number(m.group(1));
+                if (w != null && com.mrmcclean.tekkitbots.trade.Trading.spare(listener, w) >= n && listener.orders.isEmpty()) {
+                    Bot.Order o = new Bot.Order(Bot.Order.Kind.GIVE, speaker.uuid); o.want = w; o.count = n;
+                    order(listener, o);
+                    answeringBot = true;
+                    try { listener.voice.say(pick(listener, "I've got some, " + speaker.name + ". Coming.", "Here, " + speaker.name + ", I'll bring them.")); }
+                    finally { answeringBot = false; }
+                }
+            }
+            return;
+        }
+        boolean friend = Factions.get().sameSide(listener.uuid, speaker.uuid) || listener.opinion.getOrDefault(speaker.uuid, 0) >= 10;
+        if (!friend && !question) return;
+        answeringBot = true;
+        try { hear(listener, speaker.entity, text, false); } // never "didn't get that" to a bot
+        finally { answeringBot = false; }
+    }
+
+    /** To everyone, or with proximity chat only to players close enough. */
+    public static void deliver(EntityPlayerMP from, ITextComponent line) {
+        net.minecraft.server.MinecraftServer s = BotManager.INSTANCE.server();
+        if (s == null) return;
+        for (EntityPlayerMP p : s.getPlayerList().getPlayers()) {
+            if (BotManager.INSTANCE.isBot(p)) continue;
+            if (BotConfig.proximityChat && (p.dimension != from.dimension || p.getDistance(from) > BotConfig.proximityRadius)) continue;
+            p.sendMessage(line);
+        }
+    }
+
+    // ------------------------------------------------------------------ hearing
+
+    /** A real player said something. */
+    public static void onChat(ServerChatEvent e) {
+        EntityPlayerMP from = e.getPlayer();
+        if (from == null || BotManager.INSTANCE.isBot(from)) return;
+        if (BotConfig.proximityChat) {
+            e.setCanceled(true);
+            deliver(from, e.getComponent());
+            from.sendMessage(e.getComponent());
+        }
+        String msg = e.getMessage();
+        // who's being talked to: named bots, or everyone nearby
+        List<Bot> near = new ArrayList<>(), named = new ArrayList<>();
+        String low = msg.toLowerCase(Locale.ROOT);
+        for (Bot b : BotManager.INSTANCE.all()) {
+            if (b.entity == null) continue;
+            if (mentions(low, b.name.toLowerCase(Locale.ROOT))) named.add(b);
+            else if (b.entity.dimension == from.dimension && b.entity.getDistance(from) <= BotConfig.hearingRadius) near.add(b);
+        }
+        boolean everyone = low.matches(".*\\b(everyone|everybody|all of you|bots|guys|team|y'all|yall)\\b.*");
+        List<Bot> to = !named.isEmpty() ? named : everyone ? near : near.size() == 1 ? near : nearest(near, from);
+        boolean direct = !named.isEmpty() || near.size() == 1;
+        for (Bot b : to) {
+            String text = msg;
+            for (Bot x : named) text = text.replaceAll("(?i)\\b" + Pattern.quote(x.name) + "\\b[,:]?", " ");
+            hear(b, from, text.trim(), direct || everyone);
+        }
+    }
+
+    private static List<Bot> nearest(List<Bot> l, EntityPlayer p) {
+        Bot best = null;
+        double bd = Double.MAX_VALUE;
+        for (Bot b : l) { double d = b.entity.getDistance(p); if (d < bd) { bd = d; best = b; } }
+        // with several around and nobody named, only the nearest answers (and only if it's clearly a request)
+        return best == null ? Collections.emptyList() : Collections.singletonList(best);
+    }
+
+    private static boolean mentions(String text, String name) { return Pattern.compile("\\b" + Pattern.quote(name) + "\\b").matcher(text).find(); }
+
+    /** True while running an action the model chose (so an action it words oddly doesn't go back to the model). */
+    static boolean fromModel;
+
+    private static final Pattern NUM_ITEM = Pattern.compile("(\\d+|a|an|some|one|two|three|four|five|six|eight|ten|sixteen|a stack of|a few)\\s+(.+)");
+
+    /** One bot hears one message. */
+    public static void hear(Bot b, EntityPlayerMP from, String text, boolean addressed) {
+        String t = " " + text.toLowerCase(Locale.ROOT).replaceAll("[?!.,]", " ").replaceAll("\\s+", " ") + " ";
+        UUID who = from.getUniqueID();
+        Voice v = b.voice;
+        int op = b.opinion.getOrDefault(who, 0);
+
+        if (has(t, "stop", "cancel", "never mind", "nevermind", "do your own thing", "you're free", "youre free", "dismissed", "stop following")) {
+            b.orders.clear(); b.stayAt = null;
+            if (b.task != null) { b.task.stop(b); b.task = null; }
+            if (has(t, "stop following", "do your own thing", "free", "dismissed")) b.leader = null;
+            v.reply(from, "ok"); return;
+        }
+        if (has(t, "follow me", "come with me", "follow")) { order(b, new Bot.Order(Bot.Order.Kind.FOLLOW, who)); b.leader = who; v.reply(from, "follow"); return; }
+        if (has(t, "stay here", "wait here", " stay ", " wait ", "hold position")) { b.stayAt = b.body.feet(); order(b, new Bot.Order(Bot.Order.Kind.STAY, who)); v.reply(from, "stay"); return; }
+        if (has(t, "come here", "come to me", "over here", "get over here", " come ")) { order(b, new Bot.Order(Bot.Order.Kind.COME, who)); v.reply(from, "come"); return; }
+        if (has(t, "go home", "head home")) { order(b, new Bot.Order(Bot.Order.Kind.HOME, who)); v.reply(from, b.home() == null ? "nohome" : "ok"); return; }
+        if (has(t, "help me", " help ", "save me", "i'm being attacked", "im being attacked")) { order(b, new Bot.Order(Bot.Order.Kind.HELP, who)); v.reply(from, "help"); return; }
+        if (has(t, "build a house", "build a home", "build a shelter", "build a hut", "build a base", "make a house", "build yourself")) { order(b, new Bot.Order(Bot.Order.Kind.BUILD, who)); v.reply(from, "ok"); return; }
+        if (has(t, " explore", "go exploring", "scout")) { order(b, new Bot.Order(Bot.Order.Kind.EXPLORE, who)); v.reply(from, "ok"); return; }
+        if (has(t, "go to bed", "go to sleep", " sleep ")) { order(b, new Bot.Order(Bot.Order.Kind.SLEEP, who)); v.reply(from, "ok"); return; }
+        if (has(t, "set home here", "this is home", "live here", "make this your home", "your home is here")) {
+            if (com.mrmcclean.tekkitbots.faction.Protection.claimAllows(b.uuid, from.dimension, new BlockPos(from))) { b.setHome(new BlockPos(from)); v.reply(from, "home"); }
+            else v.reply(from, "claimed");
+            return;
+        }
+        if (has(t, "join my team", "join my faction", "team up", "join me", "be on my team", "want to team", "join us")) { teamUp(b, from, op); return; }
+        if (has(t, "leave my team", "leave the team", "leave my faction", "you're fired", "youre fired")) {
+            Factions.get().leave(b.uuid); b.leader = null; v.reply(from, "leave"); return;
+        }
+        if (has(t, "trade", " sell ", " buy ", "what do you sell", "deal", "accept")) { if (Trading.hear(b, from, t)) return; }
+        if (has(t, "what are you doing", "whats up", "what's up", "status", "what you doing", "you doing")) { v.say(statusLine(b)); return; }
+        if (has(t, "what do you have", "inventory", "what have you got", "whatcha got")) { v.say(inventoryLine(b)); return; }
+        if (has(t, " quest", "progress", "what are you working on")) { v.say(QuestBook.summary(b.entity)); return; }
+        if (has(t, "where are you", "where r u", "your location", "coords")) { BlockPos p = b.body.feet(); v.say("I'm at " + p.getX() + " " + p.getY() + " " + p.getZ() + "."); return; }
+
+        // "give me 3 iron", "bring me 16 logs", "get 20 cobble", "mine 10 coal", "craft a bucket"
+        Matcher m = Pattern.compile("\\b(give me|can i have|could i have|i need|i want|bring me|fetch me|get me|grab me|find me|make me|craft me|go get|get|grab|find|mine|collect|gather|chop|craft|make|smelt|bring|fetch)\\s+(.*)").matcher(t.trim());
+        if (m.find()) {
+            String verb = m.group(1), rest = m.group(2).trim();
+            int n = 1;
+            Matcher nm = NUM_ITEM.matcher(rest);
+            if (nm.matches()) { n = number(nm.group(1)); rest = nm.group(2); }
+            rest = rest.replaceAll("\\b(for me|please|pls|plz|thanks|now|to me|me)\\b", "").trim();
+            Want w = ItemNames.find(rest);
+            if (w == null) { v.reply(from, "unknownItem", rest); return; }
+            boolean give = verb.equals("give me") || verb.startsWith("can i") || verb.startsWith("could i") || verb.startsWith("i need") || verb.startsWith("i want");
+            boolean deliver = give || verb.contains("me") || verb.startsWith("bring") || verb.startsWith("fetch") || rest.matches(".*\\bfor me\\b.*");
+            if (op < -40) { v.reply(from, "refuse"); return; }
+            if (give && b.body.count(w) > 0) {
+                Bot.Order o = new Bot.Order(Bot.Order.Kind.GIVE, who); o.want = w; o.count = Math.min(n, b.body.count(w));
+                order(b, o);
+                v.reply(from, "give", o.count + " " + w.name());
+                return;
+            }
+            if (!w.example.isEmpty() && !BotManager.INSTANCE.isBot(from)) b.experience.wasAsked(who, w.example.getItem().getRegistryName() + ":" + w.example.getMetadata());
+            Bot.Order o = new Bot.Order(Bot.Order.Kind.OBTAIN, who); o.want = w; o.count = n; o.deliver = deliver;
+            order(b, o);
+            v.reply(from, "obtain", n + " " + w.name());
+            return;
+        }
+        if (has(t, " hi ", " hello ", " hey ", " yo ", "good morning", "howdy", "sup ")) { b.opinion.merge(who, 1, Integer::sum); v.reply(from, "hi"); return; }
+        if (has(t, "thanks", "thank you", " ty ", " thx ", "good job", "well done", "nice work", "good bot")) {
+            b.opinion.merge(who, 3, Integer::sum);
+            com.mrmcclean.tekkitbots.Experience.nudge(b.personality, "helping", 0.01f);
+            v.reply(from, "thanks"); return;
+        }
+        if (has(t, "bad bot", "stop that", "quit it", "you're useless", "youre useless")) {
+            b.opinion.merge(who, -2, Integer::sum);
+            com.mrmcclean.tekkitbots.Experience.nudge(b.personality, "chatty", -0.03f);
+            v.say(pick(b, "Sorry.", "Okay, okay.", "Noted."));
+            return;
+        }
+
+        // anything else: the local model if there is one, else a short scripted answer when spoken to directly
+        if (LocalModel.ready() && !fromModel) { ModelChat.reply(b, from, text, addressed); return; }
+        if (fromModel) return;
+        if (addressed) v.reply(from, "unknown");
+    }
+
+    private static void teamUp(Bot b, EntityPlayerMP from, int op) {
+        Factions fs = Factions.get();
+        if (op < -20) { b.voice.reply(from, "refuse"); return; }
+        Factions.Faction f = fs.of(from.getUniqueID());
+        if (f == null) {
+            String name = from.getName() + "s";
+            if (fs.named(name) != null) name = from.getName() + "Team";
+            f = fs.create(name, from.getUniqueID());
+            if (f == null) { b.voice.say("I couldn't make a team."); return; }
+            from.sendMessage(new TextComponentString("§7Made the faction " + f.name + " (/f info). " + b.name + " joined it."));
+        }
+        fs.join(f, b.uuid);
+        b.leader = from.getUniqueID();
+        b.opinion.merge(from.getUniqueID(), 10, Integer::sum);
+        b.voice.reply(from, "team", f.name);
+    }
+
+    public static void order(Bot b, Bot.Order o) {
+        // a new kind of standing order replaces the old one (follow then stay), errands queue up
+        if (o.kind == Bot.Order.Kind.FOLLOW || o.kind == Bot.Order.Kind.STAY || o.kind == Bot.Order.Kind.COME || o.kind == Bot.Order.Kind.HELP) {
+            b.orders.removeIf(x -> x.kind == Bot.Order.Kind.FOLLOW || x.kind == Bot.Order.Kind.STAY || x.kind == Bot.Order.Kind.HELP);
+            b.orders.addFirst(o);
+        } else b.orders.addLast(o);
+        if (o.kind != Bot.Order.Kind.STAY) b.stayAt = null;
+        if (b.task != null && b.task.priority < 90) { b.task.stop(b); b.task = null; }
+    }
+
+    static boolean has(String text, String... any) {
+        for (String a : any) if (text.contains(a)) return true;
+        return false;
+    }
+
+    static int number(String w) {
+        switch (w) {
+            case "a": case "an": case "one": return 1;
+            case "two": return 2; case "three": return 3; case "four": return 4; case "five": return 5; case "six": return 6;
+            case "eight": return 8; case "ten": return 10; case "sixteen": return 16; case "a stack of": return 64;
+            case "some": case "a few": return 4;
+            default: try { return Math.max(1, Math.min(576, Integer.parseInt(w))); } catch (NumberFormatException e) { return 1; }
+        }
+    }
+
+    public static String statusLine(Bot b) {
+        StringBuilder s = new StringBuilder();
+        s.append(b.task == null ? "Not much right now." : "I'm " + b.task.describe() + ".");
+        String q = QuestBook.currentFor(b.entity);
+        if (q != null) s.append(" Working on the quest \"").append(q).append("\".");
+        if (!b.lastProblem.isEmpty() && b.rand.nextBoolean()) s.append(" Last snag: ").append(b.lastProblem).append('.');
+        return s.toString();
+    }
+
+    public static String inventoryLine(Bot b) {
+        Map<String, Integer> c = new LinkedHashMap<>();
+        for (ItemStack s : b.entity.inventory.mainInventory) if (!s.isEmpty()) c.merge(s.getDisplayName(), s.getCount(), Integer::sum);
+        if (c.isEmpty()) return "Nothing, my pockets are empty.";
+        List<Map.Entry<String, Integer>> l = new ArrayList<>(c.entrySet());
+        l.sort((x, y) -> y.getValue() - x.getValue());
+        StringBuilder s = new StringBuilder("I've got ");
+        for (int i = 0; i < Math.min(8, l.size()); i++) { if (i > 0) s.append(", "); s.append(l.get(i).getValue()).append(' ').append(l.get(i).getKey()); }
+        if (l.size() > 8) s.append(" and a few other things");
+        return s.append('.').toString();
+    }
+
+    // ------------------------------------------------------------------ teams
+
+    /** A teammate's request this bot can fill from what it has spare: take it to them. */
+    public static Task teamHelp(Bot b) {
+        Factions fs = Factions.get();
+        Factions.Faction f = fs.of(b.uuid);
+        if (f == null || f.board.isEmpty()) return null;
+        for (Iterator<String> it = f.board.iterator(); it.hasNext(); ) {
+            String[] p = it.next().split("\\|");
+            if (p.length < 3) { it.remove(); continue; }
+            UUID who;
+            try { who = UUID.fromString(p[2]); } catch (Exception e) { it.remove(); continue; }
+            if (who.equals(b.uuid)) continue;
+            Want w = ItemNames.parse(p[0]);
+            if (w == null) { it.remove(); continue; }
+            int n = Integer.parseInt(p[1]);
+            if (b.body.count(w) < n + 2) continue;
+            EntityPlayer to = b.entity.world.getPlayerEntityByUUID(who);
+            if (to == null || to.getDistance(b.entity) > 160) continue;
+            it.remove();
+            fs.markDirty();
+            b.say(pick(b, "On my way with " + n + " " + w.name() + ", " + to.getName() + ".", "I've got " + w.name() + ", " + to.getName() + ". Coming.", to.getName() + ", bringing you " + n + " " + w.name() + "."));
+            return new Home.Deliver(who, w, n, w.name());
+        }
+        return null;
+    }
+
+    /** Posts a request for teammates (players see it with /f board; bots fill it if they can). */
+    public static void ask(Bot b, Want w, int n) {
+        Factions fs = Factions.get();
+        Factions.Faction f = fs.of(b.uuid);
+        if (f == null || w.example.isEmpty()) return;
+        String spec = w.example.getItem().getRegistryName() + ":" + w.example.getMetadata();
+        for (String s : f.board) if (s.startsWith(spec + "|") && s.endsWith(b.uuid.toString())) return;
+        f.board.add(spec + "|" + n + "|" + b.uuid);
+        while (f.board.size() > 20) f.board.remove(0);
+        fs.markDirty();
+        // a teammate bot in earshot that has it: ask it by name; otherwise ask around
+        for (Bot o : BotManager.INSTANCE.all()) {
+            if (o == b || o.entity == null || !fs.sameSide(o.uuid, b.uuid) || o.entity.dimension != b.entity.dimension) continue;
+            if (o.entity.getDistance(b.entity) > BotConfig.botChatRadius) continue;
+            if (com.mrmcclean.tekkitbots.trade.Trading.spare(o, w) >= n) { b.say(o.name + ", can you give me " + n + " " + w.name() + "?"); return; }
+        }
+        b.say(pick(b, "Anyone have " + n + " " + w.name() + " spare?", "If anyone has " + n + " " + w.name() + " spare, I could use it.", "Anyone have " + n + " " + w.name() + " spare? I'm stuck."));
+    }
+
+    /** When the inventory is nearly full: junk out, the rest into its chest at home if it has one. */
+    public static Task stashOrDrop(Bot b) {
+        for (int i = 0; i < b.entity.inventory.mainInventory.size(); i++) {
+            ItemStack s = b.entity.inventory.mainInventory.get(i);
+            if (!s.isEmpty() && b.isJunk(s)) { b.body.drop(s.copy()); b.entity.inventory.mainInventory.set(i, ItemStack.EMPTY); }
+        }
+        if (b.body.freeSlots() >= 4) return null;
+        BlockPos chest = b.memory.place("chest", b.dim());
+        if (chest == null) return null;
+        return new com.mrmcclean.tekkitbots.act.Store(chest);
+    }
+
+    public static String pick(Bot b, String... options) { return options[b.rand.nextInt(options.length)]; }
+
+    // ------------------------------------------------------------------ the voice
+
+    /** What a bot says and when: replies, things that happen to it, and the odd remark, at a person's pace. */
+    public static final class Voice {
+        final Bot b;
+        private final ArrayDeque<Object[]> queue = new ArrayDeque<>(); // {when (tick), text}
+        private final Map<String, Long> lastSaid = new HashMap<>();
+        public Voice(Bot b) { this.b = b; }
+
+        public void say(String text) { later(text, 15 + b.rand.nextInt(25)); }
+
+        public int queued() { return queue.size(); }
+        public void dropAfter(int n) { while (queue.size() > n) queue.pollLast(); }
+
+        void later(String text, int delay) { queue.addLast(new Object[]{BotManager.INSTANCE.ticks + delay, text, !answeringBot}); }
+
+        public void tick(long now) {
+            while (!queue.isEmpty() && (long) queue.peekFirst()[0] <= now) { Object[] q = queue.pollFirst(); Chat.say(b, (String) q[1], (Boolean) q[2]); }
+            // now and then, a remark
+            if (BotConfig.chattiness > 0 && now % 1200 == (b.uuid.hashCode() & 1023) && b.rand.nextInt(100) < BotConfig.chattiness * b.personality.chatty) idle();
+        }
+
+        private boolean cooled(String key, long ticks) {
+            long now = BotManager.INSTANCE.ticks;
+            Long l = lastSaid.get(key);
+            if (l != null && now - l < ticks) return false;
+            lastSaid.put(key, now);
+            return true;
+        }
+
+        public void maybe(String key, float chance) { if (b.rand.nextFloat() < chance * BotConfig.chattiness / 50f) event(key, ""); }
+
+        public void reply(EntityPlayer to, String kind) { reply(to, kind, ""); }
+
+        public void reply(EntityPlayer to, String kind, String what) {
+            String n = to.getName();
+            String s;
+            switch (kind) {
+                case "ok": s = pick(b, "Okay.", "Sure.", "Alright, " + n + ".", "Got it."); break;
+                case "follow": s = pick(b, "Right behind you.", "Lead the way, " + n + ".", "Following.", "Okay, I'll stick with you."); break;
+                case "stay": s = pick(b, "I'll wait here.", "Staying put.", "Okay, I'll hold here."); break;
+                case "come": s = pick(b, "Coming!", "On my way.", "Be right there."); break;
+                case "help": s = pick(b, "Hang on, I'm coming!", "Coming to help!", "I've got your back."); break;
+                case "home": s = pick(b, "Nice spot. I'll live here.", "Home it is."); break;
+                case "nohome": s = "I don't have a home yet, but I'll head back to where I started."; break;
+                case "claimed": s = "That's someone else's land, I can't live there."; break;
+                case "team": s = pick(b, "Count me in. Team " + what + "!", "Sure, I'm with you, " + n + ".", "Happy to team up."); break;
+                case "leave": s = pick(b, "Okay, I'll go my own way.", "Fair enough. See you around."); break;
+                case "refuse": s = pick(b, "After what you did? No.", "I'd rather not.", "Not for you."); break;
+                case "give": s = pick(b, "Sure, here's " + what + ".", "Take " + what + ".", "Here you go."); break;
+                case "obtain": s = pick(b, "I'll get " + what + ".", "Okay, " + what + " coming up.", "On it: " + what + "."); break;
+                case "unknownItem": s = "I don't know what \"" + what + "\" is."; break;
+                case "hi": s = pick(b, "Hi " + n + "!", "Hey " + n + ".", "Hello!", "Oh hey, " + n + "."); break;
+                case "thanks": s = pick(b, "No problem.", "Anytime.", "You're welcome."); break;
+                default:
+                    if (!cooled("unknown", 600)) return;
+                    s = pick(b, "Sorry, didn't get that. Try \"follow me\", \"bring me 16 iron\" or \"join my team\".", "Not sure what you mean. I understand things like \"come here\" or \"get 20 cobblestone\".");
+            }
+            if (b.personality.chatty > 0.75f && kind.equals("obtain") && b.rand.nextBoolean()) s += " Shouldn't take long.";
+            say(s);
+        }
+
+        public void orderDone(Bot.Order o) {
+            if (o.kind == Bot.Order.Kind.OBTAIN && !o.deliver) say(pick(b, "Got the " + o.want.name() + ".", "Done, I have " + o.count + " " + o.want.name() + "."));
+            else if (o.kind == Bot.Order.Kind.COME) say(pick(b, "Here.", "I'm here.", "What's up?"));
+            else if (o.kind == Bot.Order.Kind.BUILD) say(pick(b, "The hut's done.", "Built a little shelter."));
+        }
+
+        public void orderFailed(Bot.Order o, String why) {
+            say(pick(b, "Sorry, I couldn't " + o.describe() + ": " + why + ".", "I had to give up on " + o.describe() + " (" + why + ")."));
+            if (o.kind == Bot.Order.Kind.OBTAIN && o.want != null) Chat.ask(b, o.want, o.count);
+        }
+
+        public void event(String key, String what) {
+            if (b.personality.chatty < 0.15f && !key.equals("respawn")) return;
+            switch (key) {
+                case "fight": if (cooled("fight", 400)) say(pick(b, "A " + what.toLowerCase() + "! Get it!", "Watch out, " + what.toLowerCase() + ".", "I'll handle this " + what.toLowerCase() + ".")); break;
+                case "flee": if (cooled("flee", 400)) say(pick(b, "Nope, I'm out of here!", "Too hurt, falling back!", "Run!")); break;
+                case "shelter": if (cooled("shelter", 6000)) say(pick(b, "Getting dark. Building a shelter.", "Night's coming, I'm putting up a hut.")); break;
+                case "respawn": say(pick(b, "Ouch. I'll go get my stuff.", "Well, that went badly.", "Back again.")); break;
+                case "hurtByPlayer": if (cooled("hurt", 200)) say(pick(b, "Hey! Stop that, " + what + ".", "Ow! What was that for?", what + ", quit it.")); break;
+                case "quest": if (cooled("quest", 200)) say(pick(b, "Done: " + what + ".", "Finished \"" + what + "\".", "Another one done: " + what + ".")); break;
+                case "found": if (cooled("found" + what, 2400)) say(pick(b, "Found " + what + "!", "Oh nice, " + what + ".")); break;
+                case "smelting": if (cooled("smelting", 2400)) say(pick(b, "Waiting on the furnace.", "Smelting stuff. Exciting.")); break;
+                default: break;
+            }
+        }
+
+        private void idle() {
+            if (!cooled("idle", 2400)) return;
+            String q = QuestBook.currentFor(b.entity);
+            List<String> lines = new ArrayList<>(Arrays.asList("Anyone need anything?", "Nice day for mining.", "I should build something bigger.", "Has anyone seen any diamonds?"));
+            if (q != null) lines.add("Working on \"" + q + "\".");
+            if (b.task != null) lines.add("Just " + b.task.describe() + ".");
+            if (b.entity.world.isRaining()) lines.add("This rain...");
+            if (!b.entity.world.isDaytime()) lines.add("Stay safe out there tonight.");
+            say(lines.get(b.rand.nextInt(lines.size())));
+        }
+    }
+}

@@ -1,0 +1,67 @@
+# The optional local AI model for Tekkit Bots
+
+The bots work fully without any AI model. Their actions are all scripted: getting around, mining, crafting, fighting, quests, trading and protections.
+
+A language model running **on your own computer** can make their chat feel like other players. It never reaches the internet and never spends tokens.
+
+## What it's used for
+
+- **Requests in your own words.** The scripted parser knows phrasings like "bring me 16 iron". The model also understands "could you grab some iron for a bucket?", typos, and hints like "I'm out of torches". Its answer ends with an `ACTION:` line naming one of the scripted commands, and that goes through the same parser as typed chat. A bot can't do anything through the model that you couldn't ask for directly.
+- **Questions and small talk.** It answers questions such as "how's the mine going?" or "what should we build next?" from the bot's real situation: current task, quest, health, inventory and time of day.
+- **A voice per bot.** Each bot's personality (careful, greedy, talkative...) goes into the prompt.
+
+## What it isn't used for
+
+- **Deciding what to do.** The planner reads the pack's real recipes. A model can be confidently wrong about modded recipes, so it doesn't plan anything.
+- **Fighting, moving, building, trading prices or protections.** All of these stay scripted.
+
+## Setting it up
+
+1. Install [Ollama](https://ollama.com) and leave it running. On Windows with an AMD Radeon RX 7000 card, Ollama uses the GPU through ROCm.
+2. Start the game. In single player, `localmodel mode=auto` turns the model on. The first time, the mod asks Ollama to download `qwen3.5:9b` (about 6.6 GB). Bots use scripted chat until it's ready.
+3. Check it with `/bot model`.
+
+To download it yourself instead: `ollama pull qwen3.5:9b`.
+
+## Which model
+
+| Model | Size | Notes |
+|---|---|---|
+| `qwen3.5:9b` (default) | ~6.6 GB | Good instruction following. Run with thinking off (the mod sends `think: false`), so replies come in 1–3 s on a recent GPU. |
+| `qwen3.5:4b` | ~3.4 GB | Faster, for smaller cards, or to leave more VRAM to the path tracer. |
+| `llama3.2:3b` | ~2 GB | Fastest of these, and good at following the ACTION format. |
+| `gemma4:e4b` | ~10 GB download | Gemma 4's small model. |
+
+VRAM is shared with the path tracer. A 20 GB card holds both comfortably; on 8–12 GB use a 3–4B model.
+
+A Raspberry Pi 4 can't run a useful model fast enough. Keep `mode=off` there, or point `url` at a PC on your network.
+
+## LM Studio or llama.cpp
+
+In `config/tekkitbots.cfg`:
+
+```
+localmodel {
+    S:api=openai
+    S:url=http://localhost:1234
+    S:model=<the model name LM Studio shows>
+}
+```
+
+## All the settings
+
+| Setting | Default | |
+|---|---|---|
+| `mode` | `auto` | `auto` (single player on, servers off), `on`, `off` |
+| `autoPull` | `true` | ask Ollama to download the model if it's missing |
+| `api` | `ollama` | `ollama` or `openai` |
+| `url` | `http://localhost:11434` | the model server |
+| `model` | `qwen3.5:9b` | the model's name on that server |
+| `timeoutMs` | `8000` | slower than this and the bot answers from its script |
+| `maxPerMinute` | `20` | most model calls a minute (all bots together) |
+
+## Why these models
+
+They were picked from 2026 rankings of models that run locally through Ollama ([MorphLLM's Ollama model list](https://www.morphllm.com/best-ollama-models), [LocalAIMaster's small-model guide](https://localaimaster.com/blog/small-language-models-guide-2026)). The aim was short chat replies that follow a fixed output format, at a size that fits next to a path-traced game.
+
+Qwen 3.x models think before answering by default, which is slow and can break structured output when thinking is switched off through some endpoints ([ollama/ollama#14645](https://github.com/ollama/ollama/issues/14645)). So the mod asks for plain text with an `ACTION:` line and reads it itself, rather than relying on a JSON format.

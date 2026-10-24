@@ -1,0 +1,618 @@
+package com.mrmcclean.tekkitbots;
+
+import com.mrmcclean.tekkitbots.act.*;
+import com.mrmcclean.tekkitbots.faction.BlockOwners;
+import com.mrmcclean.tekkitbots.faction.Factions;
+import com.mrmcclean.tekkitbots.faction.Protection;
+import com.mrmcclean.tekkitbots.nav.Navigator;
+import com.mrmcclean.tekkitbots.nav.Terrain;
+import com.mrmcclean.tekkitbots.plan.Knowledge;
+import com.mrmcclean.tekkitbots.plan.Want;
+import com.mrmcclean.tekkitbots.quest.QuestBook;
+import com.mrmcclean.tekkitbots.social.Chat;
+import net.minecraft.block.Block;
+import net.minecraft.block.BlockBed;
+import net.minecraft.block.BlockChest;
+import net.minecraft.block.BlockFurnace;
+import net.minecraft.block.BlockWorkbench;
+import net.minecraft.block.state.IBlockState;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.EntityLivingBase;
+import net.minecraft.entity.IEntityOwnable;
+import net.minecraft.entity.monster.EntityCreeper;
+import net.minecraft.entity.monster.EntityEnderman;
+import net.minecraft.entity.monster.IMob;
+import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.init.Blocks;
+import net.minecraft.init.Items;
+import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.util.EnumFacing;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.ChunkPos;
+import net.minecraft.util.math.RayTraceResult;
+import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.World;
+
+import java.util.*;
+import java.util.function.Predicate;
+
+/**
+ * One bot's mind: who it is, what it remembers, what it's been told to do, and the task it's doing. think() picks
+ * the task (staying alive first, then fights, orders from players, sleep, helping its team, its quests, and
+ * exploring); control() runs that task every tick, which steers the body.
+ */
+public final class Bot {
+    public final String name;
+    public final UUID uuid;
+    public Personality personality = new Personality();
+    public final Memory memory = new Memory();
+    public final Experience experience = new Experience();
+    public final Body body = new Body(this);
+    public final Navigator nav = new Navigator(this);
+    public final Keys keys = new Keys();
+    public final Random rand;
+    public EntityPlayerMP entity;
+    public int deadTicks;
+
+    public Task task;
+    public final Deque<Order> orders = new ArrayDeque<>();
+    public final Set<Long> owned = new HashSet<>();
+    public final Map<String, Boolean> perms = new HashMap<>();
+    public final Map<UUID, Integer> opinion = new HashMap<>(); // -100..100 per player
+    private final Map<UUID, Long> hitBy = new HashMap<>();
+    public UUID leader;           // who it's teamed up with / following
+    public String lastProblem = "";
+    public final Map<String, Integer> stats = new HashMap<>();
+    private long lastThink, lastScan, lastEat, lastIdleChat, lastHomeCheck;
+    private int errors;
+    private long lastFavour;
+
+    private EntityPlayer w2(UUID id) { return entity.world.getPlayerEntityByUUID(id); }
+    public final Chat.Voice voice = new Chat.Voice(this);
+    public BlockPos stayAt;
+    public String focusQuest;
+    private BlockPos unstuck;
+
+    public Bot(String name, UUID uuid) { this.name = name; this.uuid = uuid; this.rand = new Random(uuid.getLeastSignificantBits()); }
+
+    /** Something a player asked for. */
+    public static final class Order {
+        public enum Kind { FOLLOW, STAY, COME, HOME, OBTAIN, GIVE, EXPLORE, BUILD, HELP, SLEEP, FREE }
+        public final Kind kind; public final UUID from; public Want want; public int count; public boolean deliver;
+        public Order(Kind kind, UUID from) { this.kind = kind; this.from = from; }
+        public String describe() {
+            switch (kind) {
+                case OBTAIN: return (deliver ? "bring " : "get ") + count + " " + want.name();
+                case GIVE: return "give " + count + " " + want.name();
+                default: return kind.name().toLowerCase();
+            }
+        }
+    }
+
+    public void attach(EntityPlayerMP p) { entity = p; }
+    public int dim() { return entity.world.provider.getDimension(); }
+    public boolean perm(String what) { return perms.getOrDefault(what, true) && !(what.equals("pvp") && !BotConfig.pvp); }
+
+    // ------------------------------------------------------------------ every tick: run the task
+
+    public void control() {
+        keys.clear();
+        if (entity.isPlayerSleeping()) { applyKeys(); return; }
+        if (task != null) {
+            Task.Status s;
+            try { s = task.tick(this); }
+            catch (Throwable e) { error("task " + task.describe(), e); s = Task.Status.FAILED; task.failure = e.toString(); }
+            if (s != Task.Status.RUNNING) taskEnded(task, s);
+        }
+        applyKeys();
+    }
+
+    private void applyKeys() {
+        entity.moveForward = keys.forward;
+        entity.moveStrafing = keys.strafe;
+        entity.setJumping(keys.jump);
+        entity.setSneaking(keys.sneak);
+    }
+
+    private void taskEnded(Task t, Task.Status s) {
+        nav.stop();
+        task = null;
+        if (s == Task.Status.FAILED) {
+            lastProblem = t.failure;
+            TekkitBots.LOG.info("{} gave up {}: {}", name, t.describe(), t.failure);
+            Order o = orders.peek();
+            if (o != null && t instanceof OrderTask && ((OrderTask) t).order == o) {
+                orders.poll();
+                voice.orderFailed(o, t.failure);
+            }
+        } else {
+            Order o = orders.peek();
+            if (o != null && t instanceof OrderTask && ((OrderTask) t).order == o && o.kind != Order.Kind.FOLLOW && o.kind != Order.Kind.STAY) {
+                orders.poll();
+                voice.orderDone(o);
+            }
+        }
+    }
+
+    public void setTask(Task t, int priority) {
+        if (task != null) task.stop(this);
+        nav.stop();
+        t.priority = priority;
+        task = t;
+    }
+
+    // ------------------------------------------------------------------ every few ticks: decide
+
+    public void think(long now) {
+        if (now - lastThink < BotConfig.thinkInterval) return;
+        lastThink = now;
+        if (entity.isPlayerSleeping()) { if (entity.world.isDaytime()) entity.wakeUpPlayer(false, true, true); return; }
+        if (now - lastScan >= BotConfig.scanInterval) { lastScan = now; look(); }
+        body.wearBestArmour();
+        voice.tick(now);
+
+        // 100: stuck in a block (sand or gravel fell on it): dig its head free
+        if (entity.isEntityInsideOpaqueBlock()) {
+            BlockPos head = new BlockPos(entity.posX, entity.posY + entity.getEyeHeight(), entity.posZ);
+            if (!entity.world.isAirBlock(head) && !head.equals(unstuck)) { unstuck = head; body.startBreaking(head); }
+            return;
+        }
+        // 100: get out of lava, fire, deep water
+        if (entity.isInLava() || entity.isBurning() && !entity.isInWater()) { if (!(task instanceof Escape)) setTask(new Escape(), 100); return; }
+
+        // 90: fights
+        Entity threat = threat();
+        if (threat != null) {
+            boolean weak = entity.getHealth() < 6 + (1 - personality.bravery) * 6;
+            if (weak || threat instanceof EntityCreeper && entity.getHealth() < 12) {
+                if (!(task instanceof Combat.Flee)) { setTask(new Combat.Flee(threat), 90); voice.event("flee", threat.getName()); }
+            } else if (!(task instanceof Combat.Fight) || task.priority < 90) {
+                setTask(new Combat.Fight(threat), 90);
+                voice.event("fight", threat.getName());
+            }
+            return;
+        }
+        if (task != null && task.priority >= 90) return;
+
+        // 85: eat when hungry or hurt
+        boolean hungry = entity.getFoodStats().needFood() && entity.getFoodStats().getFoodLevel() < 14;
+        if ((hungry || entity.getHealth() < 14 && entity.getFoodStats().needFood()) && now - lastEat > 100 && body.count(body::isFood) > 0) {
+            lastEat = now;
+            if (task == null || task.priority < 85) { Task was = task; setTask(new Combat.Eat(), 85); }
+            return;
+        }
+        if (task != null && task.priority >= 85) return;
+
+        // 80: what players asked for
+        if (task != null && task.priority > 80) return;
+        Order o = orders.peek();
+        if (o != null) {
+            if (!(task instanceof OrderTask) || ((OrderTask) task).order != o) setTask(new OrderTask(o), 80);
+            return;
+        }
+
+        // 70: sleep when it's night and someone real is going to bed (or it has a bed of its own)
+        World w = entity.world;
+        boolean night = !w.isDaytime() && w.provider.isSurfaceWorld();
+        if (night && w.provider.isSurfaceWorld()) {
+            boolean someoneSleeps = false;
+            for (EntityPlayer p : w.playerEntities) if (!BotManager.INSTANCE.isBot(p) && p.isPlayerSleeping()) someoneSleeps = true;
+            BlockPos bed = memory.place("bed", dim());
+            if ((someoneSleeps || bed != null) && bed != null && bed.distanceSq(body.feet()) < 96 * 96) {
+                if (!(task instanceof Home.Sleep) && (task == null || task.priority < 70)) setTask(new Home.Sleep(), 70);
+                if (task instanceof Home.Sleep) return;
+            }
+            // no home yet: build one as soon as there's stone or dirt enough
+            if (home() == null && body.throwawayCount() >= Home.BuildShelter.blocksNeeded() && (task == null || task.priority < 65)) {
+                setTask(new Home.BuildShelter(), 65);
+                voice.event("shelter", "");
+                return;
+            }
+        }
+        if (task != null && task.priority >= 60) return;
+
+        // 60: a teammate needs something it has spare
+        Task help = Chat.teamHelp(this);
+        if (help != null) { setTask(help, 60); return; }
+
+        // 50: quests
+        if (task == null) {
+            Task q = QuestBook.nextTaskFor(this);
+            if (q != null) { setTask(q, 50); return; }
+        }
+        // 25: something its teammate keeps asking for: get some ready and bring it
+        if (task == null && leader != null && now - lastFavour > 20 * 60 * 10) {
+            lastFavour = now;
+            String fav = experience.favourite(leader);
+            com.mrmcclean.tekkitbots.plan.Want fw = fav == null ? null : com.mrmcclean.tekkitbots.social.ItemNames.parse(fav);
+            EntityPlayer l = fw == null ? null : w2(leader);
+            if (fw != null && l != null) {
+                Order fo = new Order(Order.Kind.OBTAIN, leader); fo.want = fw; fo.count = 16; fo.deliver = true;
+                orders.addLast(fo);
+                say("I'll get you some " + fw.name() + ", " + l.getName() + ". You always need it.");
+                return;
+            }
+        }
+        // 20: idle: go home and potter about, or explore
+        if (task == null) {
+            if (body.freeSlots() < 4) { Task stash = Chat.stashOrDrop(this); if (stash != null) { setTask(stash, 30); return; } }
+            if (leader != null) {
+                EntityPlayer l = w.getPlayerEntityByUUID(leader);
+                if (l != null) { setTask(new Basic.Follow(leader, 3, 400), 20); return; }
+            }
+            if (rand.nextFloat() < 0.3f + personality.exploring * 0.4f) setTask(new Explore(64), 20);
+            else setTask(new Basic.Wait(100 + rand.nextInt(100), "taking a break"), 10);
+        }
+    }
+
+    /** Runs a player's order as a task. */
+    public static final class OrderTask extends Task {
+        public final Order order; boolean announced;
+        OrderTask(Order o) { this.order = o; }
+        @Override public String describe() { return order.describe() + (sub != null && sub.leaf() != this ? ": " + sub.leaf().describe() : ""); }
+        @Override protected Status run(Bot b) {
+            EntityPlayer from = b.entity.world.getPlayerEntityByUUID(order.from);
+            switch (order.kind) {
+                case FOLLOW: return start(new Basic.Follow(order.from, 3, 0));
+                case HELP: return start(new Basic.Follow(order.from, 4, 20 * 60 * 3));
+                case STAY:
+                    if (b.stayAt == null) b.stayAt = b.body.feet();
+                    if (b.body.feet().distanceSq(b.stayAt) > 4) return start(new Basic.GoTo(b.stayAt, 1));
+                    return start(new Basic.Wait(100, "waiting here"));
+                case COME:
+                    if (from == null) return fail("I can't find you");
+                    if (age > 1) return Status.DONE;
+                    return start(new Basic.GoTo(new BlockPos(from), 2.5, true, 2400));
+                case HOME:
+                    if (b.home() == null) return fail("I don't have a home yet");
+                    if (age > 1) return Status.DONE;
+                    return start(new Basic.GoTo(b.home(), 1.5));
+                case BUILD:
+                    if (age > 1) return Status.DONE;
+                    if (b.body.throwawayCount() < Home.BuildShelter.blocksNeeded()) return start(new Obtain(Want.of(new ItemStack(Blocks.COBBLESTONE)), Home.BuildShelter.blocksNeeded()));
+                    return start(new Home.BuildShelter());
+                case EXPLORE:
+                    if (age > 1) return Status.DONE;
+                    return start(new Explore(128));
+                case SLEEP:
+                    if (age > 1) return Status.DONE;
+                    return start(new Home.Sleep());
+                case OBTAIN: {
+                    if (b.body.count(order.want) >= order.count) {
+                        if (!order.deliver) return Status.DONE;
+                        if (from == null) return fail("you're not here");
+                        if (sub == null && delivered) return Status.DONE;
+                        delivered = true;
+                        return start(new Home.Deliver(order.from, order.want, order.count, order.want.name()));
+                    }
+                    return start(new Obtain(order.want, order.count));
+                }
+                case GIVE:
+                    if (delivered) return Status.DONE;
+                    delivered = true;
+                    return start(new Home.Deliver(order.from, order.want, order.count, order.want.name()));
+                default: return Status.DONE;
+            }
+        }
+        boolean delivered;
+        @Override protected Status subFinished(Bot b, Task s, Status st) {
+            if (st == Status.FAILED) return fail(s.failure);
+            if (order.kind == Order.Kind.FOLLOW || order.kind == Order.Kind.STAY) return null;
+            if (order.kind == Order.Kind.OBTAIN || order.kind == Order.Kind.GIVE) return null;
+            return Status.DONE;
+        }
+    }
+
+    /** Out of lava or fire: the nearest dry, safe spot. */
+    public static final class Escape extends Task {
+        BlockPos to;
+        @Override public String describe() { return "getting out of the fire"; }
+        @Override protected Status run(Bot b) {
+            if (!b.entity.isInLava() && !b.entity.isBurning()) return Status.DONE;
+            if (age > 200) return Status.DONE;
+            if (to == null) {
+                BlockPos f = b.body.feet();
+                for (int r = 1; r <= 6 && to == null; r++)
+                    for (EnumFacing d : EnumFacing.HORIZONTALS) {
+                        BlockPos c = f.offset(d, r);
+                        for (int dy = -1; dy <= 2; dy++) if (to == null && Terrain.standable(b.entity.world, c.up(dy)) && !Terrain.dangerous(b.entity.world.getBlockState(c.up(dy)))) to = c.up(dy);
+                    }
+                if (to == null) to = f.up(2);
+            }
+            b.keys.jump = true;
+            Navigator.Status s = b.nav.moveTo(to, 0.8, false);
+            if (s == Navigator.Status.FAILED) { to = null; b.keys.forward = 1; b.keys.jump = true; }
+            return s == Navigator.Status.ARRIVED ? Status.DONE : Status.RUNNING;
+        }
+    }
+
+    /** The nearest thing that means harm: a hostile mob coming for it or a friend, or a player it may fight. */
+    private Entity threat() {
+        World w = entity.world;
+        Entity best = null;
+        double bd = Double.MAX_VALUE;
+        List<EntityLivingBase> near = w.getEntitiesWithinAABB(EntityLivingBase.class, entity.getEntityBoundingBox().grow(12, 6, 12), e -> e != null && e != entity && e.isEntityAlive());
+        for (EntityLivingBase e : near) {
+            double d = e.getDistanceSq(entity);
+            boolean hostile = false;
+            if (e instanceof IMob && !(e instanceof EntityEnderman && ((net.minecraft.entity.monster.EntityMob) e).getAttackTarget() != entity)) {
+                // a monster targeting us or anyone on our side, or one very close
+                Entity tgt = e instanceof net.minecraft.entity.EntityLiving ? ((net.minecraft.entity.EntityLiving) e).getAttackTarget() : null;
+                hostile = tgt == entity || d < 25 || tgt instanceof EntityPlayer && Factions.get().sameSide(tgt.getUniqueID(), uuid) || tgt instanceof EntityPlayer && tgt.getUniqueID().equals(leader);
+                if (!canSee(e)) hostile = hostile && d < 9;
+            } else if (e instanceof EntityPlayer && e != entity) {
+                hostile = attackedBy(e.getUniqueID()) && Protection.canBotAttack(this, e) && d < 100;
+            }
+            if (hostile && d < bd && Protection.canBotAttack(this, e)) { bd = d; best = e; }
+        }
+        return best;
+    }
+
+    /** It died here: somewhere to keep away from, and a little more caution. */
+    public void died(BlockPos where, String cause) {
+        TekkitBots.LOG.info("{} died at {} ({}) while {}", name, where, cause, task == null ? "idle" : task.describe());
+        died(where);
+    }
+
+    public void died(BlockPos where) {
+        experience.danger(dim(), where, 60, entity.world.getTotalWorldTime());
+        Experience.nudge(personality, "bravery", -0.05f);
+    }
+
+    public void hurtAt(float amount) {
+        if (amount >= 6) experience.danger(dim(), body.feet(), 20, entity.world.getTotalWorldTime());
+    }
+
+    public void hurtBy(Entity attacker) {
+        if (attacker instanceof EntityPlayer) {
+            hitBy.put(attacker.getUniqueID(), entity.world.getTotalWorldTime());
+            opinion.merge(attacker.getUniqueID(), -15, (a, b2) -> Math.max(-100, a + b2));
+            voice.event("hurtByPlayer", attacker.getName());
+        }
+    }
+
+    public boolean attackedBy(UUID who) {
+        Long t = hitBy.get(who);
+        return t != null && entity.world.getTotalWorldTime() - t < 20 * 30;
+    }
+
+    // ------------------------------------------------------------------ looking around
+
+    /** Notes what's worth knowing nearby: ores and logs it can see, crafting tables, furnaces, chests, beds. */
+    private void look() {
+        World w = entity.world;
+        BlockPos at = body.feet();
+        memory.visit(new ChunkPos(at));
+        int r = BotConfig.scanRadius, d = dim();
+        BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
+        for (int dy = -8; dy <= 8; dy++) {
+            int y = at.getY() + dy;
+            if (y < 1 || y > 254) continue;
+            for (int dx = -r; dx <= r; dx++) for (int dz = -r; dz <= r; dz++) {
+                p.setPos(at.getX() + dx, y, at.getZ() + dz);
+                if (!w.isBlockLoaded(p)) continue;
+                IBlockState s = w.getBlockState(p);
+                Block b = s.getBlock();
+                if (b == Blocks.AIR || b == Blocks.STONE || b == Blocks.DIRT || b == Blocks.GRASS) continue;
+                boolean useful = b instanceof BlockWorkbench || b instanceof BlockFurnace || b instanceof BlockChest || b instanceof BlockBed;
+                boolean wanted = !useful && Knowledge.natural.contains(s) && (Knowledge.isOre(s) || Knowledge.isLog(s) || b == Blocks.SAND || b == Blocks.GRAVEL || b == Blocks.CLAY || b == Blocks.OBSIDIAN || b == Blocks.REEDS || b instanceof net.minecraft.block.BlockLeaves && rand.nextInt(8) == 0);
+                if (!useful && !wanted) continue;
+                if (BotConfig.fairVision && !exposed(w, p)) continue;
+                BlockPos imm = p.toImmutable();
+                if (useful) {
+                    UUID o = BlockOwners.get().owner(d, imm);
+                    if (o != null && !Factions.get().sameSide(o, uuid)) continue; // someone else's
+                }
+                memory.saw(d, s, imm);
+                if (!useful) shared.add(new Object[]{s, imm});
+            }
+        }
+        // what it saw, its teammates know too
+        if (!shared.isEmpty()) {
+            Factions fs = Factions.get();
+            if (fs.of(uuid) != null) for (Bot o : BotManager.INSTANCE.all()) {
+                if (o == this || !fs.sameSide(o.uuid, uuid)) continue;
+                for (Object[] x : shared) o.memory.saw(d, (IBlockState) x[0], (BlockPos) x[1]);
+            }
+            shared.clear();
+        }
+    }
+    private final List<Object[]> shared = new ArrayList<>();
+
+    private static boolean exposed(World w, BlockPos p) {
+        for (EnumFacing f : EnumFacing.values()) {
+            BlockPos n = p.offset(f);
+            IBlockState s = w.getBlockState(n);
+            if (!s.isOpaqueCube() || s.getMaterial().isLiquid()) return true;
+        }
+        return false;
+    }
+
+    /** The nearest block (within r) matching, looking only at loaded chunks; exposedOnly follows fairVision. */
+    public BlockPos scanFor(Predicate<IBlockState> what, int r, boolean exposedOnly) {
+        World w = entity.world;
+        BlockPos at = body.feet();
+        BlockPos best = null;
+        double bd = Double.MAX_VALUE;
+        BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
+        r = Math.min(r, 24);
+        int vr = Math.min(r, 12); // at most about 60,000 blocks a look
+        for (int dy = -vr; dy <= vr; dy++) {
+            int y = at.getY() + dy;
+            if (y < 1 || y > 254) continue;
+            for (int dx = -r; dx <= r; dx++) for (int dz = -r; dz <= r; dz++) {
+                double dd = dx * dx + dy * dy * (dy < 0 ? 4 : 1.5) + dz * dz; // rather not dig pits under itself
+                if (dd >= bd) continue;
+                p.setPos(at.getX() + dx, y, at.getZ() + dz);
+                if (!w.isBlockLoaded(p)) continue;
+                IBlockState s = w.getBlockState(p);
+                if (!what.test(s)) continue;
+                if (exposedOnly && BotConfig.fairVision && !exposed(w, p)) continue;
+                bd = dd;
+                best = p.toImmutable();
+            }
+        }
+        if (best != null) memory.saw(dim(), w.getBlockState(best), best);
+        return best;
+    }
+
+    public boolean canSee(BlockPos p) {
+        Vec3d eye = body.eyes(), c = new Vec3d(p).add(0.5, 0.5, 0.5);
+        RayTraceResult r = entity.world.rayTraceBlocks(eye, c, false, true, false);
+        return r == null || r.typeOfHit != RayTraceResult.Type.BLOCK || r.getBlockPos().equals(p);
+    }
+
+    public boolean canSee(Entity e) { return entity.canEntityBeSeen(e); }
+
+    // ------------------------------------------------------------------ places
+
+    public BlockPos home() { return memory.place("home", dim()); }
+    public void setHome(BlockPos p) {
+        memory.place("home", dim(), p);
+        entity.setSpawnPoint(p, true);
+        Factions fs = Factions.get();
+        Factions.Faction f = fs.of(uuid);
+        if (f != null) fs.claim(f, dim(), p.getX() >> 4, p.getZ() >> 4, BotConfig.claimsPerMember);
+    }
+
+    public boolean tableNear() { return tableAt() != null; }
+    public BlockPos tableAt() { return findPlace("table", s -> s.getBlock() instanceof BlockWorkbench, 24); }
+    public boolean furnaceNear() { return furnaceAt() != null; }
+    public BlockPos furnaceAt() { return findPlace("furnace", s -> s.getBlock() instanceof BlockFurnace, 48); }
+
+    private BlockPos findPlace(String name, Predicate<IBlockState> what, int r) {
+        BlockPos p = memory.place(name, dim());
+        if (p != null && what.test(entity.world.getBlockState(p)) && p.distanceSq(body.feet()) < r * r) return p;
+        if (p != null && entity.world.isBlockLoaded(p) && !what.test(entity.world.getBlockState(p))) memory.unplace(name, dim());
+        BlockPos seen = memory.nearest(dim(), what, body.feet(), r);
+        if (seen != null && what.test(entity.world.getBlockState(seen)) && Protection.canBotOpen(this, seen)) return seen;
+        return null;
+    }
+
+    public int surfaceY(int x, int z) {
+        World w = entity.world;
+        BlockPos top = w.getHeight(new BlockPos(x, 0, z));
+        if (!w.isBlockLoaded(top)) return body.feet().getY();
+        // leaves and plants aren't ground
+        BlockPos p = top;
+        while (p.getY() > 1 && (Terrain.passable(w, p.down()) || w.getBlockState(p.down()).getBlock() instanceof net.minecraft.block.BlockLeaves)) p = p.down();
+        return p.getY();
+    }
+
+    public void placeTorchIfDark() {
+        if (entity.world.getLight(body.feet()) >= 6) return;
+        if (body.count(Want.of(new ItemStack(Blocks.TORCH))) == 0) return;
+        BlockPos f = body.feet();
+        if (entity.world.getTotalWorldTime() % 20 != 0) return;
+        for (EnumFacing d : EnumFacing.HORIZONTALS) {
+            BlockPos t = f.offset(d);
+            if (entity.world.isAirBlock(t) && Terrain.floor(entity.world, t.down())) { body.place(t, Want.of(new ItemStack(Blocks.TORCH))); return; }
+        }
+    }
+
+    // ------------------------------------------------------------------ dealing with players
+
+    /** Hands up to n matching items to a player (straight into their inventory, the rest at their feet). */
+    public int give(EntityPlayer to, Predicate<ItemStack> what, int n) {
+        List<ItemStack> l = body.takeStacks(what, n);
+        int given = 0;
+        for (ItemStack s : l) {
+            given += s.getCount();
+            if (!to.inventory.addItemStackToInventory(s) && !s.isEmpty()) to.dropItem(s, false);
+        }
+        if (given > 0) to.inventoryContainer.detectAndSendChanges();
+        return given;
+    }
+
+    public boolean isJunk(ItemStack s) {
+        net.minecraft.item.Item i = s.getItem();
+        return i == Items.ROTTEN_FLESH || i == Items.POISONOUS_POTATO || i == Item(Blocks.DIRT) && body.count(x -> x.getItem() == i) > 128
+                || i == Item(Blocks.GRAVEL) && body.count(x -> x.getItem() == i) > 32 || i == Item(Blocks.TALLGRASS) || i == Items.WHEAT_SEEDS && body.count(x -> x.getItem() == i) > 32;
+    }
+
+    private static net.minecraft.item.Item Item(Block b) { return net.minecraft.item.Item.getItemFromBlock(b); }
+
+    public boolean isTamedByOthers(Entity e) {
+        return e instanceof IEntityOwnable && ((IEntityOwnable) e).getOwnerId() != null && !((IEntityOwnable) e).getOwnerId().equals(uuid);
+    }
+
+    public void say(String msg) { Chat.say(this, msg); }
+    public void sayMaybe(String key, float chance) { voice.maybe(key, chance); }
+
+    public void noteCrafted(ItemStack s) { stats.merge("crafted", 1, Integer::sum); }
+    public void onKilled(Entity e) { stats.merge("kills", 1, Integer::sum); Experience.nudge(personality, "bravery", 0.01f); }
+    public void onRespawn() {
+        task = null; nav.stop(); stats.merge("deaths", 1, Integer::sum);
+        voice.event("respawn", "");
+    }
+    public void onDimensionChange() { task = null; nav.stop(); }
+
+    public void error(String where, Throwable e) {
+        if (errors++ < 20) TekkitBots.LOG.warn("Bot {} ran into a problem ({}): {}", name, where, e.toString(), e);
+        task = null;
+        try { nav.stop(); } catch (Throwable ignored) {}
+    }
+
+    public String status() {
+        if (entity == null) return name + " is away";
+        String doing = task == null ? "nothing much" : task.describe();
+        return doing;
+    }
+
+    public static String blockName(BlockPos p) {
+        try {
+            net.minecraft.server.MinecraftServer s = BotManager.INSTANCE.server();
+            IBlockState st = s.getWorld(0).getBlockState(p);
+            return new ItemStack(st.getBlock(), 1, st.getBlock().damageDropped(st)).getDisplayName().toLowerCase();
+        } catch (Throwable e) { return "block"; }
+    }
+
+    // ------------------------------------------------------------------ saving
+
+    public void save() { /* the entity's inventory saves with playerdata; the rest goes in write() */ }
+
+    public NBTTagCompound write() {
+        NBTTagCompound t = new NBTTagCompound();
+        t.setString("name", name);
+        t.setString("uuid", uuid.toString());
+        t.setTag("personality", personality.write());
+        t.setTag("memory", memory.write());
+        t.setTag("experience", experience.write());
+        if (leader != null) t.setString("leader", leader.toString());
+        NBTTagCompound pm = new NBTTagCompound();
+        for (Map.Entry<String, Boolean> e : perms.entrySet()) pm.setBoolean(e.getKey(), e.getValue());
+        t.setTag("perms", pm);
+        NBTTagCompound op = new NBTTagCompound();
+        for (Map.Entry<UUID, Integer> e : opinion.entrySet()) op.setInteger(e.getKey().toString(), e.getValue());
+        t.setTag("opinion", op);
+        NBTTagCompound st = new NBTTagCompound();
+        for (Map.Entry<String, Integer> e : stats.entrySet()) st.setInteger(e.getKey(), e.getValue());
+        t.setTag("stats", st);
+        long[] ow = new long[Math.min(owned.size(), 4096)];
+        int i = 0;
+        for (long l : owned) { if (i >= ow.length) break; ow[i++] = l; }
+        int[] oi = new int[ow.length * 2];
+        for (int k = 0; k < ow.length; k++) { oi[2 * k] = (int) (ow[k] >>> 32); oi[2 * k + 1] = (int) ow[k]; }
+        t.setIntArray("owned", oi);
+        return t;
+    }
+
+    public static Bot read(NBTTagCompound t) {
+        Bot b = new Bot(t.getString("name"), UUID.fromString(t.getString("uuid")));
+        b.personality = Personality.read(t.getCompoundTag("personality"));
+        b.memory.read(t.getCompoundTag("memory"));
+        b.experience.read(t.getCompoundTag("experience"));
+        if (t.hasKey("leader")) try { b.leader = UUID.fromString(t.getString("leader")); } catch (Exception ignored) {}
+        NBTTagCompound pm = t.getCompoundTag("perms");
+        for (String k : pm.getKeySet()) b.perms.put(k, pm.getBoolean(k));
+        NBTTagCompound op = t.getCompoundTag("opinion");
+        for (String k : op.getKeySet()) try { b.opinion.put(UUID.fromString(k), op.getInteger(k)); } catch (Exception ignored) {}
+        NBTTagCompound st = t.getCompoundTag("stats");
+        for (String k : st.getKeySet()) b.stats.put(k, st.getInteger(k));
+        int[] oi = t.getIntArray("owned");
+        for (int k = 0; k + 1 < oi.length; k += 2) b.owned.add((long) oi[k] << 32 | (oi[k + 1] & 0xFFFFFFFFL));
+        return b;
+    }
+}

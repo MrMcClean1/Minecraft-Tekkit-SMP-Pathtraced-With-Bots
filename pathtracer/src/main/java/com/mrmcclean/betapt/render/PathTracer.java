@@ -618,6 +618,8 @@ public final class PathTracer {
         if (Atlas.stale) { // the block atlas was rebuilt (resource packs changed, F3+T): new tile positions
             palette.build(mc);
             blocks.build();
+            EntityCapture.forgetTiles();
+            voxels.reloadAll(); // rows of blocks traced from the world were given out again
             if (blockLumBuffer != 0) { GL15.glDeleteBuffers(blockLumBuffer); blockLumBuffer = 0; }
             VkBridge.reopen();
         }
@@ -640,6 +642,9 @@ public final class PathTracer {
         // Beta has just set its camera up: use exactly that (the legacy order runs before Beta's camera exists)
         Camera cam = legacyFrame ? Camera.from(mc.getRenderViewEntity(), tickDelta) : Camera.fromGl(mc.getRenderViewEntity(), tickDelta);
         voxels.update(mc.world, cam.x, cam.z);
+        int tableVersion = blocks.version;
+        blocks.flush(); // rows for blocks traced from the world, added while reading chunks
+        if (blocks.version != tableVersion && blockLumBuffer != 0) { GL15.glDeleteBuffers(blockLumBuffer); blockLumBuffer = 0; }
         lastCam = cam;
         lightCut = lightingJumped(mc, tickDelta) || resumed;
         resumed = false;
@@ -890,7 +895,8 @@ public final class PathTracer {
             GL20.glUniform1f(loc(p, "uFogStart"), 0f);
             GL20.glUniform1f(loc(p, "uFogEnd"), 28f);
         } else {
-            GL20.glUniform1f(loc(p, "uFogStart"), viewDist * 0.25f * (1f - 0.6f * haze));
+            // 1.12 starts its fog at three quarters of the view distance (Beta at a quarter)
+            GL20.glUniform1f(loc(p, "uFogStart"), viewDist * 0.75f * (1f - 0.6f * haze));
             GL20.glUniform1f(loc(p, "uFogEnd"), viewDist * (1f - 0.35f * haze));
         }
 

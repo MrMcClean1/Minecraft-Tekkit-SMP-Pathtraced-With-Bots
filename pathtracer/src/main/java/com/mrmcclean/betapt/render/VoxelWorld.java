@@ -165,6 +165,9 @@ public final class VoxelWorld {
         return t;
     }
 
+    /** Every chunk read again (the block table was rebuilt). */
+    public void reloadAll() { clearSlots(); java.util.Arrays.fill(slotHash, 0L); }
+
     private void clearSlots() {
         for (int i = 0; i < slotChunk.length; i++) if (slotChunk[i] != null) slotVersion[i]++;
         java.util.Arrays.fill(slotChunk, null);
@@ -304,6 +307,7 @@ public final class VoxelWorld {
     /** One chunk's blocks as id | meta << 12, index x << 12 | z << 8 | y (empty sections read as air). */
     public static void read(Chunk chunk, short[] out) {
         java.util.Arrays.fill(out, (short) 0);
+        World w = chunk.getWorld();
         net.minecraft.world.chunk.storage.ExtendedBlockStorage[] secs = chunk.getBlockStorageArray();
         for (int sy = 0; sy < secs.length && sy < HEIGHT / 16; sy++) {
             net.minecraft.world.chunk.storage.ExtendedBlockStorage es = secs[sy];
@@ -316,7 +320,11 @@ public final class VoxelWorld {
                         if (st == AIR) continue;
                         int v = net.minecraft.block.Block.BLOCK_STATE_IDS.get(st); // id << 4 | meta
                         if (v <= 0) continue;
-                        out[x << 12 | z << 8 | (sy << 4 | y)] = (short) ((v >> 4) & 0xFFF | (v & 15) << 12);
+                        int packed = (v >> 4) & 0xFFF | (v & 15) << 12;
+                        // a block whose look comes from its tile entity: its own row (BlockTable.resolve)
+                        if (BlockTable.DYNAMIC[(v >> 4) & 0xFFF] && w != null)
+                            packed = BlockTable.resolve(w, new net.minecraft.util.math.BlockPos(chunk.x << 4 | x, sy << 4 | y, chunk.z << 4 | z), st, packed);
+                        out[x << 12 | z << 8 | (sy << 4 | y)] = (short) packed;
                     }
         }
     }

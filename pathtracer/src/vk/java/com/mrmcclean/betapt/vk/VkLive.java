@@ -63,8 +63,22 @@ public final class VkLive extends VkBase {
     private long[] params, lightBuf, lumBuf, chunkTable, instBuf, tlas, tlasScratch, chunkScratch;
     private long tlasScratchAddr, chunkScratchAddr, chunkScratchSize;
     private double nsPerTick;
-    private int[] blockInfo;
-    private float[] blockBoxes;
+    private volatile int[] blockInfo;
+    private volatile float[] blockBoxes;
+
+    /**
+     * Rows added to the block table (blocks traced from the world: BlockTable.resolve) and the light list. Rows only
+     * ever get added, so chunks meshed with the old table stay right.
+     */
+    public void setBlockTable(int[] info, float[] boxes, int[] lum) {
+        blockInfo = info;
+        blockBoxes = boxes;
+        if (lum != null && lumBuf != null) {
+            java.nio.IntBuffer b = MemoryUtil.memIntBuffer(map(lumBuf), lum.length);
+            b.put(lum);
+            unmap(lumBuf);
+        }
+    }
 
     /**
      * Per chunk slot and part (index slot * 2 + 0 solid, + 1 water/ice): {geometry buffer, memory, BLAS buffer,

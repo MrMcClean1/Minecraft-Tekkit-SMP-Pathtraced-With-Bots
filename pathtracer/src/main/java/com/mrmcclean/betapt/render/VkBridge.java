@@ -66,7 +66,8 @@ public final class VkBridge {
     // ------------------------------------------------------------------ M8c live tracer
 
     private static Object live;
-    private static Method mTrace, mSetChunk, mDropChunk, mTextures, mClose, mInfo, mSetMobs, mSetSkins, mSetTiles, mSetFastLeaves;
+    private static Method mTrace, mSetChunk, mDropChunk, mTextures, mClose, mInfo, mSetMobs, mSetSkins, mSetTiles, mSetFastLeaves, mSetBlockTable;
+    private static int sentTable;
     private static int sentSkins;
     private static boolean sentFastLeaves;
     private static int liveW, liveH;
@@ -145,6 +146,9 @@ public final class VkBridge {
                     mSetSkins = c.getMethod("setSkins", int[].class, int.class);
                     mSetTiles = c.getMethod("setTiles", int[].class, int[].class);
                     mSetFastLeaves = c.getMethod("setFastLeaves", boolean.class);
+                    mSetBlockTable = c.getMethod("setBlockTable", int[].class, float[].class, int[].class);
+                    BlockTable bt0 = BlockTable.current;
+                    sentTable = bt0 != null ? bt0.version : 0;
                     sentFastLeaves = false;
                     AnimatedTiles.reset();
                     liveW = w; liveH = h;
@@ -161,6 +165,12 @@ public final class VkBridge {
                     sentFastLeaves = fast;
                     java.util.Arrays.fill(sentVersion, -1);
                     java.util.Arrays.fill(sentChunk, null); // every chunk again, all at once
+                }
+                // rows added for blocks traced from the world (before any chunk that uses them)
+                BlockTable bt = BlockTable.current;
+                if (bt != null && bt.version != sentTable) {
+                    sentTable = bt.version;
+                    mSetBlockTable.invoke(live, bt.cpuInfo, bt.cpuBoxes, blockLum());
                 }
                 // chunks that are new, changed or gone since we last sent them
                 int sent = 0, changes = 0;

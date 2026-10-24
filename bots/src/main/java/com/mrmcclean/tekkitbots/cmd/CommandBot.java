@@ -1,0 +1,144 @@
+package com.mrmcclean.tekkitbots.cmd;
+
+import com.mrmcclean.tekkitbots.*;
+import com.mrmcclean.tekkitbots.faction.Rollback;
+import com.mrmcclean.tekkitbots.quest.QuestBook;
+import com.mrmcclean.tekkitbots.social.Chat;
+import com.mrmcclean.tekkitbots.social.LocalModel;
+import com.mrmcclean.tekkitbots.test.BotTest;
+import net.minecraft.command.CommandBase;
+import net.minecraft.command.CommandException;
+import net.minecraft.command.ICommandSender;
+import net.minecraft.command.WrongUsageException;
+import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.text.TextComponentString;
+import net.minecraft.util.text.TextFormatting;
+
+import java.util.*;
+
+/**
+ * /bot: list, status, spawn, remove, order, tp, perm, rollback, model, test. Anyone can list bots, see their status
+ * and give orders; spawning, removing, teleporting, permissions and rollbacks are for operators (in single player,
+ * the world's owner).
+ */
+public class CommandBot extends CommandBase {
+    @Override public String getName() { return "bot"; }
+    @Override public String getUsage(ICommandSender s) { return "/bot help"; }
+    @Override public List<String> getAliases() { return Collections.singletonList("bots"); }
+    @Override public int getRequiredPermissionLevel() { return 0; }
+    @Override public boolean checkPermission(MinecraftServer server, ICommandSender sender) { return true; }
+
+    static boolean admin(MinecraftServer server, ICommandSender s) {
+        if (!(s instanceof EntityPlayerMP)) return true;
+        EntityPlayerMP p = (EntityPlayerMP) s;
+        if (server.isSinglePlayer() && p.getName().equals(server.getServerOwner())) return true;
+        return s.canUseCommand(2, "bot");
+    }
+
+    static void msg(ICommandSender s, String t) { s.sendMessage(new TextComponentString(t)); }
+
+    @Override
+    public void execute(MinecraftServer server, ICommandSender s, String[] a) throws CommandException {
+        BotManager m = BotManager.INSTANCE;
+        String sub = a.length == 0 ? "list" : a[0].toLowerCase(Locale.ROOT);
+        switch (sub) {
+            case "help":
+                msg(s, TextFormatting.GOLD + "/bot list" + TextFormatting.RESET + ", /bot status <name>, /bot order <name> <what to say>");
+                msg(s, "Or just talk in chat: \"Ash, follow me\", \"bring me 16 iron\", \"join my team\", \"trade 4 iron for a diamond\", \"what are you doing?\"");
+                msg(s, "Admin: /bot spawn [name], /bot remove <name>, /bot forget <name>, /bot tp <name>, /bot perm <name> <break|place|containers|trade|pvp> <true|false>, /bot rollback <name> <minutes>, /bot model, /bot test");
+                return;
+            case "list": {
+                if (m.all().isEmpty()) { msg(s, "No bots. " + (admin(server, s) ? "/bot spawn to add one." : "")); return; }
+                for (Bot b : m.all()) {
+                    String where = b.entity == null ? "away" : (int) b.entity.posX + " " + (int) b.entity.posY + " " + (int) b.entity.posZ + (b.entity.dimension != 0 ? " (dim " + b.entity.dimension + ")" : "");
+                    msg(s, TextFormatting.AQUA + b.name + TextFormatting.RESET + " [" + b.personality.describe() + "] at " + where + ": " + b.status());
+                }
+                return;
+            }
+            case "status": {
+                Bot b = bot(a, 1);
+                msg(s, TextFormatting.AQUA + b.name + TextFormatting.RESET + ": " + Chat.statusLine(b));
+                if (b.entity != null) msg(s, "Health " + (int) b.entity.getHealth() + "/20, " + QuestBook.summary(b.entity) + " " + Chat.inventoryLine(b));
+                if (!b.orders.isEmpty()) { StringBuilder o = new StringBuilder("Orders: "); for (Bot.Order x : b.orders) o.append(x.describe()).append("; "); msg(s, o.toString()); }
+                msg(s, "Stats: " + b.stats + (b.lastProblem.isEmpty() ? "" : "; last problem: " + b.lastProblem));
+                return;
+            }
+            case "order": case "tell": {
+                Bot b = bot(a, 1);
+                if (!(s instanceof EntityPlayerMP)) throw new CommandException("Only a player can give orders.");
+                Chat.hear(b, (EntityPlayerMP) s, buildString(a, 2), true);
+                return;
+            }
+            case "model":
+                msg(s, "Local model: " + (LocalModel.wanted() ? LocalModel.status : "off (localmodel mode in config/tekkitbots.cfg)") + ". Model " + BotConfig.llmModel + " via " + BotConfig.llmApi + " at " + BotConfig.llmUrl);
+                if (admin(server, s) && a.length > 1 && a[1].equalsIgnoreCase("retry")) { LocalModel.start(); msg(s, "Checking again..."); }
+                return;
+        }
+        if (!admin(server, s)) throw new CommandException("Only operators can do that.");
+        switch (sub) {
+            case "spawn": case "add": {
+                BlockPos at = s instanceof EntityPlayerMP ? new BlockPos(s.getPositionVector()) : null;
+                Bot b = m.spawn(a.length > 1 ? a[1] : null, at);
+                if (b == null) throw new CommandException("Couldn't add a bot (" + m.all().size() + " of " + BotConfig.maxBots + ", or that name's taken).");
+                msg(s, "Added " + b.name + " (" + b.personality.describe() + ").");
+                return;
+            }
+            case "remove": case "forget": {
+                Bot b = bot(a, 1);
+                m.remove(b, sub.equals("forget"));
+                msg(s, sub.equals("forget") ? b.name + " is gone for good." : b.name + " left (back next time the world loads; /bot forget to delete).");
+                return;
+            }
+            case "tp": {
+                Bot b = bot(a, 1);
+                if (!(s instanceof EntityPlayerMP) || b.entity == null) throw new CommandException("Can't.");
+                EntityPlayerMP p = (EntityPlayerMP) s;
+                if (b.entity.dimension != p.dimension) throw new CommandException(b.name + " is in another dimension.");
+                b.entity.connection.setPlayerLocation(p.posX, p.posY, p.posZ, p.rotationYaw, 0);
+                b.nav.stop();
+                msg(s, b.name + " is here.");
+                return;
+            }
+            case "perm": {
+                Bot b = bot(a, 1);
+                if (a.length < 4) throw new WrongUsageException("/bot perm <name> <break|place|containers|trade|pvp> <true|false>");
+                b.perms.put(a[2].toLowerCase(Locale.ROOT), Boolean.parseBoolean(a[3]));
+                msg(s, b.name + ": " + a[2] + " = " + a[3]);
+                return;
+            }
+            case "rollback": {
+                Bot b = bot(a, 1);
+                int minutes = a.length > 2 ? parseInt(a[2], 1, 100000) : 10;
+                int n = Rollback.get().undo(b.uuid, minutes * 1200L);
+                msg(s, "Put back " + n + " blocks " + b.name + " changed in the last " + minutes + " minutes.");
+                return;
+            }
+            case "test":
+                BotTest.start(server, s, a.length > 1 ? a[1] : "quick");
+                return;
+            default:
+                throw new WrongUsageException("/bot help");
+        }
+    }
+
+    private static Bot bot(String[] a, int i) throws CommandException {
+        if (a.length <= i) throw new WrongUsageException("Which bot? /bot list");
+        Bot b = BotManager.INSTANCE.byName(a[i]);
+        if (b == null) throw new CommandException("No bot called " + a[i]);
+        return b;
+    }
+
+    @Override
+    public List<String> getTabCompletions(MinecraftServer server, ICommandSender sender, String[] a, BlockPos pos) {
+        if (a.length == 1) return getListOfStringsMatchingLastWord(a, "list", "status", "order", "help", "model", "spawn", "remove", "forget", "tp", "perm", "rollback", "test");
+        if (a.length == 2 && !a[0].equals("spawn") && !a[0].equals("test") && !a[0].equals("model")) {
+            List<String> n = new ArrayList<>();
+            for (Bot b : BotManager.INSTANCE.all()) n.add(b.name);
+            return getListOfStringsMatchingLastWord(a, n);
+        }
+        if (a.length == 3 && a[0].equals("perm")) return getListOfStringsMatchingLastWord(a, "break", "place", "containers", "trade", "pvp");
+        return Collections.emptyList();
+    }
+}

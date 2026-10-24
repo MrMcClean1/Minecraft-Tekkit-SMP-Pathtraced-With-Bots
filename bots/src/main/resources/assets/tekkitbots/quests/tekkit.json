@@ -1,0 +1,1355 @@
+{
+ "comment": "The Tekkit Bots quest book. Players and bots share it. Edit config/tekkitbots/quests.json to change it (delete that file to get this one back). Task types: item (have it), craft, smelt, place, kill, visit (dim), depth (y). Items: mod:item, mod:item:meta or ore:dictionaryName. Quests whose items aren't installed are left out.",
+ "chapters": [
+  {
+   "id": "start",
+   "title": "Getting Started",
+   "quests": [
+    {
+     "id": "logs",
+     "title": "Punch a tree",
+     "xp": 5,
+     "tasks": [
+      {
+       "type": "item",
+       "item": "ore:logWood",
+       "count": 8
+      }
+     ]
+    },
+    {
+     "id": "planks",
+     "title": "Planks",
+     "requires": [
+      "logs"
+     ],
+     "tasks": [
+      {
+       "type": "item",
+       "item": "ore:plankWood",
+       "count": 16
+      }
+     ]
+    },
+    {
+     "id": "table",
+     "title": "A crafting table",
+     "requires": [
+      "planks"
+     ],
+     "tasks": [
+      {
+       "type": "craft",
+       "item": "minecraft:crafting_table"
+      }
+     ]
+    },
+    {
+     "id": "wood_pick",
+     "title": "Wooden pickaxe",
+     "requires": [
+      "table"
+     ],
+     "xp": 5,
+     "tasks": [
+      {
+       "type": "craft",
+       "item": "minecraft:wooden_pickaxe"
+      }
+     ]
+    },
+    {
+     "id": "cobble",
+     "title": "Into the stone",
+     "requires": [
+      "wood_pick"
+     ],
+     "tasks": [
+      {
+       "type": "item",
+       "item": "minecraft:cobblestone",
+       "count": 32
+      }
+     ]
+    },
+    {
+     "id": "stone_tools",
+     "title": "Stone tools",
+     "requires": [
+      "cobble"
+     ],
+     "xp": 10,
+     "tasks": [
+      {
+       "type": "craft",
+       "item": "minecraft:stone_pickaxe"
+      },
+      {
+       "type": "craft",
+       "item": "minecraft:stone_axe"
+      },
+      {
+       "type": "craft",
+       "item": "minecraft:stone_sword"
+      }
+     ]
+    },
+    {
+     "id": "furnace",
+     "title": "A furnace",
+     "requires": [
+      "cobble"
+     ],
+     "tasks": [
+      {
+       "type": "craft",
+       "item": "minecraft:furnace"
+      }
+     ]
+    },
+    {
+     "id": "coal",
+     "title": "Coal",
+     "requires": [
+      "stone_tools"
+     ],
+     "tasks": [
+      {
+       "type": "item",
+       "item": "minecraft:coal:0",
+       "count": 8
+      }
+     ]
+    },
+    {
+     "id": "torches",
+     "title": "Light",
+     "requires": [
+      "coal"
+     ],
+     "tasks": [
+      {
+       "type": "item",
+       "item": "minecraft:torch",
+       "count": 16
+      }
+     ]
+    },
+    {
+     "id": "food",
+     "title": "Something to eat",
+     "requires": [
+      "logs"
+     ],
+     "tasks": [
+      {
+       "type": "item",
+       "item": "minecraft:bread",
+       "count": 4
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "home",
+   "title": "A Place to Live",
+   "quests": [
+    {
+     "id": "chest",
+     "title": "Storage",
+     "requires": [
+      "planks"
+     ],
+     "tasks": [
+      {
+       "type": "place",
+       "item": "minecraft:chest"
+      }
+     ]
+    },
+    {
+     "id": "wool",
+     "title": "Wool",
+     "requires": [
+      "stone_tools"
+     ],
+     "tasks": [
+      {
+       "type": "item",
+       "item": "ore:blockWool",
+       "count": 3
+      }
+     ]
+    },
+    {
+     "id": "bed",
+     "title": "A bed",
+     "requires": [
+      "wool"
+     ],
+     "xp": 10,
+     "tasks": [
+      {
+       "type": "place",
+       "item": "minecraft:bed"
+      }
+     ]
+    },
+    {
+     "id": "door",
+     "title": "A door",
+     "requires": [
+      "planks"
+     ],
+     "tasks": [
+      {
+       "type": "craft",
+       "item": "minecraft:wooden_door"
+      }
+     ]
+    },
+    {
+     "id": "glass",
+     "title": "Windows",
+     "requires": [
+      "furnace"
+     ],
+     "tasks": [
+      {
+       "type": "smelt",
+       "item": "minecraft:glass",
+       "count": 8
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "iron",
+   "title": "Iron Age",
+   "quests": [
+    {
+     "id": "iron_ore",
+     "title": "Iron ore",
+     "requires": [
+      "stone_tools"
+     ],
+     "tasks": [
+      {
+       "type": "item",
+       "item": "minecraft:iron_ore",
+       "count": 8
+      }
+     ]
+    },
+    {
+     "id": "iron_ingots",
+     "title": "Smelting",
+     "requires": [
+      "iron_ore",
+      "furnace"
+     ],
+     "xp": 10,
+     "tasks": [
+      {
+       "type": "smelt",
+       "item": "minecraft:iron_ingot",
+       "count": 8
+      }
+     ]
+    },
+    {
+     "id": "iron_pick",
+     "title": "Iron pickaxe",
+     "requires": [
+      "iron_ingots"
+     ],
+     "xp": 15,
+     "tasks": [
+      {
+       "type": "craft",
+       "item": "minecraft:iron_pickaxe"
+      }
+     ]
+    },
+    {
+     "id": "bucket",
+     "title": "A bucket",
+     "requires": [
+      "iron_ingots"
+     ],
+     "tasks": [
+      {
+       "type": "craft",
+       "item": "minecraft:bucket"
+      }
+     ]
+    },
+    {
+     "id": "water",
+     "title": "Water to go",
+     "requires": [
+      "bucket"
+     ],
+     "tasks": [
+      {
+       "type": "item",
+       "item": "minecraft:water_bucket"
+      }
+     ]
+    },
+    {
+     "id": "iron_armour",
+     "title": "Suit up",
+     "requires": [
+      "iron_ingots"
+     ],
+     "xp": 20,
+     "tasks": [
+      {
+       "type": "craft",
+       "item": "minecraft:iron_chestplate"
+      },
+      {
+       "type": "craft",
+       "item": "minecraft:iron_helmet"
+      }
+     ]
+    },
+    {
+     "id": "shield",
+     "title": "A shield",
+     "requires": [
+      "iron_ingots"
+     ],
+     "tasks": [
+      {
+       "type": "craft",
+       "item": "minecraft:shield"
+      }
+     ]
+    },
+    {
+     "id": "zombies",
+     "title": "Night watch",
+     "requires": [
+      "stone_tools"
+     ],
+     "tasks": [
+      {
+       "type": "kill",
+       "entity": "minecraft:zombie",
+       "count": 3
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "deep",
+   "title": "Going Deeper",
+   "quests": [
+    {
+     "id": "depth",
+     "title": "Down to y 16",
+     "requires": [
+      "iron_pick"
+     ],
+     "tasks": [
+      {
+       "type": "depth",
+       "y": 16
+      }
+     ]
+    },
+    {
+     "id": "redstone",
+     "title": "Redstone",
+     "requires": [
+      "iron_pick"
+     ],
+     "tasks": [
+      {
+       "type": "item",
+       "item": "minecraft:redstone",
+       "count": 16
+      }
+     ]
+    },
+    {
+     "id": "gold",
+     "title": "Gold",
+     "requires": [
+      "iron_pick"
+     ],
+     "tasks": [
+      {
+       "type": "smelt",
+       "item": "minecraft:gold_ingot",
+       "count": 4
+      }
+     ]
+    },
+    {
+     "id": "diamonds",
+     "title": "Diamonds!",
+     "requires": [
+      "iron_pick"
+     ],
+     "xp": 30,
+     "tasks": [
+      {
+       "type": "item",
+       "item": "minecraft:diamond",
+       "count": 3
+      }
+     ]
+    },
+    {
+     "id": "diamond_pick",
+     "title": "Diamond pickaxe",
+     "requires": [
+      "diamonds"
+     ],
+     "xp": 30,
+     "tasks": [
+      {
+       "type": "craft",
+       "item": "minecraft:diamond_pickaxe"
+      }
+     ]
+    },
+    {
+     "id": "obsidian",
+     "title": "Obsidian",
+     "requires": [
+      "diamond_pick"
+     ],
+     "tasks": [
+      {
+       "type": "item",
+       "item": "minecraft:obsidian",
+       "count": 10
+      }
+     ]
+    },
+    {
+     "id": "nether",
+     "title": "The Nether",
+     "requires": [
+      "obsidian"
+     ],
+     "xp": 50,
+     "tasks": [
+      {
+       "type": "visit",
+       "dim": -1
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "ic2",
+   "title": "IndustrialCraft",
+   "quests": [
+    {
+     "id": "treetap",
+     "title": "A treetap",
+     "requires": [
+      "stone_tools"
+     ],
+     "tasks": [
+      {
+       "type": "craft",
+       "item": "ic2:itemtreetap",
+       "count": 1
+      }
+     ]
+    },
+    {
+     "id": "resin",
+     "title": "Sticky resin",
+     "requires": [
+      "treetap"
+     ],
+     "tasks": [
+      {
+       "type": "item",
+       "item": "ic2:itemharz",
+       "count": 8
+      }
+     ]
+    },
+    {
+     "id": "rubber",
+     "title": "Rubber",
+     "requires": [
+      "resin",
+      "furnace"
+     ],
+     "tasks": [
+      {
+       "type": "item",
+       "item": "ore:itemRubber",
+       "count": 8
+      }
+     ]
+    },
+    {
+     "id": "copper",
+     "title": "Copper",
+     "requires": [
+      "iron_pick"
+     ],
+     "tasks": [
+      {
+       "type": "item",
+       "item": "ore:ingotCopper",
+       "count": 16
+      }
+     ],
+     "xp": 10
+    },
+    {
+     "id": "tin",
+     "title": "Tin",
+     "requires": [
+      "iron_pick"
+     ],
+     "tasks": [
+      {
+       "type": "item",
+       "item": "ore:ingotTin",
+       "count": 16
+      }
+     ],
+     "xp": 10
+    },
+    {
+     "id": "refined_iron",
+     "title": "Refined iron",
+     "requires": [
+      "iron_ingots"
+     ],
+     "tasks": [
+      {
+       "type": "smelt",
+       "item": "ic2:itemmisc:53",
+       "count": 16
+      }
+     ]
+    },
+    {
+     "id": "cable",
+     "title": "Insulated copper cable",
+     "requires": [
+      "rubber",
+      "copper"
+     ],
+     "tasks": [
+      {
+       "type": "craft",
+       "item": "ic2:itemcable:1",
+       "count": 8
+      }
+     ]
+    },
+    {
+     "id": "circuit",
+     "title": "Electronic circuits",
+     "requires": [
+      "cable",
+      "refined_iron",
+      "redstone"
+     ],
+     "tasks": [
+      {
+       "type": "craft",
+       "item": "ic2:itemmisc:451",
+       "count": 4
+      }
+     ],
+     "xp": 15
+    },
+    {
+     "id": "battery",
+     "title": "RE-Battery",
+     "requires": [
+      "cable",
+      "tin"
+     ],
+     "tasks": [
+      {
+       "type": "craft",
+       "item": "ic2:itembatre",
+       "count": 1
+      }
+     ]
+    },
+    {
+     "id": "machine_block",
+     "title": "Machine block",
+     "requires": [
+      "refined_iron"
+     ],
+     "tasks": [
+      {
+       "type": "craft",
+       "item": "ic2:blockmachinelv:0",
+       "count": 2
+      }
+     ]
+    },
+    {
+     "id": "generator",
+     "title": "Power!",
+     "requires": [
+      "battery",
+      "machine_block"
+     ],
+     "tasks": [
+      {
+       "type": "place",
+       "item": "ic2:blockgenerator:0",
+       "count": 1
+      }
+     ],
+     "xp": 20
+    },
+    {
+     "id": "macerator",
+     "title": "Macerator",
+     "requires": [
+      "generator",
+      "circuit"
+     ],
+     "tasks": [
+      {
+       "type": "place",
+       "item": "ic2:blockmachinelv:3",
+       "count": 1
+      }
+     ],
+     "xp": 20
+    },
+    {
+     "id": "e_furnace",
+     "title": "Electric furnace",
+     "requires": [
+      "generator",
+      "circuit"
+     ],
+     "tasks": [
+      {
+       "type": "craft",
+       "item": "ic2:blockmachinelv:2",
+       "count": 1
+      }
+     ]
+    },
+    {
+     "id": "extractor",
+     "title": "Extractor",
+     "requires": [
+      "generator",
+      "circuit"
+     ],
+     "tasks": [
+      {
+       "type": "craft",
+       "item": "ic2:blockmachinelv:4",
+       "count": 1
+      }
+     ]
+    },
+    {
+     "id": "compressor",
+     "title": "Compressor",
+     "requires": [
+      "generator",
+      "circuit"
+     ],
+     "tasks": [
+      {
+       "type": "craft",
+       "item": "ic2:blockmachinelv:5",
+       "count": 1
+      }
+     ]
+    },
+    {
+     "id": "batbox",
+     "title": "BatBox",
+     "requires": [
+      "battery"
+     ],
+     "tasks": [
+      {
+       "type": "craft",
+       "item": "ic2:blockelectric:0",
+       "count": 1
+      }
+     ]
+    },
+    {
+     "id": "bronze",
+     "title": "Bronze tools",
+     "requires": [
+      "copper",
+      "tin"
+     ],
+     "tasks": [
+      {
+       "type": "craft",
+       "item": "ic2:itemtoolbronzepickaxe",
+       "count": 1
+      }
+     ]
+    },
+    {
+     "id": "solar",
+     "title": "The sun's power",
+     "requires": [
+      "generator"
+     ],
+     "tasks": [
+      {
+       "type": "craft",
+       "item": "ic2:blockgenerator:3",
+       "count": 1
+      }
+     ],
+     "xp": 30
+    },
+    {
+     "id": "drill",
+     "title": "Mining drill",
+     "requires": [
+      "battery",
+      "circuit"
+     ],
+     "tasks": [
+      {
+       "type": "craft",
+       "item": "ic2:itemdrills:0",
+       "count": 1
+      }
+     ],
+     "xp": 30
+    },
+    {
+     "id": "adv_circuit",
+     "title": "Advanced circuits",
+     "requires": [
+      "circuit"
+     ],
+     "tasks": [
+      {
+       "type": "craft",
+       "item": "ic2:itemmisc:452",
+       "count": 2
+      }
+     ],
+     "xp": 20
+    },
+    {
+     "id": "energy_crystal",
+     "title": "Energy crystal",
+     "requires": [
+      "diamonds",
+      "circuit"
+     ],
+     "tasks": [
+      {
+       "type": "craft",
+       "item": "ic2:itembatcrystal",
+       "count": 1
+      }
+     ],
+     "xp": 30
+    },
+    {
+     "id": "mfe",
+     "title": "MFE",
+     "requires": [
+      "energy_crystal",
+      "batbox"
+     ],
+     "tasks": [
+      {
+       "type": "craft",
+       "item": "ic2:blockelectric:1",
+       "count": 1
+      }
+     ],
+     "xp": 30
+    },
+    {
+     "id": "adv_solar",
+     "title": "Advanced solar panel",
+     "requires": [
+      "solar",
+      "adv_circuit"
+     ],
+     "tasks": [
+      {
+       "type": "craft",
+       "item": "advancedsolars:advancedsolarpanel",
+       "count": 1
+      }
+     ],
+     "xp": 50
+    },
+    {
+     "id": "reactor",
+     "title": "Nuclear reactor",
+     "requires": [
+      "mfe",
+      "adv_circuit"
+     ],
+     "tasks": [
+      {
+       "type": "craft",
+       "item": "ic2:blockgenerator:5",
+       "count": 1
+      }
+     ],
+     "xp": 100
+    }
+   ]
+  },
+  {
+   "id": "bc",
+   "title": "BuildCraft",
+   "quests": [
+    {
+     "id": "gears",
+     "title": "Gears",
+     "requires": [
+      "stone_tools"
+     ],
+     "tasks": [
+      {
+       "type": "craft",
+       "item": "buildcraftcore:gear_wood",
+       "count": 2
+      },
+      {
+       "type": "craft",
+       "item": "buildcraftcore:gear_stone",
+       "count": 2
+      }
+     ]
+    },
+    {
+     "id": "pipes",
+     "title": "Pipes",
+     "requires": [
+      "gears",
+      "glass"
+     ],
+     "tasks": [
+      {
+       "type": "craft",
+       "item": "buildcrafttransport:pipe_wood_item",
+       "count": 4
+      },
+      {
+       "type": "craft",
+       "item": "buildcrafttransport:pipe_stone_item",
+       "count": 16
+      }
+     ],
+     "xp": 10
+    },
+    {
+     "id": "redstone_engine",
+     "title": "Redstone engine",
+     "requires": [
+      "gears",
+      "redstone"
+     ],
+     "tasks": [
+      {
+       "type": "craft",
+       "item": "buildcraftcore:engine:0",
+       "count": 1
+      }
+     ],
+     "xp": 10
+    },
+    {
+     "id": "stirling",
+     "title": "Stirling engine",
+     "requires": [
+      "redstone_engine",
+      "iron_ingots"
+     ],
+     "tasks": [
+      {
+       "type": "craft",
+       "item": "buildcraftcore:engine:1",
+       "count": 1
+      }
+     ],
+     "xp": 15
+    },
+    {
+     "id": "bc_wrench",
+     "title": "A wrench",
+     "requires": [
+      "gears"
+     ],
+     "tasks": [
+      {
+       "type": "craft",
+       "item": "buildcraftcore:wrench",
+       "count": 1
+      }
+     ]
+    },
+    {
+     "id": "iron_gear",
+     "title": "Iron gears",
+     "requires": [
+      "iron_ingots",
+      "gears"
+     ],
+     "tasks": [
+      {
+       "type": "craft",
+       "item": "buildcraftcore:gear_iron",
+       "count": 4
+      }
+     ]
+    },
+    {
+     "id": "quarry",
+     "title": "Quarry",
+     "requires": [
+      "iron_gear",
+      "diamonds"
+     ],
+     "tasks": [
+      {
+       "type": "craft",
+       "item": "buildcraftbuilders:quarry",
+       "count": 1
+      }
+     ],
+     "xp": 60
+    }
+   ]
+  },
+  {
+   "id": "pe",
+   "title": "Equivalent Exchange",
+   "quests": [
+    {
+     "id": "phil_stone",
+     "title": "Philosopher's stone",
+     "requires": [
+      "redstone",
+      "diamonds"
+     ],
+     "tasks": [
+      {
+       "type": "craft",
+       "item": "projecte:item.pe_philosophers_stone",
+       "count": 1
+      }
+     ],
+     "xp": 30
+    },
+    {
+     "id": "transmutation",
+     "title": "Transmutation table",
+     "requires": [
+      "phil_stone",
+      "obsidian"
+     ],
+     "tasks": [
+      {
+       "type": "craft",
+       "item": "projecte:transmutation_table",
+       "count": 1
+      }
+     ],
+     "xp": 30
+    },
+    {
+     "id": "condenser",
+     "title": "Energy condenser",
+     "requires": [
+      "transmutation"
+     ],
+     "tasks": [
+      {
+       "type": "craft",
+       "item": "projecte:condenser_mk1",
+       "count": 1
+      }
+     ],
+     "xp": 50
+    },
+    {
+     "id": "dark_matter",
+     "title": "Dark matter",
+     "requires": [
+      "condenser"
+     ],
+     "tasks": [
+      {
+       "type": "item",
+       "item": "projecte:item.pe_matter:0",
+       "count": 1
+      }
+     ],
+     "xp": 80
+    },
+    {
+     "id": "alchemical_bag",
+     "title": "Alchemical bag",
+     "requires": [
+      "phil_stone"
+     ],
+     "tasks": [
+      {
+       "type": "craft",
+       "item": "projecte:item.pe_alchemical_bag:0",
+       "count": 1
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "gc",
+   "title": "Galacticraft",
+   "quests": [
+    {
+     "id": "compressed_iron",
+     "title": "Compressed iron",
+     "requires": [
+      "iron_ingots"
+     ],
+     "tasks": [
+      {
+       "type": "item",
+       "item": "galacticraftcore:basic_item:11",
+       "count": 4
+      }
+     ]
+    },
+    {
+     "id": "canvas",
+     "title": "Canvas",
+     "requires": [
+      "stone_tools"
+     ],
+     "tasks": [
+      {
+       "type": "craft",
+       "item": "galacticraftcore:canvas",
+       "count": 2
+      }
+     ]
+    },
+    {
+     "id": "oxygen_mask",
+     "title": "Oxygen mask",
+     "requires": [
+      "glass",
+      "iron_ingots"
+     ],
+     "tasks": [
+      {
+       "type": "craft",
+       "item": "galacticraftcore:oxygen_mask",
+       "count": 1
+      }
+     ]
+    },
+    {
+     "id": "oxygen_gear",
+     "title": "Oxygen gear",
+     "requires": [
+      "oxygen_mask"
+     ],
+     "tasks": [
+      {
+       "type": "craft",
+       "item": "galacticraftcore:oxygen_gear",
+       "count": 1
+      }
+     ]
+    },
+    {
+     "id": "launch_pad",
+     "title": "Launch pad",
+     "requires": [
+      "compressed_iron"
+     ],
+     "tasks": [
+      {
+       "type": "craft",
+       "item": "galacticraftcore:landing_pad",
+       "count": 9
+      }
+     ],
+     "xp": 20
+    },
+    {
+     "id": "rocket",
+     "title": "Tier 1 rocket",
+     "requires": [
+      "launch_pad",
+      "canvas",
+      "oxygen_gear"
+     ],
+     "tasks": [
+      {
+       "type": "craft",
+       "item": "galacticraftcore:rocket_t1",
+       "count": 1
+      }
+     ],
+     "xp": 100
+    },
+    {
+     "id": "moon",
+     "title": "The Moon",
+     "requires": [
+      "rocket"
+     ],
+     "tasks": [
+      {
+       "type": "visit",
+       "dim": -28
+      }
+     ],
+     "xp": 150
+    }
+   ]
+  },
+  {
+   "id": "tc",
+   "title": "Thaumcraft",
+   "quests": [
+    {
+     "id": "salis",
+     "title": "Salis mundus",
+     "requires": [
+      "redstone"
+     ],
+     "tasks": [
+      {
+       "type": "item",
+       "item": "thaumcraft:salis_mundus",
+       "count": 1
+      }
+     ],
+     "xp": 10
+    },
+    {
+     "id": "thaumonomicon",
+     "title": "Thaumonomicon",
+     "requires": [
+      "salis"
+     ],
+     "tasks": [
+      {
+       "type": "item",
+       "item": "thaumcraft:thaumonomicon",
+       "count": 1
+      }
+     ],
+     "xp": 20
+    },
+    {
+     "id": "thaumometer",
+     "title": "Thaumometer",
+     "requires": [
+      "thaumonomicon"
+     ],
+     "tasks": [
+      {
+       "type": "item",
+       "item": "thaumcraft:thaumometer",
+       "count": 1
+      }
+     ]
+    },
+    {
+     "id": "goggles",
+     "title": "Goggles of revealing",
+     "requires": [
+      "thaumometer"
+     ],
+     "tasks": [
+      {
+       "type": "item",
+       "item": "thaumcraft:goggles",
+       "count": 1
+      }
+     ],
+     "xp": 20
+    }
+   ]
+  },
+  {
+   "id": "more",
+   "title": "Around the Pack",
+   "quests": [
+    {
+     "id": "iron_chest",
+     "title": "Iron chest",
+     "requires": [
+      "iron_ingots",
+      "chest"
+     ],
+     "tasks": [
+      {
+       "type": "craft",
+       "item": "ironchest:iron_chest",
+       "count": 1
+      }
+     ]
+    },
+    {
+     "id": "rails",
+     "title": "Railways",
+     "requires": [
+      "iron_ingots"
+     ],
+     "tasks": [
+      {
+       "type": "craft",
+       "item": "minecraft:rail",
+       "count": 16
+      }
+     ]
+    },
+    {
+     "id": "backpack",
+     "title": "Adventuring backpack",
+     "requires": [
+      "wool"
+     ],
+     "tasks": [
+      {
+       "type": "craft",
+       "item": "forestry:adventurer_bag",
+       "count": 1
+      }
+     ]
+    },
+    {
+     "id": "apiary",
+     "title": "Apiary",
+     "requires": [
+      "planks"
+     ],
+     "tasks": [
+      {
+       "type": "craft",
+       "item": "forestry:apiary",
+       "count": 1
+      }
+     ]
+    },
+    {
+     "id": "computer",
+     "title": "A computer",
+     "requires": [
+      "redstone",
+      "glass"
+     ],
+     "tasks": [
+      {
+       "type": "craft",
+       "item": "computercraft:computer:0",
+       "count": 1
+      }
+     ],
+     "xp": 20
+    },
+    {
+     "id": "turtle",
+     "title": "A turtle",
+     "requires": [
+      "computer",
+      "chest"
+     ],
+     "tasks": [
+      {
+       "type": "craft",
+       "item": "computercraft:turtle",
+       "count": 1
+      }
+     ],
+     "xp": 30
+    },
+    {
+     "id": "linking_book",
+     "title": "Linking book",
+     "requires": [
+      "redstone"
+     ],
+     "tasks": [
+      {
+       "type": "item",
+       "item": "mystcraft:linkbook",
+       "count": 1
+      }
+     ],
+     "xp": 30
+    },
+    {
+     "id": "twilight",
+     "title": "The Twilight Forest",
+     "requires": [
+      "diamonds"
+     ],
+     "tasks": [
+      {
+       "type": "visit",
+       "dim": 7
+      }
+     ],
+     "xp": 50
+    },
+    {
+     "id": "aether",
+     "title": "The Aether",
+     "requires": [
+      "diamonds"
+     ],
+     "tasks": [
+      {
+       "type": "visit",
+       "dim": 4
+      }
+     ],
+     "xp": 50
+    },
+    {
+     "id": "end",
+     "title": "The End",
+     "requires": [
+      "nether"
+     ],
+     "tasks": [
+      {
+       "type": "visit",
+       "dim": 1
+      }
+     ],
+     "xp": 100
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,331 @@
+package com.mrmcclean.tekkitbots.plan;
+
+import com.mrmcclean.tekkitbots.TekkitBots;
+import net.minecraft.block.Block;
+import net.minecraft.block.material.Material;
+import net.minecraft.block.state.IBlockState;
+import net.minecraft.init.Blocks;
+import net.minecraft.init.Items;
+import net.minecraft.item.Item;
+import net.minecraft.item.ItemStack;
+import net.minecraft.item.crafting.FurnaceRecipes;
+import net.minecraft.item.crafting.IRecipe;
+import net.minecraft.item.crafting.Ingredient;
+import net.minecraft.tileentity.TileEntityFurnace;
+import net.minecraft.util.NonNullList;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.World;
+import net.minecraftforge.fml.common.registry.ForgeRegistries;
+import net.minecraftforge.oredict.OreDictionary;
+
+import java.util.*;
+
+/**
+ * What every bot knows about the game, read from the game itself when the server starts, so modded content counts
+ * the same as vanilla: every crafting recipe (by what it makes), every furnace recipe, which blocks drop which items,
+ * which blocks occur naturally, which mobs drop what, and a rough cost for every item (how much work it is to get).
+ */
+public final class Knowledge {
+    private Knowledge() {}
+
+    public static final Map<Item, List<IRecipe>> recipesFor = new HashMap<>();
+    public static final Map<Item, List<ItemStack>> smeltFrom = new HashMap<>();     // output item -> inputs
+    public static final Map<Item, List<IBlockState>> droppedBy = new HashMap<>();   // item -> natural block states that drop it
+    public static final Map<Item, String> huntFor = new HashMap<>();                // item -> entity id
+    public static final Set<IBlockState> natural = new HashSet<>();
+    /** "stateId|itemId" -> share of breaks that drop it (from 16 tries). */
+    public static final Map<String, Float> dropRate = new HashMap<>();
+    public static final List<ItemStack> fuels = new ArrayList<>();
+    private static final Map<String, Double> costs = new HashMap<>();
+    public static boolean ready;
+    public static int recipeCount, stateCount;
+
+    // ------------------------------------------------------------------ building
+
+    public static void build(World w) {
+        long t0 = System.nanoTime();
+        dropRate.clear();
+        recipesFor.clear(); smeltFrom.clear(); droppedBy.clear(); natural.clear(); costs.clear(); fuels.clear(); huntFor.clear();
+        recipeCount = 0;
+        for (IRecipe r : ForgeRegistries.RECIPES) {
+            try {
+                if (r.isDynamic()) continue;
+                ItemStack out = r.getRecipeOutput();
+                if (out.isEmpty()) continue;
+                NonNullList<Ingredient> ing = r.getIngredients();
+                if (ing.isEmpty()) continue;
+                boolean any = false;
+                for (Ingredient i : ing) if (i != Ingredient.EMPTY && i.getMatchingStacks().length > 0) any = true;
+                if (!any) continue;
+                recipesFor.computeIfAbsent(out.getItem(), k -> new ArrayList<>()).add(r);
+                recipeCount++;
+            } catch (Throwable ignored) {}
+        }
+        for (Map.Entry<ItemStack, ItemStack> e : FurnaceRecipes.instance().getSmeltingList().entrySet()) {
+            if (e.getValue().isEmpty() || e.getKey().isEmpty()) continue;
+            smeltFrom.computeIfAbsent(e.getValue().getItem(), k -> new ArrayList<>()).add(e.getKey());
+        }
+        // natural blocks and their drops
+        Random rand = new Random(1);
+        stateCount = 0;
+        for (Block b : ForgeRegistries.BLOCKS) {
+            for (IBlockState s : b.getBlockState().getValidStates()) {
+                if (!isNatural(s)) continue;
+                natural.add(s);
+                stateCount++;
+                // how often each item drops (grass dropping a modded dust now and then shouldn't make it a way to get dust)
+                Map<Item, Integer> hits = new HashMap<>();
+                final int samples = 16;
+                for (int k = 0; k < samples; k++) {
+                    Set<Item> once = new HashSet<>();
+                    try {
+                        NonNullList<ItemStack> l = NonNullList.create();
+                        b.getDrops(l, w, BlockPos.ORIGIN.up(250), s, 0);
+                        for (ItemStack st : l) if (!st.isEmpty()) once.add(st.getItem());
+                    } catch (Throwable e) {
+                        try { Item it = b.getItemDropped(s, rand, 0); if (it != null && it != Items.AIR) once.add(it); } catch (Throwable ignored) {}
+                    }
+                    for (Item it : once) hits.merge(it, 1, Integer::sum);
+                }
+                for (Map.Entry<Item, Integer> e : hits.entrySet()) {
+                    droppedBy.computeIfAbsent(e.getKey(), x -> new ArrayList<>()).add(s);
+                    dropRate.put(Block.getStateId(s) + "|" + Item.getIdFromItem(e.getKey()), e.getValue() / (float) samples);
+                }
+            }
+        }
+        for (Item it : ForgeRegistries.ITEMS) {
+            ItemStack st = new ItemStack(it);
+            try { if (TileEntityFurnace.getItemBurnTime(st) >= 200) fuels.add(st); } catch (Throwable ignored) {}
+        }
+        huntFor.put(Items.LEATHER, "minecraft:cow");
+        huntFor.put(Items.BEEF, "minecraft:cow");
+        huntFor.put(Items.PORKCHOP, "minecraft:pig");
+        huntFor.put(Items.CHICKEN, "minecraft:chicken");
+        huntFor.put(Items.FEATHER, "minecraft:chicken");
+        huntFor.put(Items.MUTTON, "minecraft:sheep");
+        huntFor.put(Item.getItemFromBlock(Blocks.WOOL), "minecraft:sheep");
+        huntFor.put(Items.STRING, "minecraft:spider");
+        huntFor.put(Items.SPIDER_EYE, "minecraft:spider");
+        huntFor.put(Items.BONE, "minecraft:skeleton");
+        huntFor.put(Items.ARROW, "minecraft:skeleton");
+        huntFor.put(Items.GUNPOWDER, "minecraft:creeper");
+        huntFor.put(Items.ROTTEN_FLESH, "minecraft:zombie");
+        huntFor.put(Items.SLIME_BALL, "minecraft:slime");
+        huntFor.put(Items.ENDER_PEARL, "minecraft:enderman");
+        huntFor.put(Items.BLAZE_ROD, "minecraft:blaze");
+        huntFor.put(Items.GHAST_TEAR, "minecraft:ghast");
+        // every item's cost now, so a bot's first plan doesn't stall a server tick working them out
+        long tc = System.nanoTime();
+        try { priceEverything(); } catch (Throwable e) { TekkitBots.LOG.warn("Pricing items failed", e); }
+        TekkitBots.LOG.info("Bots priced {} items in {} ms", costs.size(), (System.nanoTime() - tc) / 1_000_000);
+        TekkitBots.LOG.info("Bots' knowledge: {} recipes for {} items, {} furnace recipes, {} natural block states dropping {} items, {} fuels, in {} ms",
+                recipeCount, recipesFor.size(), smeltFrom.size(), stateCount, droppedBy.size(), fuels.size(), (System.nanoTime() - t0) / 1_000_000);
+        ready = true;
+    }
+
+    /** Blocks the world makes by itself: stone, dirt, ores, logs, leaves, plants... (not machines, not planks). */
+    public static boolean isNatural(IBlockState s) {
+        Block b = s.getBlock();
+        if (b == Blocks.AIR || b.hasTileEntity(s) && b != Blocks.MOB_SPAWNER) return false;
+        if (b == Blocks.BEDROCK || b == Blocks.MOB_SPAWNER || b instanceof net.minecraft.block.BlockLiquid || b instanceof net.minecraftforge.fluids.IFluidBlock) return false;
+        if (b == Blocks.STONE || b == Blocks.DIRT || b == Blocks.GRASS || b == Blocks.SAND || b == Blocks.GRAVEL || b == Blocks.CLAY || b == Blocks.SANDSTONE
+                || b == Blocks.NETHERRACK || b == Blocks.SOUL_SAND || b == Blocks.GLOWSTONE || b == Blocks.QUARTZ_ORE || b == Blocks.END_STONE
+                || b == Blocks.OBSIDIAN || b == Blocks.SNOW || b == Blocks.SNOW_LAYER || b == Blocks.ICE || b == Blocks.PACKED_ICE || b == Blocks.MYCELIUM
+                || b == Blocks.TALLGRASS || b == Blocks.DOUBLE_PLANT || b == Blocks.YELLOW_FLOWER || b == Blocks.RED_FLOWER || b == Blocks.REEDS
+                || b == Blocks.CACTUS || b == Blocks.PUMPKIN || b == Blocks.MELON_BLOCK || b == Blocks.WEB || b == Blocks.VINE || b == Blocks.WATERLILY
+                || b == Blocks.BROWN_MUSHROOM || b == Blocks.RED_MUSHROOM || b == Blocks.HARDENED_CLAY || b == Blocks.STAINED_HARDENED_CLAY
+                || b == Blocks.MOSSY_COBBLESTONE || b == Blocks.DEADBUSH || b == Blocks.MAGMA)
+            return true;
+        ItemStack form;
+        try { form = new ItemStack(b, 1, b.damageDropped(s)); } catch (Throwable e) { return false; }
+        if (form.isEmpty()) return false;
+        for (int id : OreDictionary.getOreIDs(form)) {
+            String n = OreDictionary.getOreName(id);
+            if (n.startsWith("ore") || n.equals("logWood") || n.equals("treeLeaves") || n.equals("treeSapling") || n.startsWith("woodRubber")
+                    || n.equals("stone") || n.equals("sand") || n.equals("gravel") || n.equals("dirt") || n.equals("grass") || n.startsWith("cropFlax"))
+                return true;
+        }
+        Material m = s.getMaterial();
+        return b instanceof net.minecraft.block.BlockLog || b instanceof net.minecraft.block.BlockLeaves || b instanceof net.minecraft.block.BlockOre
+                || (b.getRegistryName() != null && b.getRegistryName().getPath().contains("ore") && m == Material.ROCK);
+    }
+
+    public static boolean isOre(IBlockState s) {
+        Block b = s.getBlock();
+        if (b instanceof net.minecraft.block.BlockOre || b == Blocks.REDSTONE_ORE || b == Blocks.LIT_REDSTONE_ORE) return true;
+        try {
+            ItemStack form = new ItemStack(b, 1, b.damageDropped(s));
+            for (int id : OreDictionary.getOreIDs(form)) if (OreDictionary.getOreName(id).startsWith("ore")) return true;
+        } catch (Throwable ignored) {}
+        return false;
+    }
+
+    public static boolean isLog(IBlockState s) {
+        if (s.getBlock() instanceof net.minecraft.block.BlockLog) return true;
+        try {
+            ItemStack form = new ItemStack(s.getBlock(), 1, s.getBlock().damageDropped(s));
+            for (int id : OreDictionary.getOreIDs(form)) { String n = OreDictionary.getOreName(id); if (n.equals("logWood") || n.startsWith("woodRubber")) return true; }
+        } catch (Throwable ignored) {}
+        return false;
+    }
+
+    // ------------------------------------------------------------------ costs
+
+    /** How much work an item is (roughly ticks of effort per item); +inf if the bots don't know a way to get it. */
+    public static double cost(ItemStack s) {
+        if (s.isEmpty()) return 0;
+        Double c = costs.get(key(s));
+        if (c != null) return c;
+        if (s.getMetadata() == OreDictionary.WILDCARD_VALUE || !s.getHasSubtypes()) {
+            Double ci = itemCost.get(s.getItem());
+            if (ci != null) return ci;
+        }
+        return Double.POSITIVE_INFINITY;
+    }
+
+    public static String key(ItemStack s) { return s.getItem().getRegistryName() + ":" + (s.getHasSubtypes() ? s.getMetadata() : 0); }
+
+    private static final Map<Item, Double> itemCost = new HashMap<>();
+
+    private static void setCost(ItemStack s, double c) {
+        String k = key(s);
+        Double was = costs.get(k);
+        if (was == null || c < was - 1e-9) { costs.put(k, c); changed = true; }
+        Double wi = itemCost.get(s.getItem());
+        if (wi == null || c < wi) itemCost.put(s.getItem(), c);
+    }
+    private static boolean changed;
+
+    /** The cheapest of what an ingredient takes. */
+    private static double ingredientCost(Ingredient ing) {
+        double best = Double.POSITIVE_INFINITY;
+        for (ItemStack m : ing.getMatchingStacks()) best = Math.min(best, m.getMetadata() == OreDictionary.WILDCARD_VALUE ? itemCost.getOrDefault(m.getItem(), Double.POSITIVE_INFINITY) : cost(m));
+        return best;
+    }
+
+    /**
+     * Every item's cost, by rounds: what can be gathered or hunted first, then whatever recipes and furnaces make
+     * from those, again and again until nothing gets cheaper (a dozen rounds covers the deepest Tekkit chains).
+     */
+    private static void priceEverything() {
+        costs.clear(); itemCost.clear();
+        for (Map.Entry<Item, List<IBlockState>> e : droppedBy.entrySet()) {
+            double best = Double.POSITIVE_INFINITY;
+            for (IBlockState st : e.getValue()) best = Math.min(best, gatherCost(st) / rate(st, e.getKey()));
+            if (best < Double.POSITIVE_INFINITY) {
+                // the meta it drops: the block's own damageDropped for its states, else 0
+                for (IBlockState st : e.getValue()) {
+                    int meta = 0;
+                    try { if (Item.getItemFromBlock(st.getBlock()) == e.getKey()) meta = st.getBlock().damageDropped(st); } catch (Throwable ignored) {}
+                    setCost(new ItemStack(e.getKey(), 1, meta), gatherCost(st) / rate(st, e.getKey()));
+                }
+            }
+        }
+        for (Item it : huntFor.keySet()) setCost(new ItemStack(it), 60);
+        for (int round = 0; round < 16; round++) {
+            changed = false;
+            for (Map.Entry<Item, List<ItemStack>> e : smeltFrom.entrySet())
+                for (ItemStack in : e.getValue()) {
+                    ItemStack ex = in.getMetadata() == OreDictionary.WILDCARD_VALUE ? new ItemStack(in.getItem()) : in;
+                    double ci = in.getMetadata() == OreDictionary.WILDCARD_VALUE ? itemCost.getOrDefault(in.getItem(), Double.POSITIVE_INFINITY) : cost(ex);
+                    if (ci == Double.POSITIVE_INFINITY) continue;
+                    ItemStack out = FurnaceRecipes.instance().getSmeltingResult(ex);
+                    if (!out.isEmpty()) setCost(out, ci / Math.max(1, out.getCount()) + 15);
+                }
+            for (List<IRecipe> rs : recipesFor.values())
+                for (IRecipe r : rs) {
+                    double sum = 4;
+                    for (Ingredient ing : r.getIngredients()) {
+                        if (ing == Ingredient.EMPTY || ing.getMatchingStacks().length == 0) continue;
+                        sum += ingredientCost(ing);
+                        if (sum == Double.POSITIVE_INFINITY) break;
+                    }
+                    if (sum == Double.POSITIVE_INFINITY) continue;
+                    ItemStack out = r.getRecipeOutput();
+                    setCost(out, sum / Math.max(1, out.getCount()));
+                }
+            if (!changed) break;
+        }
+    }
+
+    public static boolean sameItem(ItemStack a, ItemStack b) {
+        if (a.isEmpty() || b.isEmpty() || a.getItem() != b.getItem()) return false;
+        return !a.getHasSubtypes() || a.getMetadata() == b.getMetadata() || a.getMetadata() == OreDictionary.WILDCARD_VALUE || b.getMetadata() == OreDictionary.WILDCARD_VALUE;
+    }
+
+    /** How often breaking this block drops the item (at least 1 in 32 if it was seen at all). */
+    public static float rate(IBlockState s, Item it) {
+        Float r = dropRate.get(Block.getStateId(s) + "|" + Item.getIdFromItem(it));
+        return r == null ? 1f : Math.max(1 / 32f, r);
+    }
+
+    /** Work to find and break one of these blocks. */
+    public static double gatherCost(IBlockState s) {
+        Block b = s.getBlock();
+        double base;
+        if (isLog(s)) base = 12;
+        else if (b == Blocks.STONE || b == Blocks.DIRT || b == Blocks.GRASS || b == Blocks.SAND || b == Blocks.GRAVEL || b == Blocks.NETHERRACK) base = 6;
+        else if (isOre(s)) base = oreRarity(s);
+        else if (b instanceof net.minecraft.block.BlockLeaves || b == Blocks.TALLGRASS) base = 10;
+        else base = 120; // something unusual: only if nothing else gives it
+        float h;
+        try { h = s.getBlockHardness(null, BlockPos.ORIGIN); } catch (Throwable e) { h = 2; }
+        if (h < 0) return Double.POSITIVE_INFINITY;
+        return base + h * 4;
+    }
+
+    static double oreRarity(IBlockState s) {
+        String n = String.valueOf(s.getBlock().getRegistryName()).toLowerCase(Locale.ROOT);
+        try {
+            ItemStack form = new ItemStack(s.getBlock(), 1, s.getBlock().damageDropped(s));
+            for (int id : OreDictionary.getOreIDs(form)) n += " " + OreDictionary.getOreName(id).toLowerCase(Locale.ROOT);
+        } catch (Throwable ignored) {}
+        if (n.contains("coal")) return 25;
+        if (n.contains("iron") || n.contains("copper") || n.contains("tin")) return 60;
+        if (n.contains("redstone")) return 80;
+        if (n.contains("gold") || n.contains("lapis") || n.contains("silver") || n.contains("lead")) return 120;
+        if (n.contains("diamond")) return 400;
+        if (n.contains("emerald")) return 600;
+        if (n.contains("uranium")) return 200;
+        return 150;
+    }
+
+    /** Usual depth (y) to look for an ore at, before the bot has its own numbers. */
+    public static int oreDepth(IBlockState s) {
+        String n = String.valueOf(s.getBlock().getRegistryName()).toLowerCase(Locale.ROOT);
+        if (n.contains("coal")) return 48;
+        if (n.contains("diamond") || n.contains("redstone") || n.contains("gold") || n.contains("lapis") || n.contains("emerald")) return 12;
+        if (n.contains("iron")) return 32;
+        if (n.contains("copper") || n.contains("tin")) return 40;
+        if (n.contains("uranium")) return 20;
+        return 30;
+    }
+
+    // ------------------------------------------------------------------ lookups
+
+    /** Natural block states that drop something matching this. */
+    public static List<IBlockState> sources(Want w) {
+        List<IBlockState> out = new ArrayList<>();
+        // any of the items it could be: "logs" means oak, birch, rubber wood... whichever is near
+        for (Item it : w.items) {
+            List<IBlockState> l = droppedBy.get(it);
+            if (l != null) for (IBlockState s : l) if (!out.contains(s)) out.add(s);
+        }
+        return out;
+    }
+
+    public static int burnTime(ItemStack s) { try { return TileEntityFurnace.getItemBurnTime(s); } catch (Throwable e) { return 0; } }
+
+    /** Every item that's a tool of this class (pickaxe, axe, shovel) at or above a level, cheapest first. */
+    public static List<ItemStack> toolsFor(String toolClass, int level) {
+        List<ItemStack> out = new ArrayList<>();
+        for (Item it : ForgeRegistries.ITEMS) {
+            ItemStack st = new ItemStack(it);
+            try {
+                if (it.getToolClasses(st).contains(toolClass) && it.getHarvestLevel(st, toolClass, null, null) >= level) out.add(st);
+            } catch (Throwable ignored) {}
+        }
+        out.sort(Comparator.comparingDouble(Knowledge::cost));
+        return out;
+    }
+}

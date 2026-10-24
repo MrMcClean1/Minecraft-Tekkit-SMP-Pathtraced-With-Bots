@@ -1,0 +1,176 @@
+package com.mrmcclean.tekkitbots;
+
+import com.mrmcclean.tekkitbots.cmd.CommandBot;
+import com.mrmcclean.tekkitbots.cmd.CommandFaction;
+import com.mrmcclean.tekkitbots.cmd.CommandQuests;
+import com.mrmcclean.tekkitbots.faction.Protection;
+import com.mrmcclean.tekkitbots.plan.Knowledge;
+import com.mrmcclean.tekkitbots.quest.QuestBook;
+import com.mrmcclean.tekkitbots.social.Chat;
+import com.mrmcclean.tekkitbots.social.LocalModel;
+import com.mrmcclean.tekkitbots.test.BotTest;
+import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.world.WorldServer;
+import net.minecraftforge.common.ForgeChunkManager;
+import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.event.ServerChatEvent;
+import net.minecraftforge.event.entity.living.LivingDeathEvent;
+import net.minecraftforge.event.entity.living.LivingHurtEvent;
+import net.minecraftforge.event.world.BlockEvent;
+import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.fml.common.event.*;
+import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
+import net.minecraftforge.fml.common.gameevent.PlayerEvent;
+import net.minecraftforge.fml.common.gameevent.TickEvent;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+
+import java.io.File;
+import java.util.List;
+
+/**
+ * Tekkit Bots: AI players for Tekkit SMP (2025). Server side only (in single player, the game's own server), so
+ * on a dedicated server the players don't need it installed.
+ */
+@Mod(modid = TekkitBots.MODID, name = "Tekkit Bots", version = "0.1.0", acceptableRemoteVersions = "*")
+public class TekkitBots {
+    public static final String MODID = "tekkitbots";
+    public static final Logger LOG = LogManager.getLogger("TekkitBots");
+
+    @Mod.Instance(MODID)
+    public static TekkitBots INSTANCE;
+
+    private File configDir;
+    /** Set in single player: closes the game (after a test run from the start-up flag). */
+    public static Runnable clientQuit;
+
+    @Mod.EventHandler
+    public void preInit(FMLPreInitializationEvent e) {
+        configDir = e.getModConfigurationDirectory();
+        BotConfig.load(new File(configDir, "tekkitbots.cfg"));
+    }
+
+    @Mod.EventHandler
+    public void init(FMLInitializationEvent e) {
+        MinecraftForge.EVENT_BUS.register(this);
+        MinecraftForge.EVENT_BUS.register(Protection.EVENTS);
+        if (e.getSide().isClient()) ClientOnly.install();
+        // bots keep chunks loaded with tickets of their own; old ones from a saved world aren't needed
+        ForgeChunkManager.setForcedChunkLoadingCallback(this, (ForgeChunkManager.LoadingCallback) (tickets, world) -> {
+            for (ForgeChunkManager.Ticket t : tickets) ForgeChunkManager.releaseTicket(t);
+        });
+    }
+
+    @Mod.EventHandler
+    public void serverStarting(FMLServerStartingEvent e) {
+        e.registerServerCommand(new CommandBot());
+        e.registerServerCommand(new CommandFaction());
+        e.registerServerCommand(new CommandQuests());
+    }
+
+    @Mod.EventHandler
+    public void serverStarted(FMLServerStartedEvent e) {
+        net.minecraft.server.MinecraftServer s = net.minecraftforge.fml.common.FMLCommonHandler.instance().getMinecraftServerInstance();
+        try { Knowledge.build(s.getWorld(0)); } catch (Throwable t) { LOG.error("Bots couldn't read the recipes", t); }
+        QuestBook.load(configDir);
+        BotManager.INSTANCE.serverStarted(s);
+        LocalModel.start();
+        BotTest.armIfAsked(s);
+    }
+
+    @Mod.EventHandler
+    public void serverStopping(FMLServerStoppingEvent e) {
+        BotManager.INSTANCE.serverStopping();
+    }
+
+    // ------------------------------------------------------------------ events
+
+    @SubscribeEvent
+    public void onServerTick(TickEvent.ServerTickEvent e) {
+        if (e.phase != TickEvent.Phase.END) return;
+        BotManager.INSTANCE.tick();
+        QuestBook.tick(BotManager.INSTANCE.ticks);
+        BotTest.tick();
+    }
+
+    /** Night passes when every real player is asleep, bots or no bots (they can't always get to a bed). */
+    @SubscribeEvent
+    public void onWorldTick(TickEvent.WorldTickEvent e) {
+        if (e.phase != TickEvent.Phase.END || e.world.isRemote || !BotConfig.skipNightWithoutBots) return;
+        if (!(e.world instanceof WorldServer) || BotManager.INSTANCE.all().isEmpty()) return;
+        WorldServer w = (WorldServer) e.world;
+        List<EntityPlayer> ps = w.playerEntities;
+        boolean anyHuman = false, botAwake = false;
+        for (EntityPlayer p : ps) {
+            if (p.isSpectator()) continue;
+            if (BotManager.INSTANCE.isBot(p)) { if (!p.isPlayerFullyAsleep()) botAwake = true; continue; }
+            anyHuman = true;
+            if (!p.isPlayerFullyAsleep()) return;
+        }
+        if (!anyHuman || !botAwake) return; // vanilla handles it (or nobody's asleep)
+        if (w.getGameRules().getBoolean("doDaylightCycle")) {
+            long t = w.getWorldTime() + 24000L;
+            w.setWorldTime(t - t % 24000L);
+        }
+        for (EntityPlayer p : ps) if (p.isPlayerSleeping()) p.wakeUpPlayer(false, false, true);
+        if (w.getGameRules().getBoolean("doWeatherCycle")) w.provider.resetRainAndThunder();
+    }
+
+    @SubscribeEvent
+    public void onChat(ServerChatEvent e) { Chat.onChat(e); }
+
+    @SubscribeEvent
+    public void onHurt(LivingHurtEvent e) {
+        if (!(e.getEntityLiving() instanceof EntityPlayerMP)) return;
+        Bot b = BotManager.INSTANCE.botOf((EntityPlayerMP) e.getEntityLiving());
+        if (b == null) return;
+        b.hurtAt(e.getAmount());
+        if (e.getSource().getTrueSource() != null) b.hurtBy(e.getSource().getTrueSource());
+    }
+
+    @SubscribeEvent
+    public void onDeath(LivingDeathEvent e) {
+        if (e.getEntityLiving().world.isRemote) return;
+        if (e.getEntityLiving() instanceof EntityPlayerMP) {
+            Bot b = BotManager.INSTANCE.botOf((EntityPlayerMP) e.getEntityLiving());
+            if (b != null) b.died(e.getEntityLiving().getPosition(), e.getSource().getDamageType());
+        }
+        if (e.getSource().getTrueSource() instanceof EntityPlayer) QuestBook.killed((EntityPlayer) e.getSource().getTrueSource(), e.getEntityLiving());
+    }
+
+    @SubscribeEvent
+    public void onCrafted(PlayerEvent.ItemCraftedEvent e) { QuestBook.crafted(e.player, e.crafting); }
+
+    @SubscribeEvent
+    public void onSmelted(PlayerEvent.ItemSmeltedEvent e) { QuestBook.smelted(e.player, e.smelting); }
+
+    @SubscribeEvent
+    public void onPlaced(BlockEvent.PlaceEvent e) {
+        if (e.isCanceled() || e.getPlayer() == null) return;
+        net.minecraft.item.ItemStack held = e.getPlayer().getHeldItem(e.getHand());
+        net.minecraft.item.ItemStack as = held.isEmpty() ? new net.minecraft.item.ItemStack(e.getPlacedBlock().getBlock(), 1, e.getPlacedBlock().getBlock().damageDropped(e.getPlacedBlock())) : held;
+        QuestBook.placed(e.getPlayer(), as);
+    }
+
+    @SubscribeEvent
+    public void onDimension(PlayerEvent.PlayerChangedDimensionEvent e) {
+        if (!(e.player instanceof EntityPlayerMP)) return;
+        if (BotManager.INSTANCE.isBot(e.player)) BotManager.INSTANCE.dimensionChanged((EntityPlayerMP) e.player);
+        else BotManager.INSTANCE.playerChangedDimension((EntityPlayerMP) e.player, e.fromDim, e.toDim);
+    }
+
+    @SubscribeEvent
+    public void onLogin(PlayerEvent.PlayerLoggedInEvent e) {
+        if (!(e.player instanceof EntityPlayerMP) || BotManager.INSTANCE.isBot(e.player)) return;
+        // bots say hello; the player hears how to talk to them
+        EntityPlayerMP p = (EntityPlayerMP) e.player;
+        if (BotManager.INSTANCE.all().isEmpty()) return;
+        p.sendMessage(new net.minecraft.util.text.TextComponentString(net.minecraft.util.text.TextFormatting.GRAY
+                + "Bots on this world: talk to them in chat (\"follow me\", \"bring me 16 iron\", \"join my team\"). /bot help, /quests, /f help."
+                + (LocalModel.wanted() ? " Local model: " + LocalModel.status + "." : "")));
+        if (BotConfig.announceJoin) for (Bot b : BotManager.INSTANCE.all()) {
+            if (b.entity != null && b.rand.nextInt(100) < 40 + BotConfig.chattiness / 2) b.voice.reply(p, "hi");
+        }
+    }
+}

@@ -7,6 +7,7 @@ import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL43;
 
 import java.nio.ByteBuffer;
+import java.nio.IntBuffer;
 import java.nio.FloatBuffer;
 import java.util.HashMap;
 import java.util.Map;
@@ -406,6 +407,8 @@ public final class EntityCapture {
     public static void forgetTexture(int tex) {
         Integer layer = skinLayers.remove(tex);
         albedoCache.remove(tex);
+        texPixels.remove(tex);
+        skipTexture.remove(tex);
         if (layer != null && layer >= 0) freeLayers.add(layer);
     }
 
@@ -518,6 +521,262 @@ public final class EntityCapture {
     }
 
     /** Average colour of the mob's skin (linear light), worked out once per texture. */
+
+    // ---- quads drawn through the Tessellator (TessellatorMixin) ----
+
+    private static final int MAX_QUADS_PER_DRAW = 192;
+    private static final Map<Integer, Boolean> skipTexture = new HashMap<>();
+    private static final Map<Integer, int[]> texPixels = new HashMap<>(); // {w, h, ARGB...} of small textures
+    private static final Map<Integer, float[]> tileColour = new HashMap<>();
+    /** Quads that became boxes since the game started (the pack test reports it). */
+    public static long quadBoxes;
+    /** The block atlas was rebuilt: its tiles moved. */
+    public static void forgetTiles() { tileColour.clear(); }
+
+    /**
+     * One Tessellator draw in the dry pass: each quad becomes a thin box in its texture's colour (the part of the
+     * texture it shows), so a tile entity renderer or item drawn with quads casts shadows and shows in reflections.
+     * Minecraft still draws them on screen. Quads drawn with no texture (name tag backgrounds), shadows under mobs,
+     * enchantment glint and text are left out.
+     */
+    public static void tessellatorDraw(net.minecraft.client.renderer.BufferBuilder buf) {
+        if (compiling == 0 && (!active || !inEntity || boxCount >= MAX_BOXES)) return;
+        try {
+            if (buf.getDrawMode() != GL11.GL_QUADS) return;
+            int n = buf.getVertexCount();
+            if (n < 4) return;
+            net.minecraft.client.renderer.vertex.VertexFormat f = buf.getVertexFormat();
+            int pos = -1, uv = -1, col = -1;
+            for (int i = 0; i < f.getElementCount(); i++) {
+                net.minecraft.client.renderer.vertex.VertexFormatElement e = f.getElement(i);
+                if (e.getUsage() == net.minecraft.client.renderer.vertex.VertexFormatElement.EnumUsage.POSITION && e.getType() == net.minecraft.client.renderer.vertex.VertexFormatElement.EnumType.FLOAT) pos = f.getOffset(i);
+                else if (e.getUsage() == net.minecraft.client.renderer.vertex.VertexFormatElement.EnumUsage.UV && e.getIndex() == 0 && e.getType() == net.minecraft.client.renderer.vertex.VertexFormatElement.EnumType.FLOAT) uv = f.getOffset(i);
+                else if (e.getUsage() == net.minecraft.client.renderer.vertex.VertexFormatElement.EnumUsage.COLOR && e.getType() == net.minecraft.client.renderer.vertex.VertexFormatElement.EnumType.UBYTE) col = f.getOffset(i);
+            }
+            if (pos < 0 || uv < 0) return;
+            ByteBuffer bb = buf.getByteBuffer();
+            int stride = f.getSize();
+            int quads = Math.min(n / 4, MAX_QUADS_PER_DRAW);
+            if (compiling != 0) { // a display list being made: keep its quads for when it's called during the dry pass
+                java.util.List<float[]> list = lists.computeIfAbsent(compiling, k -> new java.util.ArrayList<>());
+                for (int q = 0; q < quads && list.size() < MAX_QUADS_PER_DRAW * 4; q++) list.add(readQuad(bb, q, stride, pos, uv, col, listM));
+                return;
+            }
+            if (!GL11.glIsEnabled(GL11.GL_TEXTURE_2D)) return;
+            double[] mv = modelview();
+            for (int q = 0; q < quads && boxCount < MAX_BOXES; q++) emitQuad(mv, readQuad(bb, q, stride, pos, uv, col, null));
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** One quad as {4 corners x, y, z, mean u, v, u0, v0, u1, v1, r, g, b, a}, corners through m if given. */
+    private static float[] readQuad(ByteBuffer bb, int q, int stride, int pos, int uv, int col, double[] m) {
+        float[] out = new float[22];
+        float u0 = 1e9f, v0 = 1e9f, u1 = -1e9f, v1 = -1e9f, us = 0, vs = 0, r = 0, g = 0, b = 0, a = 0;
+        for (int k = 0; k < 4; k++) {
+            int o = (q * 4 + k) * stride;
+            double x = bb.getFloat(o + pos), y = bb.getFloat(o + pos + 4), z = bb.getFloat(o + pos + 8);
+            if (m != null) {
+                double tx = m[0] * x + m[4] * y + m[8] * z + m[12], ty = m[1] * x + m[5] * y + m[9] * z + m[13], tz = m[2] * x + m[6] * y + m[10] * z + m[14];
+                x = tx; y = ty; z = tz;
+            }
+            out[k * 3] = (float) x; out[k * 3 + 1] = (float) y; out[k * 3 + 2] = (float) z;
+            float u = bb.getFloat(o + uv), v = bb.getFloat(o + uv + 4);
+            us += u / 4; vs += v / 4;
+            u0 = Math.min(u0, u); v0 = Math.min(v0, v); u1 = Math.max(u1, u); v1 = Math.max(v1, v);
+            if (col >= 0) { r += (bb.get(o + col) & 255) / 1020f; g += (bb.get(o + col + 1) & 255) / 1020f; b += (bb.get(o + col + 2) & 255) / 1020f; a += (bb.get(o + col + 3) & 255) / 1020f; }
+            else { r += 0.25f; g += 0.25f; b += 0.25f; a += 0.25f; }
+        }
+        out[12] = us; out[13] = vs; out[14] = u0; out[15] = v0; out[16] = u1; out[17] = v1;
+        out[18] = r; out[19] = g; out[20] = b; out[21] = a;
+        return out;
+    }
+
+    private static double[] modelview() {
+        GL11.glGetFloat(GL11.GL_MODELVIEW_MATRIX, mvBuf);
+        double[] mv = new double[16];
+        for (int i = 0; i < 16; i++) mv[i] = mvBuf.get(i);
+        return mv;
+    }
+
+    /** One captured quad as a thin box in the colour of the bound texture where it's drawn. */
+    private static void emitQuad(double[] mv, float[] p) {
+        int tex = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
+        if (skipped(tex)) return;
+        boolean atlas = tex == net.minecraft.client.Minecraft.getMinecraft().getTextureMapBlocks().getGlTextureId();
+        GL11.glGetFloat(GL11.GL_CURRENT_COLOR, colorBuf);
+        float cr0 = colorBuf.get(0), cg0 = colorBuf.get(1), cb0 = colorBuf.get(2), ca0 = colorBuf.get(3);
+        // the quad's edges from its first corner, and their lengths in the world (the modelview's scale)
+        double ex = p[3] - p[0], ey = p[4] - p[1], ez = p[5] - p[2], fx = p[9] - p[0], fy = p[10] - p[1], fz = p[11] - p[2];
+        double el = Math.sqrt(ex * ex + ey * ey + ez * ez), fl = Math.sqrt(fx * fx + fy * fy + fz * fz);
+        if (el < 1e-6 || fl < 1e-6) return;
+        double nx = ey * fz - ez * fy, ny = ez * fx - ex * fz, nz = ex * fy - ey * fx, nl = Math.sqrt(nx * nx + ny * ny + nz * nz);
+        if (nl < 1e-9) return;
+        double worldE = el * colLen(mv, ex / el, ey / el, ez / el), worldF = fl * colLen(mv, fx / fl, fy / fl, fz / fl);
+        if (Math.max(worldE, worldF) < 0.03) return; // text, sparks: too small to matter
+        float[] c = atlas ? atlasColour(p[12], p[13]) : regionColour(tex, p[14], p[15], p[16], p[17]);
+        if (c == null || c[3] < 0.1) return; // all see-through there
+        double nWorld = colLen(mv, nx / nl, ny / nl, nz / nl);
+        double t = (1 / 64.0) / Math.max(1e-6, nWorld);
+        // the box's own frame: x along the first edge, y along the second, z across, from the first corner
+        double[] frame = {ex / el, ey / el, ez / el, 0, fx / fl, fy / fl, fz / fl, 0, nx / nl, ny / nl, nz / nl, 0, p[0], p[1], p[2], 1};
+        double[] m = mul(mv, frame);
+        addFlatBox(m, 0, 0, -t / 2, el, fl, t / 2,
+                Math.pow(Math.min(1, p[18] * cr0), 2.2) * c[0], Math.pow(Math.min(1, p[19] * cg0), 2.2) * c[1], Math.pow(Math.min(1, p[20] * cb0), 2.2) * c[2],
+                Math.min(1, p[21] * ca0 * c[3]));
+        quadBoxes++;
+    }
+
+    // ---- display lists (a renderer that draws its quads once into a list and calls the list each frame) ----
+
+    private static int compiling;
+    private static double[] listM;
+    private static final java.util.ArrayDeque<double[]> listStack = new java.util.ArrayDeque<>();
+    private static final Map<Integer, java.util.List<float[]>> lists = new HashMap<>();
+
+    public static void listStart(int list) { compiling = list; listM = identity(); listStack.clear(); lists.remove(list); }
+    public static void listEnd() { compiling = 0; }
+    public static boolean compiling() { return compiling != 0; }
+    /** Matrix calls made while a list is compiled only go into the list: follow them here. */
+    public static void listMatrix(double[] m) { if (compiling != 0) listM = mul(listM, m); }
+    public static void listPush() { if (compiling != 0) listStack.push(listM.clone()); }
+    public static void listPop() { if (compiling != 0 && !listStack.isEmpty()) listM = listStack.pop(); }
+    public static void listIdentity() { if (compiling != 0) listM = identity(); }
+    public static double[] rotation(float angle, float x, float y, float z) {
+        double l = Math.sqrt(x * x + y * y + z * z);
+        if (l < 1e-9) return identity();
+        double a = Math.toRadians(angle), c = Math.cos(a), s = Math.sin(a), ux = x / l, uy = y / l, uz = z / l, t = 1 - c;
+        return new double[]{t * ux * ux + c, t * ux * uy + s * uz, t * ux * uz - s * uy, 0,
+                t * ux * uy - s * uz, t * uy * uy + c, t * uy * uz + s * ux, 0,
+                t * ux * uz + s * uy, t * uy * uz - s * ux, t * uz * uz + c, 0, 0, 0, 0, 1};
+    }
+    public static double[] translation(double x, double y, double z) { return translate(x, y, z); }
+    public static double[] scaling(double x, double y, double z) { return new double[]{x, 0, 0, 0, 0, y, 0, 0, 0, 0, z, 0, 0, 0, 0, 1}; }
+    private static double[] identity() { return new double[]{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}; }
+
+    /** A display list called during the dry pass: its quads, if it was made with the Tessellator, as boxes. */
+    public static void callList(int list) {
+        if (!active || !inEntity || compiling != 0) return;
+        java.util.List<float[]> qs = lists.get(list);
+        if (qs == null || qs.isEmpty()) return;
+        try {
+            if (!GL11.glIsEnabled(GL11.GL_TEXTURE_2D)) return;
+            double[] mv = modelview();
+            for (float[] q : qs) { if (boxCount >= MAX_BOXES) break; emitQuad(mv, q); }
+        } catch (Throwable ignored) {}
+    }
+
+    /** Length in the world of a direction in the modelview's units (the camera rotation keeps lengths). */
+    private static double colLen(double[] m, double x, double y, double z) {
+        double a = m[0] * x + m[4] * y + m[8] * z, b = m[1] * x + m[5] * y + m[9] * z, c = m[2] * x + m[6] * y + m[10] * z;
+        return Math.sqrt(a * a + b * b + c * c);
+    }
+
+    /** A box in one flat colour (linear), already in its own units given the modelview-style matrix m. */
+    private static void addFlatBox(double[] m, double x0, double y0, double z0, double x1, double y1, double z1, double r, double g, double b, double alpha) {
+        double[] a = new double[9];
+        for (int row = 0; row < 3; row++) for (int c = 0; c < 3; c++) {
+            double s = 0;
+            for (int k = 0; k < 3; k++) s += viewRows[k * 3 + row] * m[c * 4 + k];
+            a[row * 3 + c] = s;
+        }
+        double cx = (x0 + x1) * 0.5, cy = (y0 + y1) * 0.5, cz = (z0 + z1) * 0.5;
+        double[] mc = new double[3];
+        for (int k = 0; k < 3; k++) mc[k] = m[k] * cx + m[4 + k] * cy + m[8 + k] * cz + m[12 + k] - viewT[k];
+        double wx = camX, wy = camY, wz = camZ;
+        for (int k = 0; k < 3; k++) {
+            wx += viewRows[k * 3] * mc[k];
+            wy += viewRows[k * 3 + 1] * mc[k];
+            wz += viewRows[k * 3 + 2] * mc[k];
+        }
+        double[] inv = invert3(a);
+        if (inv == null) return;
+        boxes[boxCount++] = new double[]{wx, wy, wz, inv[0], inv[1], inv[2], inv[3], inv[4], inv[5], inv[6], inv[7], inv[8],
+                Math.abs(x1 - x0) * 0.5, Math.abs(y1 - y0) * 0.5, Math.abs(z1 - z0) * 0.5, r, g, b,
+                -1, 0, 0, 1, 0, alpha};
+        entCount[entityCount]++;
+    }
+
+    /** Textures whose quads aren't things: the round shadow under mobs, enchantment glint, fonts. */
+    private static boolean skipped(int tex) {
+        Boolean s = skipTexture.get(tex);
+        if (s != null) return s;
+        boolean skip = false;
+        try {
+            net.minecraft.client.renderer.texture.TextureManager tm = net.minecraft.client.Minecraft.getMinecraft().getTextureManager();
+            Map<net.minecraft.util.ResourceLocation, net.minecraft.client.renderer.texture.ITextureObject> all =
+                    net.minecraftforge.fml.common.ObfuscationReflectionHelper.getPrivateValue(net.minecraft.client.renderer.texture.TextureManager.class, tm, "field_110585_a");
+            for (Map.Entry<net.minecraft.util.ResourceLocation, net.minecraft.client.renderer.texture.ITextureObject> e : all.entrySet()) {
+                if (e.getValue() == null || e.getValue().getGlTextureId() != tex) continue;
+                String path = e.getKey().getPath();
+                skip = path.contains("misc/shadow") || path.contains("glint") || path.contains("font/") || path.contains("particle");
+                break;
+            }
+        } catch (Throwable ignored) {}
+        skipTexture.put(tex, skip);
+        return skip;
+    }
+
+    /** The average colour (linear) and coverage of the block atlas tile at this texture position. */
+    private static float[] atlasColour(double u, double v) {
+        int tile = Atlas.tileAtUV(u, v);
+        if (tile < 0) return new float[]{0.5f, 0.5f, 0.5f, 1};
+        float[] c = tileColour.get(tile);
+        if (c != null) return c;
+        c = new float[]{0.5f, 0.5f, 0.5f, 1};
+        int[] px = BlockPalette.ATLAS;
+        int ts = Atlas.TILE;
+        if (px != null) {
+            int x0 = (tile & (Atlas.COLS - 1)) * ts, y0 = (tile >> Atlas.SHIFT) * ts;
+            c = average(px, 0, BlockPalette.ATLAS_W, BlockPalette.ATLAS_H, x0, y0, x0 + ts, y0 + ts);
+        }
+        tileColour.put(tile, c);
+        return c;
+    }
+
+    /** The average colour (linear) and coverage of a small texture over a texture-coordinate rectangle. */
+    private static float[] regionColour(int tex, double u0, double v0, double u1, double v1) {
+        int[] t = texPixels.get(tex);
+        if (t == null) {
+            t = new int[]{0, 0};
+            try {
+                int w = GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_WIDTH);
+                int h = GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_HEIGHT);
+                if (w > 0 && h > 0 && w * h <= 1024 * 1024) {
+                    IntBuffer px = BufferUtils.createIntBuffer(w * h);
+                    GL11.glPixelStorei(GL11.GL_PACK_ALIGNMENT, 1);
+                    GL11.glGetTexImage(GL11.GL_TEXTURE_2D, 0, GL12.GL_BGRA, GL12.GL_UNSIGNED_INT_8_8_8_8_REV, px);
+                    t = new int[2 + w * h];
+                    t[0] = w; t[1] = h;
+                    px.get(t, 2, w * h);
+                }
+            } catch (Throwable ignored) {}
+            texPixels.put(tex, t);
+        }
+        int w = t[0], h = t[1];
+        if (w == 0) { float[] a = albedoOfBoundTexture(); return new float[]{a[0], a[1], a[2], 1}; }
+        int x0 = (int) Math.floor(Math.max(0, Math.min(1, u0)) * w), x1 = (int) Math.ceil(Math.max(0, Math.min(1, u1)) * w);
+        int y0 = (int) Math.floor(Math.max(0, Math.min(1, v0)) * h), y1 = (int) Math.ceil(Math.max(0, Math.min(1, v1)) * h);
+        if (x1 <= x0) x1 = Math.min(w, x0 + 1);
+        if (y1 <= y0) y1 = Math.min(h, y0 + 1);
+        return average(t, 2, w, h, x0, y0, x1, y1);
+    }
+
+    private static float[] average(int[] px, int off, int w, int h, int x0, int y0, int x1, int y1) {
+        double r = 0, g = 0, b = 0, n = 0, all = 0;
+        int step = Math.max(1, (int) Math.sqrt((double) (x1 - x0) * (y1 - y0) / 1024));
+        for (int y = Math.max(0, y0); y < Math.min(h, y1); y += step)
+            for (int x = Math.max(0, x0); x < Math.min(w, x1); x += step) {
+                int c = px[off + y * w + x];
+                all++;
+                if ((c >>> 24) < 128) continue;
+                r += Math.pow((c >> 16 & 255) / 255.0, 2.2); g += Math.pow((c >> 8 & 255) / 255.0, 2.2); b += Math.pow((c & 255) / 255.0, 2.2);
+                n++;
+            }
+        if (n == 0) return new float[]{0, 0, 0, 0};
+        return new float[]{(float) (r / n), (float) (g / n), (float) (b / n), (float) (n / all)};
+    }
+
     private static float[] albedoOfBoundTexture() {
         int tex = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
         float[] cached = albedoCache.get(tex);
