@@ -15,7 +15,7 @@ uniform ivec2 uResolution;
 uniform vec3 uCamPos;
 uniform vec2 uCamDirXZ;      // horizontal look direction, for the player arrow
 uniform float uBlocksPerPixel;
-uniform int uStartY;         // 127 for surface view, eye level + 1 for cutaway
+uniform int uStartY;         // 255 for surface view, eye level + 1 for cutaway
 
 const int SIZE = 512;
 const int SLOTS = 32;
@@ -55,7 +55,7 @@ void main() {
                 continue;
             }
             if (c.a == 0.0) continue; // fully transparent texture
-            float height = float(y) / 127.0;
+            float height = float(y) / 255.0;
             col = c.rgb * (0.55 + 0.6 * height);
             // simple relief: darker if the block to the north-west is taller
             uint nw = blockAt(bx - 1, y + 1, bz - 1) & 4095u;

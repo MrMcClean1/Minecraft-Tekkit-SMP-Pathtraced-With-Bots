@@ -1,26 +1,56 @@
 # Tekkit Path Tracer (Minecraft 1.12.2)
 
-The Beta Path Tracer's engine (OpenGL compute tracer, denoiser, FSR 3 upscaling) on Minecraft 1.12.2 with Forge,
-for Tekkit SMP (2025). Client only.
+The Beta Path Tracer on Minecraft 1.12.2 with Forge, for Tekkit SMP (2025). Client only.
 
-What works so far (0.1.0, tested in the cloud on Mesa llvmpipe, vanilla 1.12.2 and the full Tekkit SMP pack):
-the traced world (every block state's shape and textures read from its baked model, so modded blocks trace as
-they look), water, lava, modded fluids in their own colour (oil, fuel), sky, sun, biome grass and leaf colours, block lights. Minecraft still draws entities, tile
-entities (chests, machines' moving parts), particles, clouds and your hand on top, sorted by the traced depth.
-The window opens borderless at the monitor's resolution (2560 x 1440 on a 1440p screen); `borderless=false` in
-`config/betapt.properties` keeps Minecraft's normal window. The tracer starts on (`enabled=false` there to start off).
-Keys: F7 on/off, Home view, F9 denoiser, F10 look, F4 presets (Options > Controls > Path Tracer).
+What it does:
 
-Not yet: traced mobs and hand, tile entities as traced boxes, the Vulkan hardware tracer, the in-game settings
-screen, LabPBR maps.
+- The traced world: every block state's shape and textures read from its baked model, so modded blocks trace the
+  way they look. Water, lava, modded fluids in their own colour (oil, fuel), sky, sun, biome grass and leaf
+  colours, block lights in their texture's colour.
+- Traced mobs and tile entities (chests, signs, modded machines' moving parts): their model boxes, recorded from
+  Minecraft's own renderers each frame, cast shadows and are lit like the world. Anything that isn't a model box
+  (dropped items, item frames, name tags, particles, rain) and your first-person hand are drawn by Minecraft.
+- Two tracers: Vulkan ray tracing hardware (the default where the GPU has it) and OpenGL compute, with the same
+  denoiser and AMD FSR 3.1 upscaling.
+- Settings: Options > Video Settings > Path Tracer... (or Mods > Tekkit Path Tracer > Config), with the Effects page.
+- Keys: F7 on/off, Home view, F9 denoiser, F10 look, F4 presets (Options > Controls > Path Tracer). On first start, any
+  of these another mod already uses (in Tekkit: F7, F9, Home, F4) moves to a free key and a chat message says which.
+- The window opens filling the screen (a normal window, sized to the desktop minus the taskbar).
+
+`config/betapt.properties`: `enabled=false` starts with the tracer off; `windowFit=false` keeps the launcher's
+window size; `borderless=true` makes it frameless at the full screen resolution.
 
 How it differs from Beta: 1.12 packs its textures into one atlas (8192 x 8192 with Tekkit's 20,000 textures);
 `render/Atlas.java` copies them into a grid 128 tiles wide for the shaders. Chunks are 256 high, block states are
 read through `Block.BLOCK_STATE_IDS` (12-bit ID, 4-bit meta), and the sun rises in the east.
 
+Not on 1.12 (yet): the traced first-person hand, traced light on particles and rain, LabPBR resource packs.
+
 Build: Java 25 for Gradle (RetroFuturaGradle), the mod targets Java 8 (Jabel for the newer syntax).
 
     gradle build      ->  build/libs/tekkitpt-0.1.0.jar   (put it in the instance's mods folder)
 
-Test: `-Dtekkitpt.test=true` makes a flat creative world, builds a row of blocks and saves the view traced and with
-Minecraft's renderer to `.minecraft/screenshots/tekkitpt-traced.png` and `-vanilla.png`, then quits.
+The Vulkan side (`src/vk`) is built against LWJGL 3 and loads in its own class loader; its shader is compiled with
+`scripts/compile-vk-shaders.sh` (glslangValidator).
+
+## Pack test
+
+Like the Beta modpack's test: it makes a flat creative world "TekkitPTTest" and checks, with Minecraft's renderer
+and the tracer:
+
+- start-up: OpenGL 4.3, the texture grid, the hooks, the window size, whether Vulkan ray tracing runs
+- block gallery: each mod's blocks on a floor in the sky, the traced colour of each compared with Minecraft's
+  (purple "no texture", much darker or brighter, or a different colour gets flagged)
+- lights at midnight: each light block lights the floor beside it
+- mobs (vanilla and modded) and tile entities: traced, or flagged as left to Minecraft
+- menus: the Path Tracer and Effects pages and Video Settings at every GUI scale, no button overlapping or off screen
+- keys: clashes with other mods' keys
+- presets: each one renders
+- dimensions: the Nether, the End, the Twilight Forest, the Aether, Galacticraft's Moon, Mars, Asteroids and Venus
+  (the full test: every dimension), with frame times
+
+Start it: Options > Video Settings > Path Tracer... > Effects... > "Test at title screen" (Quick or Full), or put
+an empty file `run` in `.minecraft\tekkitpt-test\` ("full" in it for the full test) and start the game, or
+`-Dtekkitpt.test=quick|full` (`-Dtekkitpt.test.only=gallery,lights,mobs,menus,keys,presets,dims` for some parts).
+Quick takes a few minutes on a real GPU; Full goes through every block state and dimension.
+Results: `.minecraft\tekkitpt-test\<date>_<time>\report.txt` and the pictures. The game closes when it's done.

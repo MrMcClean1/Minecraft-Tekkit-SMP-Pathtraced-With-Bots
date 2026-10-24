@@ -28,7 +28,19 @@ public abstract class EntityRendererMixin {
 
     @Inject(method = "renderWorldPass", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/EntityRenderer;setupCameraTransform(FI)V", shift = At.Shift.AFTER))
     private void tekkitpt$trace(int pass, float partialTicks, long finishTimeNano, CallbackInfo ci) {
+        PtHooks.dryPass(partialTicks);
         PtHooks.traceWorld(partialTicks);
+    }
+
+    /** Minecraft's own entity pass (after the tracer): mob and tile entity models are skipped when the tracer drew them. */
+    @Redirect(method = "renderWorldPass", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/RenderGlobal;renderEntities(Lnet/minecraft/entity/Entity;Lnet/minecraft/client/renderer/culling/ICamera;F)V"))
+    private void tekkitpt$entities(RenderGlobal rg, Entity view, net.minecraft.client.renderer.culling.ICamera camera, float partialTicks) {
+        com.mrmcclean.betapt.render.EntityCapture.suppressModels = PtHooks.active() && com.mrmcclean.betapt.render.PathTracer.INSTANCE.tracesMobs();
+        try {
+            rg.renderEntities(view, camera, partialTicks);
+        } finally {
+            com.mrmcclean.betapt.render.EntityCapture.suppressModels = false;
+        }
     }
 
     @Redirect(method = "renderWorldPass", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/RenderGlobal;renderSky(FI)V"))

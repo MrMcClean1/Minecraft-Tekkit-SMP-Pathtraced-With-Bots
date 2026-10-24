@@ -11,8 +11,9 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * The window opens at the monitor's own resolution (2560 x 1440 on a 1440p screen), borderless, instead of the
- * launcher's 854 x 480: "fullscreen windowed". borderless=false in config/betapt.properties keeps the normal window.
+ * The window opens filling the screen (a normal window with its title bar, sized to the desktop minus the taskbar:
+ * about 2544 x 1353 on a 1440p screen) instead of the launcher's 854 x 480. windowFit=false in
+ * config/betapt.properties keeps the launcher's size; borderless=true makes it frameless at the full resolution.
  */
 @Mixin(Minecraft.class)
 public abstract class MinecraftMixin {
@@ -22,10 +23,19 @@ public abstract class MinecraftMixin {
 
     @Inject(method = "setInitialDisplayMode", at = @At("HEAD"))
     private void tekkitpt$screenSize(CallbackInfo ci) {
-        if (!PtCore.borderless || fullscreen) return;
+        if (!PtCore.windowFit || fullscreen) return;
         DisplayMode d = Display.getDesktopDisplayMode();
         if (d == null || d.getWidth() < 640 || d.getHeight() < 480) return;
-        displayWidth = d.getWidth();
-        displayHeight = d.getHeight();
+        int w = d.getWidth(), h = d.getHeight(), x = 0, y = 0;
+        if (!PtCore.borderless) {
+            try { // the screen minus the taskbar, then minus the window's frame (title bar 31, borders 8)
+                java.awt.Rectangle work = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
+                if (work.width >= 640 && work.height >= 480 && work.width <= w && work.height <= h) { w = work.width; h = work.height; x = work.x; y = work.y; }
+            } catch (Throwable ignored) {}
+            w -= 16; h -= 39;
+        }
+        displayWidth = w;
+        displayHeight = h;
+        Display.setLocation(x, y);
     }
 }

@@ -390,3 +390,42 @@ idea.project.settings {
 
 
 apply from: 'gradle/scripts/extra.gradle'
+
+// ---- the Vulkan hardware tracer (src/vk), built against LWJGL 3 ----
+// The game runs on LWJGL 2, so the Vulkan code and LWJGL 3 travel inside our jar as resources
+// (assets/betapt/vk/*.bin) and load in a class loader of their own (render/VkBridge.java).
+// Windows natives for players; Linux ones too, for the cloud tests (Mesa's lavapipe has ray queries).
+def lwjgl3Version = '3.3.6'
+sourceSets { vk }
+configurations { lwjgl3 { transitive = false } }
+dependencies {
+    vkCompileOnly "org.lwjgl:lwjgl:$lwjgl3Version"
+    vkCompileOnly "org.lwjgl:lwjgl-vulkan:$lwjgl3Version"
+    vkCompileOnly "org.lwjgl:lwjgl-opengl:$lwjgl3Version"
+    vkAnnotationProcessor 'com.github.bsideup.jabel:jabel-javac-plugin:1.0.0'
+    vkAnnotationProcessor 'net.java.dev.jna:jna-platform:5.13.0'
+    vkCompileOnly('com.github.bsideup.jabel:jabel-javac-plugin:1.0.0') { transitive = false }
+    lwjgl3 "org.lwjgl:lwjgl:$lwjgl3Version"
+    lwjgl3 "org.lwjgl:lwjgl:$lwjgl3Version:natives-windows"
+    lwjgl3 "org.lwjgl:lwjgl:$lwjgl3Version:natives-linux"
+    lwjgl3 "org.lwjgl:lwjgl-vulkan:$lwjgl3Version"
+    lwjgl3 "org.lwjgl:lwjgl-opengl:$lwjgl3Version"
+    lwjgl3 "org.lwjgl:lwjgl-opengl:$lwjgl3Version:natives-windows"
+    lwjgl3 "org.lwjgl:lwjgl-opengl:$lwjgl3Version:natives-linux"
+}
+def vkJar = tasks.register('vkJar', Jar) {
+    archiveFileName.set('betapt-vk.bin')
+    destinationDirectory.set(layout.buildDirectory.dir('vk'))
+    from(sourceSets.vk.output)
+}
+tasks.named('processResources', ProcessResources) {
+    dependsOn(vkJar)
+    from(vkJar) { into('assets/betapt/vk') }
+    from(configurations.lwjgl3) {
+        into('assets/betapt/vk')
+        rename { String name ->
+            String os = name.contains('natives-windows') ? '-natives-windows' : name.contains('natives-linux') ? '-natives-linux' : ''
+            (name.startsWith('lwjgl-opengl') ? 'lwjgl-opengl' : name.startsWith('lwjgl-vulkan') ? 'lwjgl-vulkan' : 'lwjgl') + os + '.bin'
+        }
+    }
+}

@@ -16,8 +16,8 @@ public final class PtCore implements IFMLLoadingPlugin, IEarlyMixinLoader {
     @Override public String[] getASMTransformerClass() { return new String[0]; }
     @Override public String getModContainerClass() { return null; }
     @Override public String getSetupClass() { return null; }
-    /** Borderless window at the monitor's resolution (config/betapt.properties borderless=true, the default). */
-    public static boolean borderless = true;
+    /** Window sized to fill the screen (config/betapt.properties windowFit=true, the default); borderless=true drops its frame. */
+    public static boolean windowFit = true, borderless = false;
 
     /** Runs before Minecraft makes its window: LWJGL only drops the window's borders if told before it exists. */
     @Override public void injectData(Map<String, Object> data) {
@@ -27,7 +27,8 @@ public final class PtCore implements IFMLLoadingPlugin, IEarlyMixinLoader {
             if (f.isFile()) try (java.io.FileInputStream in = new java.io.FileInputStream(f)) {
                 java.util.Properties p = new java.util.Properties();
                 p.load(in);
-                borderless = !"false".equalsIgnoreCase(p.getProperty("borderless", "true").trim());
+                windowFit = !"false".equalsIgnoreCase(p.getProperty("windowFit", "true").trim());
+                borderless = "true".equalsIgnoreCase(p.getProperty("borderless", "false").trim());
             } catch (Exception ignored) {}
         }
         if (borderless) System.setProperty("org.lwjgl.opengl.Window.undecorated", "true");

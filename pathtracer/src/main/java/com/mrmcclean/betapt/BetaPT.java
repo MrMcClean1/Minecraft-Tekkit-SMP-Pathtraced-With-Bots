@@ -12,7 +12,8 @@ import org.apache.logging.log4j.Logger;
  * The Beta Path Tracer on Minecraft 1.12.2 / Forge (Tekkit SMP). Client only: a server never loads it.
  * The OpenGL side starts when the first frame is drawn (EntityRendererMixin), once the window exists.
  */
-@Mod(modid = BetaPT.MOD_ID, name = "Tekkit Path Tracer", version = "0.1.0", clientSideOnly = true, acceptableRemoteVersions = "*")
+@Mod(modid = BetaPT.MOD_ID, name = "Tekkit Path Tracer", version = "0.1.0", clientSideOnly = true, acceptableRemoteVersions = "*",
+        guiFactory = "com.mrmcclean.betapt.gui.PtGuis")
 public class BetaPT {
     public static final String MOD_ID = "tekkitpt";
     public static final Logger LOGGER = LogManager.getLogger("TekkitPT");
@@ -24,9 +25,12 @@ public class BetaPT {
         BetaPTConfig.load();
         PathTracer.INSTANCE.enabled = BetaPTConfig.startEnabled;
         com.mrmcclean.betapt.config.PtSettings.load();
+        try { com.mrmcclean.betapt.gl.GlProbe.probe(); } catch (Throwable t) { LOGGER.warn("OpenGL probe failed", t); }
         com.mrmcclean.betapt.config.BetaPTKeys.register();
+        net.minecraftforge.common.MinecraftForge.EVENT_BUS.register(com.mrmcclean.betapt.gui.PtGuis.EVENTS);
         net.minecraftforge.common.MinecraftForge.EVENT_BUS.register(com.mrmcclean.betapt.client.PtHooks.INSTANCE);
-        if (com.mrmcclean.betapt.test.QuickTest.ON) net.minecraftforge.common.MinecraftForge.EVENT_BUS.register(new com.mrmcclean.betapt.test.QuickTest());
+        com.mrmcclean.betapt.test.PackTest.arm(net.minecraft.client.Minecraft.getMinecraft());
+        net.minecraftforge.common.MinecraftForge.EVENT_BUS.register(com.mrmcclean.betapt.test.PackTest.INSTANCE);
         LOGGER.info("Tekkit Path Tracer {} loaded.", version);
     }
 }

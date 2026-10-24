@@ -17,6 +17,8 @@ import org.lwjgl.opengl.GL30;
 /** What the mixins call, and the keys (read once per client tick). */
 public final class PtHooks {
     public static final PtHooks INSTANCE = new PtHooks();
+    private boolean keysChecked;
+    private String movedKeys;
     private PtHooks() {}
 
     /** True while the path tracer draws the world (the mixins skip Minecraft's sky and terrain then). */
@@ -58,6 +60,31 @@ public final class PtHooks {
         }
     }
 
+    /**
+     * Before the trace: every mob and tile entity near you drawn once with nothing reaching the screen, so their
+     * model boxes are recorded for the tracer (EntityCapture).
+     */
+    public static void dryPass(float partialTicks) {
+        if (!active() || !PathTracer.INSTANCE.tracesMobs()) return;
+        Minecraft mc = Minecraft.getMinecraft();
+        com.mrmcclean.betapt.render.EntityCapture.begin();
+        GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
+        net.minecraft.client.renderer.GlStateManager.pushMatrix();
+        net.minecraft.client.renderer.GlStateManager.colorMask(false, false, false, false);
+        net.minecraft.client.renderer.GlStateManager.depthMask(false);
+        try {
+            com.mrmcclean.betapt.render.EntityCapture.renderDry(mc, partialTicks);
+        } catch (Throwable t) {
+            BetaPT.LOGGER.warn("Mob capture failed this frame: {}", t.toString());
+        } finally {
+            net.minecraft.client.renderer.GlStateManager.colorMask(true, true, true, true);
+            net.minecraft.client.renderer.GlStateManager.depthMask(true);
+            net.minecraft.client.renderer.GlStateManager.popMatrix();
+            GL11.glPopAttrib();
+            com.mrmcclean.betapt.render.EntityCapture.end();
+        }
+    }
+
     public static void frameStart() { PathTracer.INSTANCE.beginFrame(); }
 
     public static void frameEnd() {
@@ -70,6 +97,15 @@ public final class PtHooks {
     public void tick(TickEvent.ClientTickEvent e) {
         if (e.phase != TickEvent.Phase.END) return;
         Minecraft mc = Minecraft.getMinecraft();
+        if (!keysChecked && mc.gameSettings != null) {
+            keysChecked = true;
+            java.util.List<String> moved = BetaPTKeys.resolveClashes(mc.gameSettings);
+            if (!moved.isEmpty()) movedKeys = "Path tracer keys moved (another mod uses them): " + String.join(", ", moved);
+        }
+        if (movedKeys != null && mc.ingameGUI != null && mc.world != null) {
+            mc.ingameGUI.getChatGUI().printChatMessage(new TextComponentString(movedKeys));
+            movedKeys = null;
+        }
         // each dimension can have its own settings: put them on screen when the player changes dimension
         if (mc.world != null && mc.world.provider != null)
             PtSettings.onDimension(mc.world.provider.getDimension(), PtSettings.dimensionName(mc.world.provider), false);
@@ -78,7 +114,6 @@ public final class PtHooks {
         while (BetaPTKeys.VIEW.isPressed()) {
             PathTracer.View[] views = PathTracer.View.values();
             pt.view = views[(pt.view.ordinal() + 1) % views.length];
-            if (pt.view == PathTracer.View.VULKAN) pt.view = views[(pt.view.ordinal() + 1) % views.length]; // not on 1.12 yet
         }
         while (BetaPTKeys.DENOISER.isPressed()) pt.denoise = !pt.denoise;
         while (BetaPTKeys.LOOK.isPressed()) {
