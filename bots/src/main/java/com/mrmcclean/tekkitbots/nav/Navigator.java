@@ -1,0 +1,260 @@
+package com.mrmcclean.tekkitbots.nav;
+
+import com.mrmcclean.tekkitbots.Body;
+import com.mrmcclean.tekkitbots.Bot;
+import com.mrmcclean.tekkitbots.BotConfig;
+import com.mrmcclean.tekkitbots.faction.Protection;
+import net.minecraft.block.BlockDoor;
+import net.minecraft.block.BlockFenceGate;
+import net.minecraft.block.state.IBlockState;
+import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.util.EnumFacing;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.MathHelper;
+
+/**
+ * Gets the bot somewhere: searches a path (a slice a tick), then walks it with the movement keys, breaking and
+ * placing blocks where the path says to, opening doors, and searching again when it gets stuck or the world changes.
+ */
+public final class Navigator {
+    public enum Status { MOVING, ARRIVED, FAILED }
+
+    private final Bot bot;
+    private BlockPos target;
+    private double radius;
+    private boolean dig;
+    private Pathfinder search;
+    private Path path;
+    private int index;
+    private int stuckTicks, repaths, searchTicks;
+    private double lastDist = Double.MAX_VALUE;
+    private BlockPos breaking;
+    private int breakTicks;
+    private boolean placedPillar;
+    public String lastFailure = "";
+
+    public Navigator(Bot bot) { this.bot = bot; }
+
+    public BlockPos target() { return target; }
+    public boolean busy() { return target != null; }
+
+    public void stop() {
+        target = null; search = null; path = null;
+        if (breaking != null) bot.body.cancelBreaking();
+        breaking = null;
+        bot.keys.clear();
+    }
+
+    /**
+     * Go to something that moves (a player, a mob, an item): keeps its path until the target has moved a few
+     * blocks from where the path leads, instead of searching again every time it steps into another block.
+     */
+    public Status moveToEntity(net.minecraft.entity.Entity e, double r, boolean allowDig) {
+        BlockPos at = new BlockPos(e);
+        if (target != null && target.distanceSq(at) <= 6.25 && !searchReach && radius == r) at = target;
+        return moveTo(at, r, allowDig);
+    }
+
+    /** Somewhere a block can be reached from (eyes within reach of its centre), digging if allowed. */
+    public Status moveNear(BlockPos block, boolean allowDig) {
+        reachMode = true;
+        try { return moveTo(block, 4.2, allowDig); } finally { reachMode = false; }
+    }
+    private boolean reachMode, searchReach;
+
+    /** Called each tick by whatever wants to be somewhere; same target keeps the current path. */
+    public Status moveTo(BlockPos t, double r, boolean allowDig) {
+        Body body = bot.body;
+        EntityPlayerMP p = bot.entity;
+        if (t == null) return Status.FAILED;
+        if (!t.equals(target) || r != radius || allowDig != dig || reachMode != searchReach) {
+            target = t; radius = r; dig = allowDig; searchReach = reachMode;
+            search = null; path = null; repaths = 0; stuckTicks = 0; lastDist = Double.MAX_VALUE;
+        }
+        BlockPos feet = body.feet();
+        if (arrived(feet, t, r) && p.onGround | p.isInWater()) { bot.keys.clear(); target = null; return Status.ARRIVED; }
+        if (path == null) {
+            bot.keys.clear();
+            if (search == null) {
+                Pathfinder.Breaker br = allowDig && BotConfig.allowBreak ? (pos, s) -> Protection.canBotBreak(bot, pos) ? body.breakTicks(pos, s) : -1 : null;
+                int place = BotConfig.allowPlace && allowDig ? body.throwawayCount() : 0;
+                BlockPos start = feet;
+                if (!Terrain.passable(p.world, start)) start = start.up();
+                if (searchReach) {
+                    final double r2 = r * r;
+                    final BlockPos tt = t;
+                    search = new Pathfinder(p.world, start, f -> eyeDist2(f, tt) <= r2 && !f.equals(tt) && !f.up().equals(tt),
+                            f -> Math.max(0, Math.sqrt(eyeDist2(f, tt)) - r) * 4.6, br, place, BotConfig.pathNodes);
+                } else search = Pathfinder.to(p.world, start, t, r, br, place, BotConfig.pathNodes);
+                if (bot.experience.hasDangers()) {
+                    final int dim = p.world.provider.getDimension();
+                    final long now = p.world.getTotalWorldTime();
+                    search.penalty = pos -> bot.experience.dangerCost(dim, pos, now);
+                }
+                searchTicks = 0;
+            }
+            searchTicks++;
+            if (!search.step(Math.max(200, BotConfig.pathNodes / 8))) return Status.MOVING;
+            path = search.result();
+            search = null;
+            if (path == null || path.size() == 0) {
+                lastFailure = "no way there";
+                target = null;
+                return Status.FAILED;
+            }
+            index = 0; stuckTicks = 0;
+        }
+        if (index >= path.size()) {
+            // partial path ran out: search on from here, a few times
+            path = null;
+            if (++repaths > 6) { lastFailure = "too far"; target = null; return Status.FAILED; }
+            return Status.MOVING;
+        }
+        return follow(feet);
+    }
+
+    private Status follow(BlockPos feet) {
+        Body body = bot.body;
+        EntityPlayerMP p = bot.entity;
+        BlockPos next = path.points.get(index);
+        Path.Move move = path.moves.get(index);
+        bot.keys.clear();
+
+        // blocks in the way (a dig step, or the world changed)
+        BlockPos block = blocking(feet, next, move);
+        if (block != null) {
+            if (!dig || !BotConfig.allowBreak || !Protection.canBotBreak(bot, block) || Terrain.riskyToBreak(p.world, block)) return repath("blocked");
+            return breakBlock(block);
+        }
+        if (breaking != null) { body.cancelBreaking(); breaking = null; }
+
+        // a door in the way: open it
+        for (BlockPos d : new BlockPos[]{next, next.up()}) {
+            IBlockState s = p.world.getBlockState(d);
+            if ((s.getBlock() instanceof BlockDoor || s.getBlock() instanceof BlockFenceGate) && s.getMaterial() == net.minecraft.block.material.Material.WOOD) {
+                boolean open = s.getBlock() instanceof BlockDoor ? s.getActualState(p.world, d).getValue(BlockDoor.OPEN) : s.getValue(BlockFenceGate.OPEN);
+                if (!open && body.canReach(d)) { body.use(d, body.faceToward(d)); return Status.MOVING; }
+            }
+        }
+
+        double cx = next.getX() + 0.5, cz = next.getZ() + 0.5;
+        double dx = cx - p.posX, dz = cz - p.posZ, h = Math.sqrt(dx * dx + dz * dz);
+
+        if (move == Path.Move.PILLAR) {
+            // jump, and put a block under the feet at the top of the jump
+            body.lookAt(p.posX, p.posY - 1, p.posZ);
+            if (p.onGround && !placedPillar) { bot.keys.jump = true; return Status.MOVING; }
+            if (!p.onGround && p.posY > next.getY() - 0.05 && !placedPillar) {
+                placedPillar = body.place(next.down(), Body::throwaway);
+                if (!placedPillar) return repath("could not place");
+            }
+            if (placedPillar && p.onGround && body.feet().getY() >= next.getY()) { placedPillar = false; index++; stuckTicks = 0; }
+            return Status.MOVING;
+        }
+        if (move == Path.Move.BRIDGE && !Terrain.floor(p.world, next.down())) {
+            // stand at the edge and put a block in the gap
+            if (h > 1.2) { steer(cx, cz, false); return Status.MOVING; }
+            bot.keys.sneak = true;
+            if (!body.place(next.down(), Body::throwaway)) return repath("could not bridge");
+            return Status.MOVING;
+        }
+
+        // steer at the next point's centre
+        steer(cx, cz, h < 0.6);
+        boolean up = next.getY() > feet.getY();
+        if ((up && h < 1.6) || (p.collidedHorizontally && p.onGround)) bot.keys.jump = true;
+        if (p.isInWater() && (next.getY() >= feet.getY() || p.getAir() < 150)) bot.keys.jump = true; // swim up
+        if (move == Path.Move.CLIMB && next.getY() > feet.getY()) { bot.keys.jump = true; bot.keys.forward = 0.3f; }
+
+        // arrived at this point?
+        double dy = p.posY - next.getY();
+        if (h < 0.35 && dy > -0.5 && dy < 1.0 || feet.equals(next) && h < 0.6) {
+            index++;
+            stuckTicks = 0;
+            lastDist = Double.MAX_VALUE;
+            return index >= path.size() && path.complete ? Status.MOVING : Status.MOVING;
+        }
+        // stuck?
+        double d = h + Math.abs(dy);
+        if (d < lastDist - 0.05) { lastDist = d; stuckTicks = 0; }
+        else if (++stuckTicks > 60) return repath("stuck");
+        if (stuckTicks > 20 && stuckTicks % 10 == 0) bot.keys.jump = true; // wiggle
+        return Status.MOVING;
+    }
+
+    private boolean arrived(BlockPos feet, BlockPos t, double r) {
+        return searchReach ? eyeDist2(feet, t) <= r * r : feet.distanceSq(t) <= r * r;
+    }
+
+    /** Squared distance from the eyes of someone standing at feet to the middle of block b. */
+    static double eyeDist2(BlockPos feet, BlockPos b) {
+        double dx = feet.getX() - b.getX(), dy = feet.getY() + 1.62 - (b.getY() + 0.5), dz = feet.getZ() - b.getZ();
+        return dx * dx + dy * dy + dz * dz;
+    }
+
+    private void steer(double x, double z, boolean slow) {
+        EntityPlayerMP p = bot.entity;
+        float yaw = (float) (MathHelper.atan2(z - p.posZ, x - p.posX) * 180 / Math.PI) - 90f;
+        p.rotationYaw = yaw; p.rotationYawHead = yaw;
+        p.rotationPitch = 0;
+        bot.keys.forward = slow ? 0.5f : 1f;
+    }
+
+    /** The first block that has to go before this step can be taken, or null. */
+    private BlockPos blocking(BlockPos feet, BlockPos next, Path.Move move) {
+        net.minecraft.world.World w = bot.entity.world;
+        switch (move) {
+            case DIG_DOWN:
+                return !Terrain.passable(w, next) ? next : null;
+            case UP:
+                if (!Terrain.passable(w, feet.up(2))) return feet.up(2);
+                if (!Terrain.passable(w, next)) return next;
+                if (!Terrain.passable(w, next.up())) return next.up();
+                return null;
+            case PILLAR:
+                return !Terrain.passable(w, next.up()) ? next.up() : null;
+            default:
+                if (!Terrain.passable(w, next) && !(w.getBlockState(next).getBlock() instanceof BlockDoor)) return next;
+                if (!Terrain.passable(w, next.up()) && !(w.getBlockState(next.up()).getBlock() instanceof BlockDoor)) return next.up();
+                return null;
+        }
+    }
+
+    private Status breakBlock(BlockPos b) {
+        Body body = bot.body;
+        if (!body.canReach(b)) return repath("can't reach a block in the way");
+        body.lookAt(b);
+        if (!b.equals(breaking)) {
+            if (breaking != null) body.cancelBreaking();
+            breaking = b;
+            breakTicks = 0;
+            if (!body.startBreaking(b)) { breaking = null; return repath("may not break"); }
+        }
+        breakTicks++;
+        if (breakTicks % 5 == 0) bot.entity.swingArm(net.minecraft.util.EnumHand.MAIN_HAND);
+        float expect = body.breakTicks(b, bot.entity.world.getBlockState(b));
+        if (expect < 0 || breakTicks > expect * 2 + 40) { body.cancelBreaking(); breaking = null; return repath("could not break"); }
+        return Status.MOVING;
+    }
+
+    private Status repath(String why) {
+        lastFailure = why;
+        path = null; search = null;
+        if (breaking != null) { bot.body.cancelBreaking(); breaking = null; }
+        if (++repaths > 8) { target = null; return Status.FAILED; }
+        return Status.MOVING;
+    }
+
+    /** Debug: where the path goes. */
+    public String describe() {
+        if (target == null) return "idle";
+        if (path == null) return "searching for " + target;
+        return "walking to " + target + " (" + index + "/" + path.size() + (path.complete ? "" : ", partial") + ")";
+    }
+
+    public static EnumFacing horizontalToward(BlockPos from, BlockPos to) {
+        int dx = to.getX() - from.getX(), dz = to.getZ() - from.getZ();
+        if (Math.abs(dx) > Math.abs(dz)) return dx > 0 ? EnumFacing.EAST : EnumFacing.WEST;
+        return dz > 0 ? EnumFacing.SOUTH : EnumFacing.NORTH;
+    }
+}

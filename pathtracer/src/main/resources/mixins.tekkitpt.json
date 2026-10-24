@@ -13,7 +13,9 @@
     "ModelBoxMixin",
     "ModelRendererMixin",
     "RenderManagerMixin",
-    "TextureUtilMixin"
+    "TextureUtilMixin",
+    "TessellatorMixin",
+    "GlStateManagerMixin"
   ],
   "injectors": {
     "defaultRequire": 1

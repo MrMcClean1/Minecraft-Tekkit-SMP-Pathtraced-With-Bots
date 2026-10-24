@@ -304,17 +304,39 @@ public final class PackTest {
                         if (Block.BLOCK_STATE_IDS.get(st) == (Block.getIdFromBlock(b) << 4 | m) || m == 0) states.add(st);
                     } catch (Throwable ignored) {}
                 }
+                if (fragile(b, mc)) { skippedFragile++; continue; }
                 for (IBlockState st : states) galleryStates.add(st);
                 perMod.put(mod, have + 1);
             }
-            line(galleryStates.size() + " block states from " + perMod.size() + " mods");
+            line(galleryStates.size() + " block states from " + perMod.size() + " mods" + (skippedFragile > 0 ? " (" + skippedFragile + " blocks left out that crash when placed bare, without the item's data)" : ""));
             int pages = (galleryStates.size() + COLS * ROWS - 1) / (COLS * ROWS);
             for (int p = 0; p < pages; p++) { final int page = p; galleryPage(page); }
-            step(() -> line(String.format(Locale.ROOT, "Gallery: %d blocks checked, %d flagged, %d not drawn by Minecraft in time (not compared)", galleryChecked, galleryFlagged, gallerySkipped)));
+            step(() -> {
+                line(String.format(Locale.ROOT, "Gallery: %d blocks checked, %d flagged, %d not drawn by Minecraft in time (not compared)", galleryChecked, galleryFlagged, gallerySkipped));
+                int dyn = 0;
+                for (boolean d : BlockTable.DYNAMIC) if (d) dyn++;
+                line(String.format(Locale.ROOT, "Blocks traced from the world (tile entity models): %d IDs, %d looks so far", dyn, BlockTable.dynamicRows()));
+            });
         });
     }
 
     private int galleryChecked, galleryFlagged, gallerySkipped;
+    private int curPage, skippedFragile;
+
+    /**
+     * Blocks whose tile entity needs data only their item carries: Forestry's saplings, leaves and fruit pods
+     * (a tree species). Set bare they send the client an empty species and the game crashes.
+     */
+    private static boolean fragile(Block b, Minecraft mc) {
+        try {
+            if (!b.hasTileEntity(b.getDefaultState())) return false;
+            TileEntity te = b.createTileEntity(mc.world, b.getDefaultState());
+            String n = te == null ? "" : te.getClass().getName();
+            return n.contains("TreeContainer") || n.contains("TileSapling") || n.contains("TileFruitPod") || n.contains("TileLeaves");
+        } catch (Throwable e) {
+            return true;
+        }
+    }
     private static boolean purple(double[] c) { return c[0] > 0.45 && c[2] > 0.45 && c[1] < 0.3; }
     /** Minecraft's missing texture: magenta and black squares side by side. */
     private static boolean checker(BufferedImage img, int cx, int cy, int r) {
@@ -329,8 +351,15 @@ public final class PackTest {
     }
     private static boolean skyish(double[] c) { return c[2] > c[0] + 0.15 && c[2] > c[1] + 0.05 && lum(c) > 0.3; }
 
+    /**
+     * Where a gallery page goes. Each page gets ground of its own: placing one mod's tile entity block where
+     * another's just was left some mods (Railcraft, Fairy Lights) holding a tile entity for the wrong block.
+     */
+    private static int pageX(int page) { return (page % 8) * 32; }
+    private static int pageZ(int page) { return (page / 8) * 24; }
+
     private void galleryPage(int page) {
-        final int bx = 0, bz = 0, y = FLOOR_Y;
+        final int bx = pageX(page), bz = pageZ(page), y = FLOOR_Y;
         final int first = page * COLS * ROWS, n = Math.min(COLS * ROWS, galleryStates.size() - first);
         final BufferedImage[] vanilla = new BufferedImage[1];
         step(() -> {
@@ -344,6 +373,10 @@ public final class PackTest {
                 for (int i = 0; i < n; i++) {
                     IBlockState st = galleryStates.get(first + i);
                     BlockPos p = new BlockPos(bx + (i % COLS) * SPACING, y, bz + (i / COLS) * SPACING);
+                    // a fluid gets a glass rim, or it runs over the floor and covers its neighbours
+                    if (st.getMaterial().isLiquid() || st.getBlock() instanceof net.minecraftforge.fluids.IFluidBlock)
+                        for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++)
+                            if (dx != 0 || dz != 0) set(w, p.add(dx, 0, dz), net.minecraft.init.Blocks.GLASS.getDefaultState());
                     try { w.setBlockState(p, st, 2 | 16); } catch (Throwable ignored) {}
                 }
             });
@@ -363,6 +396,7 @@ public final class PackTest {
      */
     private void vanillaShot(String name, int first, int n, BufferedImage[] out, int tries) {
         step(() -> shot(name, vanillaCheck(name, first, n, out, tries)));
+        curPage = first / (COLS * ROWS);
     }
 
     private java.util.function.Consumer<BufferedImage> vanillaCheck(String name, int first, int n, BufferedImage[] out, int tries) {
@@ -372,13 +406,16 @@ public final class PackTest {
             if (cam == null || tries >= 8) return;
             int sky = 0, seen = 0;
             for (int i = 0; i < n; i++) {
-                int[] px = project(cam, (i % COLS) * SPACING + 0.5, FLOOR_Y + 0.75, (i / COLS) * SPACING + 0.5, img.getWidth(), img.getHeight());
+                int pg = first / (COLS * ROWS);
+                int[] px = project(cam, pageX(pg) + (i % COLS) * SPACING + 0.5, FLOOR_Y + 0.75, pageZ(pg) + (i / COLS) * SPACING + 0.5, img.getWidth(), img.getHeight());
                 if (px == null) continue;
                 seen++;
                 double[] c = average(img, px[0], px[1], 2);
                 if (skyish(c)) sky++;
             }
             if (seen > 0 && sky * 2 > seen) { // not drawn yet: wait, then the same shot again before anything else
+                // still nothing on the second look: have Minecraft's renderer (Nothirium in Tekkit) rebuild every chunk
+                if (tries == 1) try { Minecraft.getMinecraft().renderGlobal.loadRenderers(); } catch (Throwable ignored) {}
                 wait(40);
                 steps.addFirst(() -> shot(name, vanillaCheck(name, first, n, out, tries + 1)));
             }
@@ -393,7 +430,7 @@ public final class PackTest {
         g.setColor(Color.RED);
         for (int i = 0; i < n; i++) {
             IBlockState st = galleryStates.get(first + i);
-            double wx = (i % COLS) * SPACING + 0.5, wz = (i / COLS) * SPACING + 0.5;
+            double wx = pageX(page) + (i % COLS) * SPACING + 0.5, wz = pageZ(page) + (i / COLS) * SPACING + 0.5;
             // the middle of the block's top half, as seen from above
             int[] px = project(cam, wx, FLOOR_Y + 0.75, wz, tr.getWidth(), tr.getHeight());
             if (px == null) continue;
@@ -410,6 +447,8 @@ public final class PackTest {
             }
             galleryChecked++;
             String problem = colourProblem(a, b);
+            // light blocks glow in the traced picture (fire, jack o'lanterns): only "no texture" counts for them
+            if (problem != null && BlockTable.luminance(Block.getIdFromBlock(st.getBlock()) | st.getBlock().getMetaFromState(st) << 12) >= 8 && !problem.startsWith("purple")) problem = null;
             if (problem != null) {
                 galleryFlagged++;
                 g.drawRect(px[0] - r * 3, px[1] - r * 3, r * 6, r * 6);

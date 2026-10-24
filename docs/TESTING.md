@@ -1,0 +1,53 @@
+# Testing
+
+Each mod has an in-game test that builds a world, checks itself and writes a report. Use these after updating the pack or the mods.
+
+## Path tracer pack test
+
+How to start it:
+
+- In game: Options > Video Settings > Path Tracer... > Effects... > "Test at title screen" (Quick or Full), then restart.
+- Or a file `.minecraft/tekkitpt-test/run` (put `full` in it for the full test).
+- Or the JVM argument `-Dtekkitpt.test=quick|full` (add `-Dtekkitpt.test.only=gallery,lights,mobs,menus,keys,presets,dims` for some parts).
+
+It makes a flat creative world `TekkitPTTest` and checks:
+
+- **Start-up:** OpenGL 4.3, the texture grid, the hooks, the window size, and Vulkan ray tracing.
+- **Block gallery:** a few states per mod (quick) or every state (full), on fresh ground per page. Each traced colour is compared with Minecraft's own picture. Missing textures, much darker or brighter results and different colours get flagged. Light blocks only get flagged for missing textures.
+  - Blocks whose tile entity needs the item's data are left out, because they crash when placed bare. These are Forestry saplings, leaves and pods.
+- **Lights at midnight**, **mobs and tile entities** (traced or not), **menus at every GUI scale**, **key clashes**, **presets**.
+- **Dimensions:** the Nether, the End, the Twilight Forest, the Aether, Galacticraft's Moon, Mars, Asteroids and Venus, with frame times.
+
+The report is `.minecraft/tekkitpt-test/<date>/report.txt`, with the pictures (`gallery-N-flagged.png` marks what was flagged). The game closes when it's done.
+
+## Bot test
+
+How to start it:
+
+- `/bot test [quick|full]` in a world (runs there, around you).
+- Or a file `.minecraft/tekkitbots-test/run`.
+- Or the JVM argument `-Dtekkitbots.test=quick|full`. This makes a fresh survival world `TekkitBotsTest`.
+
+It checks:
+
+- **Joining:** bots join as survival players; the pack's recipes and natural blocks are read; the planner finds a way to a wooden pickaxe and to iron.
+- **Working:** walking 20 blocks, chopping 6 logs, crafting a wooden pickaxe, mining stone for a stone pickaxe, smelting iron in a furnace it places.
+- **Chat:** "follow me", "bring me 3 cobblestone", "join my team", "what are you doing?".
+- **Bots with bots:** one bot gives another an order (proximity chat); a teammate hands over what's asked for.
+- **Trading:** 4 iron for 8 coal.
+- **Protection:** player-placed blocks are off limits, other factions' claims too, and rollback puts a bot's digging back.
+- **Living:** building a shelter, fighting a zombie, eating when hungry, dying, respawning and remembering the spot.
+- **Quests:** the book loads and quests get done; one bot is left to itself for the whole test and its progress is reported.
+- **Other:**
+  - chat it doesn't understand gets an answer (from the local model if it's running)
+  - bots save with the world
+  - time per tick
+- **Full test only:** all three bots on their own for 10 more minutes.
+
+The report is `.minecraft/tekkitbots-test/<date>/report.txt`. Next to it is `items.txt`, every item's registry name and ore names, for writing quests.
+
+## Automated runs
+
+Both tests run headless on Linux under `xvfb-run` with Mesa's llvmpipe (software OpenGL 4.5, and Vulkan ray queries through lavapipe). That's how they were developed.
+
+In software, Minecraft's own renderer rarely finishes drawing in time, so the gallery only checks the traced side there. Run the gallery on a real GPU for the colour comparison.

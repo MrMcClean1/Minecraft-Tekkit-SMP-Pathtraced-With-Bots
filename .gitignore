@@ -1,6 +1,11 @@
 build/
 .gradle/
 run/
+out/
 *.log
+*.iml
+.idea/
+.vscode/
 alpha-pack/*.zip
 _xfer/
+*.class

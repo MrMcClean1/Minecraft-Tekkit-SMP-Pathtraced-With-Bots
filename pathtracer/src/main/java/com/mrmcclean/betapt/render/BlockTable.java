@@ -139,7 +139,10 @@ public final class BlockTable {
         Lone lone = new Lone();
         IntBuffer info = BufferUtils.createIntBuffer(ENTRIES * INTS);
         // boxes are stored one after another; each entry's info word 7 says where its run starts (see below)
-        java.util.ArrayList<float[]> boxList = new java.util.ArrayList<>();
+        boxList = new java.util.ArrayList<>();
+        java.util.Arrays.fill(DYNAMIC, false);
+        rowByLook.clear();
+        freeRows.clear();
         int counted = 0, multi = 0, captured = 0, skipped = 0;
         long t0 = System.nanoTime();
         net.minecraft.client.renderer.BlockModelShapes shapes = mc.getBlockRendererDispatcher().getBlockModelShapes();
@@ -207,42 +210,25 @@ public final class BlockTable {
                         if (DEBUG_CAPTURE && meta == 0) BlockCapture.log(id, meta, st, cap);
                         net.minecraft.util.math.AxisAlignedBB bb = null;
                         try { bb = st.getBoundingBox(lone, BlockPos.ORIGIN); } catch (Throwable ignored) {}
-                        if (cap == null || cap.quads() == 0) {
-                            // drawn by a tile entity renderer (chests, signs, modded machines): its bounds, in its particle texture
-                            if (bb == null) { shape = SKIP; skipped++; }
-                            else {
-                                parts = java.util.Collections.singletonList(new Part((float) bb.minX, (float) bb.minY, (float) bb.minZ, (float) bb.maxX, (float) bb.maxY, (float) bb.maxZ));
-                                shape = parts.get(0).full() ? CUBE : BOX;
-                                if (render == EnumBlockRenderType.ENTITYBLOCK_ANIMATED) BER_IDS.add(id);
-                            }
-                        } else {
-                            captured++;
-                            for (int side = 0; side < 6; side++)
-                                if (cap.faceTile()[side] >= 0) tex[side] = cap.faceTile()[side] & 0xFFFF | (cap.faceOrient()[side] & 7) << 16;
-                            if (cap.diagonal * 2 > cap.quads()) {
-                                shape = CROSS;
-                                if (cap.crossTile >= 0) java.util.Arrays.fill(tex, cap.crossTile);
-                            } else {
-                                java.util.List<Part> ps = new java.util.ArrayList<>();
-                                for (float[] box : cap.boxes()) ps.add(new Part(clamp01(box[0]), clamp01(box[1]), clamp01(box[2]), clamp01(box[3]), clamp01(box[4]), clamp01(box[5]), IF_ALWAYS, -1));
-                                if (ps.isEmpty()) ps.addAll(thinParts(cap));
-                                if (ps.isEmpty() && bb != null) ps.add(new Part((float) bb.minX, (float) bb.minY, (float) bb.minZ, (float) bb.maxX, (float) bb.maxY, (float) bb.maxZ));
-                                ps.sort((x, y) -> Float.compare((y.x1 - y.x0) * (y.y1 - y.y0) * (y.z1 - y.z0), (x.x1 - x.x0) * (x.y1 - x.y0) * (x.z1 - x.z0)));
-                                parts = ps;
-                                shape = ps.size() == 1 && ps.get(0).full() ? CUBE : ps.isEmpty() ? SKIP : BOX;
-                                if (ps.size() > 1) multi++;
-                            }
-                            if (cap.tintedFaces != 0 || (shape == CROSS && cap.tintIndex >= 0)) {
-                                tintMask = shape == CROSS ? 63 : cap.tintedFaces;
-                                int[] kind = tintOf(mc, b, st, cap.tintIndex);
-                                tint = kind[0]; constTint = kind[1];
-                                if (tint == TINT_NONE) tintMask = 0;
-                            }
+                        boolean hasTe = false;
+                        try { hasTe = b.hasTileEntity(st); } catch (Throwable ignored) {}
+                        // a model that needs its tile entity (Forge Multipart, ProjectRed, Chisels & Bits, machines that
+                        // keep their facing there): traced block by block from the world (resolve), this row is the fallback
+                        boolean missing = particle == 0 || (cap != null && hasMissing(cap));
+                        // ...and a model that can't be read without a world (CodeChicken's models throw), read at each place
+                        if (render == EnumBlockRenderType.MODEL && (hasTe || cap == null || missing)) DYNAMIC[id] = true;
+                        if (cap == null || cap.quads() == 0 || missing) {
+                            // no model without its world (or one with Minecraft's missing texture): the item's model
+                            BlockCapture.Result item = BlockCapture.captureItem(mc, b, st);
+                            if (item != null && item.quads() > 0) { cap = item; if (particle == 0) java.util.Arrays.fill(tex, Math.max(0, item.faceTile()[1])); }
                         }
-                        BlockRenderLayer layer = BlockRenderLayer.SOLID;
-                        try { layer = b.getRenderLayer(); } catch (Throwable ignored) {}
-                        if (layer == BlockRenderLayer.TRANSLUCENT) flags |= FLAG_TRANSLUCENT;
-                        else if ((layer == BlockRenderLayer.CUTOUT || layer == BlockRenderLayer.CUTOUT_MIPPED) && shape == CUBE) flags |= FLAG_CUTOUT;
+                        Row r = new Row(tex);
+                        r.parts = parts;
+                        modelRow(mc, b, st, cap, bb, render, id, r);
+                        if ((r.tex[1] & 0xFFFF) == 0 && r.shape != SKIP && (hasTe || cap == null)) { r.shape = SKIP; r.parts = java.util.Collections.emptyList(); } // nothing but the missing texture
+                        if (r.shape == SKIP) skipped++; else if (cap != null && cap.quads() > 0) captured++;
+                        if (r.parts.size() > 1) multi++;
+                        shape = r.shape; tint = r.tint; tintMask = r.tintMask; flags = r.flags; constTint = r.constTint; parts = r.parts;
                     }
                     // grass block: its side is the dirt side; the shader lays the tinted overlay (uGrassOverlay) over it
                     if (b == net.minecraft.init.Blocks.GRASS) { tint = TINT_GRASS; tintMask = 1 << 1; if (grassTile >= 0) tex[1] = grassTile; tex[0] = Math.max(0, Atlas.tileOf("minecraft:blocks/dirt")); }
@@ -253,14 +239,7 @@ public final class BlockTable {
                 info.put(tex);
                 info.put(parts.size() | boxList.size() << 4); // box count (up to 12), and the first box's index
                 info.put(constTint);
-                for (Part p : parts) {
-                    // min.w = condition (+16 if the texture follows the box), max.w = texture tile + 1 (0 = the
-                    // block's own faces), then the tilt matrix rows with the pivot in .w (all zero = no tilt)
-                    float[] box = new float[20];
-                    System.arraycopy(new float[]{p.x0, p.y0, p.z0, p.cond + (p.boxUv ? 16 : 0), p.x1, p.y1, p.z1, p.tile + 1}, 0, box, 0, 8);
-                    if (p.m != null) System.arraycopy(p.m, 0, box, 8, 12);
-                    boxList.add(box);
-                }
+                for (Part p : parts) boxList.add(boxOf(p));
             }
             LUM[id] = lumMax | (BlockPalette.RGB[id] & 0xFFFFFF) << 8;
         }
@@ -278,8 +257,214 @@ public final class BlockTable {
         if (infoBuffer != 0) { GL15.glDeleteBuffers(infoBuffer); GL15.glDeleteBuffers(boxBuffer); }
         infoBuffer = upload(info, null);
         boxBuffer = upload(null, boxes);
+        // the rows of IDs no block uses: room for blocks traced from the world (resolve)
+        for (int id = 1; id < Atlas.MAX_ID; id++) {
+            Block b = Block.REGISTRY.getObjectById(id);
+            if (b != null && Block.getIdFromBlock(b) == id && b != net.minecraft.init.Blocks.AIR) continue;
+            for (int meta = 0; meta < 16; meta++) freeRows.add(id | meta << 12);
+        }
+        current = this;
+        version++;
+        int dyn = 0;
+        for (boolean d : DYNAMIC) if (d) dyn++;
+        BetaPT.LOGGER.info("Block table: {} block IDs traced from the world, {} spare rows", dyn, freeRows.size());
         BetaPT.LOGGER.info("Block table built for {} block states in {} ms ({} from models, {} multi-box shapes, {} boxes, {} drawn by tile entities or hidden)",
                 counted, (System.nanoTime() - t0) / 1_000_000, captured, multi, boxList.size(), skipped);
+    }
+
+
+    /** One block state's row while it's worked out: shape, tint, flags, face tiles, boxes. */
+    static final class Row {
+        int shape = AIR, tint = TINT_NONE, tintMask, flags, constTint = 0xFFFFFF;
+        final int[] tex;
+        java.util.List<Part> parts;
+        Row(int[] tex) { this.tex = tex; }
+    }
+
+    /** The table's entry for a packed state (id | meta << 12): entries go id * 16 + meta. */
+    static int entry(int packed) { return (packed & 0xFFF) * 16 + (packed >> 12 & 15); }
+
+    private static boolean hasMissing(BlockCapture.Result cap) {
+        for (int t : cap.faceTile()) if ((t & 0xFFFF) == 0 && t >= 0) return true;
+        return false;
+    }
+
+    private static boolean thinTinted;
+
+    /** A model's row from its capture (r.tex holds the particle texture to start with). */
+    private static void modelRow(Minecraft mc, Block b, IBlockState st, BlockCapture.Result cap, net.minecraft.util.math.AxisAlignedBB bb,
+                                 EnumBlockRenderType render, int id, Row r) {
+        int[] tex = r.tex;
+        thinTinted = false;
+        if (cap == null || cap.quads() == 0) {
+            // drawn by a tile entity renderer (chests, signs, modded machines): its bounds, in its particle texture
+            if (bb == null) r.shape = SKIP;
+            else {
+                r.parts = java.util.Collections.singletonList(new Part((float) bb.minX, (float) bb.minY, (float) bb.minZ, (float) bb.maxX, (float) bb.maxY, (float) bb.maxZ));
+                r.shape = r.parts.get(0).full() ? CUBE : BOX;
+                if (render == EnumBlockRenderType.ENTITYBLOCK_ANIMATED) BER_IDS.add(id);
+            }
+        } else {
+            for (int side = 0; side < 6; side++)
+                if (cap.faceTile()[side] >= 0) tex[side] = cap.faceTile()[side] & 0xFFFF | (cap.faceOrient()[side] & 7) << 16;
+            if (cap.diagonal * 2 > cap.quads()) {
+                r.shape = CROSS;
+                if (cap.crossTile >= 0) java.util.Arrays.fill(tex, cap.crossTile);
+            } else {
+                java.util.List<Part> ps = new java.util.ArrayList<>();
+                for (float[] box : cap.boxes()) ps.add(new Part(clamp01(box[0]), clamp01(box[1]), clamp01(box[2]), clamp01(box[3]), clamp01(box[4]), clamp01(box[5]), IF_ALWAYS, -1));
+                boolean thin = false;
+                if (ps.isEmpty()) { ps.addAll(thinParts(cap)); thin = !ps.isEmpty(); }
+                thinTinted = thin;
+                if (ps.isEmpty() && bb != null) ps.add(new Part((float) bb.minX, (float) bb.minY, (float) bb.minZ, (float) bb.maxX, (float) bb.maxY, (float) bb.maxZ));
+                ps.sort((x, y) -> Float.compare((y.x1 - y.x0) * (y.y1 - y.y0) * (y.z1 - y.z0), (x.x1 - x.x0) * (x.y1 - x.y0) * (x.z1 - x.z0)));
+                r.parts = ps;
+                r.shape = ps.size() == 1 && ps.get(0).full() ? CUBE : ps.isEmpty() ? SKIP : BOX;
+            }
+            if (cap.tintedFaces != 0 || (r.shape == CROSS && cap.tintIndex >= 0)) {
+                // a thin plate (vines) shows its plate's tinted face on every side of its box
+                r.tintMask = r.shape == CROSS || thinTinted ? 63 : cap.tintedFaces;
+                int[] kind = tintOf(mc, b, st, cap.tintIndex);
+                r.tint = kind[0]; r.constTint = kind[1];
+                if (r.tint == TINT_NONE) r.tintMask = 0;
+            }
+        }
+        BlockRenderLayer layer = BlockRenderLayer.SOLID;
+        try { layer = b.getRenderLayer(); } catch (Throwable ignored) {}
+        if (layer == BlockRenderLayer.TRANSLUCENT) r.flags |= FLAG_TRANSLUCENT;
+        else if ((layer == BlockRenderLayer.CUTOUT || layer == BlockRenderLayer.CUTOUT_MIPPED) && r.shape == CUBE) r.flags |= FLAG_CUTOUT;
+    }
+
+    // ---- blocks traced from the world, one by one (DYNAMIC) ----
+
+    /** Block IDs whose look comes from their tile entity: VoxelWorld.read asks resolve() for each one it meets. */
+    public static final boolean[] DYNAMIC = new boolean[Atlas.MAX_ID];
+    /** The table the tracers use now (resolve adds rows to it). */
+    public static volatile BlockTable current;
+    /** Bumped whenever rows or boxes are added; VkBridge sends the table again when it changes. */
+    public volatile int version;
+    private java.util.ArrayList<float[]> boxList = new java.util.ArrayList<>();
+    private final java.util.ArrayDeque<Integer> freeRows = new java.util.ArrayDeque<>();
+    private final java.util.HashMap<String, Integer> rowByLook = new java.util.HashMap<>();
+    private boolean infoDirty, boxesDirty;
+    private int dirtyLo = Integer.MAX_VALUE, dirtyHi = -1;
+    public static int dynamicRows() { BlockTable t = current; return t == null ? 0 : t.rowByLook.size(); }
+
+    /**
+     * The row a block with a tile entity is traced as at this place: its model with the world around it (the parts
+     * a Forge Multipart holds, a machine's facing, a chiselled block's bits), as an extra row in the IDs no block
+     * uses (about 1,000 x 16 in Tekkit). Blocks that look the same share a row. Render thread only.
+     */
+    public static int resolve(net.minecraft.world.World w, BlockPos pos, IBlockState st, int packed) {
+        BlockTable t = current;
+        if (t == null || w == null) return packed;
+        try { return t.resolveRow(w, pos, st, packed); } catch (Throwable e) { return packed; }
+    }
+
+    private int resolveRow(net.minecraft.world.World w, BlockPos pos, IBlockState st, int packed) {
+        Minecraft mc = Minecraft.getMinecraft();
+        Block b = st.getBlock();
+        IBlockState actual = st.getActualState(w, pos);
+        IBlockState ext = b.getExtendedState(actual, w, pos);
+        net.minecraft.client.renderer.block.model.IBakedModel model = mc.getBlockRendererDispatcher().getBlockModelShapes().getModelForState(actual);
+        java.util.List<net.minecraft.client.renderer.block.model.BakedQuad> quads = new java.util.ArrayList<>();
+        long rand = net.minecraft.util.math.MathHelper.getPositionRandom(pos);
+        try {
+            for (BlockRenderLayer layer : BlockRenderLayer.values()) {
+                if (!b.canRenderInLayer(actual, layer)) continue;
+                net.minecraftforge.client.ForgeHooksClient.setRenderLayer(layer);
+                for (net.minecraft.util.EnumFacing f : net.minecraft.util.EnumFacing.values()) quads.addAll(model.getQuads(ext, f, rand));
+                quads.addAll(model.getQuads(ext, null, rand));
+            }
+        } finally {
+            net.minecraftforge.client.ForgeHooksClient.setRenderLayer(null);
+        }
+        if (quads.isEmpty()) return packed; // nothing from the model here: what the table already has (its tile entity renderer's bounds)
+        BlockCapture.Result cap = BlockCapture.capture(quads);
+        if (cap == null || hasMissing(cap)) return packed;
+        int base = packed & 0xFFFF;
+        int[] tex = new int[6];
+        System.arraycopy(cpuInfo, entry(base) * INTS + 1, tex, 0, 6);
+        net.minecraft.util.math.AxisAlignedBB bb = null;
+        try { bb = actual.getBoundingBox(w, pos); } catch (Throwable ignored) {}
+        Row r = new Row(tex);
+        r.parts = java.util.Collections.singletonList(new Part(0, 0, 0, 1, 1, 1));
+        modelRow(mc, b, actual, cap, bb, EnumBlockRenderType.MODEL, base & 0xFFF, r);
+        if (r.shape == SKIP) r.parts = java.util.Collections.emptyList();
+        if (r.parts.size() > MAX_BOXES) r.parts = r.parts.subList(0, MAX_BOXES);
+        StringBuilder key = new StringBuilder();
+        key.append(base).append(':').append(r.shape).append(',').append(r.tint).append(',').append(r.tintMask).append(',').append(r.flags).append(',').append(r.constTint);
+        for (int v : tex) key.append(',').append(v);
+        for (Part p : r.parts) key.append('|').append(p.x0).append(',').append(p.y0).append(',').append(p.z0).append(',').append(p.x1).append(',').append(p.y1).append(',').append(p.z1);
+        String k = key.toString();
+        Integer have = rowByLook.get(k);
+        if (have != null) return have;
+        // the same as the table's own row: no extra row needed
+        if (sameAsRow(base, r)) { rowByLook.put(k, base); return base; }
+        Integer row = freeRows.poll();
+        if (row == null) return packed; // every spare row used: the plain row
+        int o = entry(row) * INTS;
+        cpuInfo[o] = r.shape | r.tint << 4 | r.tintMask << 8 | r.flags << 16;
+        System.arraycopy(tex, 0, cpuInfo, o + 1, 6);
+        cpuInfo[o + 7] = r.parts.size() | boxList.size() << 4;
+        cpuInfo[o + 8] = r.constTint;
+        for (Part p : r.parts) boxList.add(boxOf(p));
+        PROPS[row] = PROPS[base];
+        if (r.shape != CUBE) PROPS[row] &= 15; // not a full cube: light gets through
+        LUM[row & 0xFFF] = LUM[base & 0xFFF];
+        BlockPalette.RGB[row & 0xFFF] = BlockPalette.RGB[base & 0xFFF];
+        rowByLook.put(k, row);
+        dirtyLo = Math.min(dirtyLo, entry(row)); dirtyHi = Math.max(dirtyHi, entry(row));
+        infoDirty = true;
+        if (!r.parts.isEmpty()) boxesDirty = true;
+        return row;
+    }
+
+    private boolean sameAsRow(int base, Row r) {
+        int o = entry(base) * INTS;
+        if (cpuInfo[o] != (r.shape | r.tint << 4 | r.tintMask << 8 | r.flags << 16) || cpuInfo[o + 8] != r.constTint) return false;
+        for (int i = 0; i < 6; i++) if (cpuInfo[o + 1 + i] != r.tex[i]) return false;
+        int n = cpuInfo[o + 7] & 15, first = cpuInfo[o + 7] >>> 4;
+        if (n != r.parts.size()) return false;
+        for (int i = 0; i < n; i++) {
+            float[] a = boxList.get(first + i), c = boxOf(r.parts.get(i));
+            for (int k = 0; k < 20; k++) if (a[k] != c[k]) return false;
+        }
+        return true;
+    }
+
+    private static float[] boxOf(Part p) {
+        // min.w = condition (+16 if the texture follows the box), max.w = texture tile + 1 (0 = the
+        // block's own faces), then the tilt matrix rows with the pivot in .w (all zero = no tilt)
+        float[] box = new float[20];
+        System.arraycopy(new float[]{p.x0, p.y0, p.z0, p.cond + (p.boxUv ? 16 : 0), p.x1, p.y1, p.z1, p.tile + 1}, 0, box, 0, 8);
+        if (p.m != null) System.arraycopy(p.m, 0, box, 8, 12);
+        return box;
+    }
+
+    /** Sends rows and boxes added since the last frame to the GPU. Render thread, once a frame. */
+    public void flush() {
+        if (!infoDirty && !boxesDirty) return;
+        if (infoDirty && dirtyHi >= 0) {
+            IntBuffer part = BufferUtils.createIntBuffer((dirtyHi - dirtyLo + 1) * INTS);
+            part.put(cpuInfo, dirtyLo * INTS, (dirtyHi - dirtyLo + 1) * INTS).flip();
+            GL15.glBindBuffer(GL43.GL_SHADER_STORAGE_BUFFER, infoBuffer);
+            GL15.glBufferSubData(GL43.GL_SHADER_STORAGE_BUFFER, (long) dirtyLo * INTS * 4, part);
+            GL15.glBindBuffer(GL43.GL_SHADER_STORAGE_BUFFER, 0);
+        }
+        if (boxesDirty) {
+            float[] all = new float[Math.max(1, boxList.size()) * 20];
+            for (int i = 0; i < boxList.size(); i++) System.arraycopy(boxList.get(i), 0, all, i * 20, 20);
+            cpuBoxes = all;
+            FloatBuffer fb = BufferUtils.createFloatBuffer(all.length);
+            fb.put(all).flip();
+            GL15.glBindBuffer(GL43.GL_SHADER_STORAGE_BUFFER, boxBuffer);
+            GL15.glBufferData(GL43.GL_SHADER_STORAGE_BUFFER, fb, GL15.GL_STATIC_DRAW);
+            GL15.glBindBuffer(GL43.GL_SHADER_STORAGE_BUFFER, 0);
+        }
+        infoDirty = boxesDirty = false;
+        dirtyLo = Integer.MAX_VALUE; dirtyHi = -1;
+        version++;
     }
 
     private static float clamp01(float v) { return Math.max(0, Math.min(1, v)); }

@@ -1,9 +1,70 @@
-# Tekkit SMP (2025) path tracing and Beta rules
+# Tekkit SMP Plus: path tracing, AI players and Beta rules for Tekkit SMP (2025)
 
-Minecraft 1.12.2 / Forge, for the Technic pack Tekkit SMP (2025), v1.0.5.
+Mods for the Technic pack **Tekkit SMP (2025)** (Minecraft 1.12.2, Forge 14.23.5.2860):
 
-- `betasurvival/`: Beta 1.7.3 survival rules (no sprinting, no hunger, food heals at once, no natural healing).
-- `alpha-pack/`: an optional Alpha 1.1.2_01 resource pack. Double-click `build-alpha-pack.bat`: it downloads Mojang's Alpha 1.1.2_01 and 1.12.2 jars (checked by SHA-1) and writes `Alpha 1.1.2_01.zip`. Blocks and items that existed in Alpha, the mobs, armour, chests, GUI, font, particles, sun, moon and clouds, with one flat Alpha grass and leaf colour. Newer and modded blocks keep their own textures; water, lava and fire stay 1.12.2's.
-- MultiMC: instance `Tekkit SMP` (MultiMC/instances/TekkitSMP): Minecraft 1.12.2, Forge 14.23.5.2860, the pack's 197 mod and config zips from Technic's Solder, Beta Survival, The Aether 1.5.4.1 (Modrinth), Twilight Forest 3.11.1021 (CurseForge), its own Java 8 (MultiMC/java/jdk8u504-b01-jre), 6 GB.
-- `pathtracer/`: the Beta Path Tracer ported to 1.12.2 (Tekkit Path Tracer 0.1.0: the traced world, mobs and machines, Vulkan or OpenGL, a pack test). See its README.
-- Next: traced mobs, tile entities and the Vulkan tracer on 1.12.2, and player bots.
+| | |
+|---|---|
+| [`pathtracer/`](pathtracer) | **Tekkit Path Tracer.** Real-time path-traced light, shadows and reflections for the whole pack. It uses Vulkan hardware ray tracing where the GPU has it and OpenGL 4.3 compute elsewhere, with temporal and spatial denoising and AMD FSR 3.1 upscaling. Modded blocks, machines, mobs and multiparts are traced the way they look in game. Client only. |
+| [`bots/`](bots) | **Tekkit Bots.** AI players that join as real players and work their way up through the pack on their own. They chat (with proximity chat), team up with you and each other, trade, follow orders, do the quest book and learn from experience. A local AI model for chat (Ollama) is optional. Server side, so players don't need it. |
+| [`betasurvival/`](betasurvival) | **Beta Survival.** Beta 1.7.3 survival rules: no sprinting, no hunger, food heals at once, no natural healing. |
+| [`alpha-pack/`](alpha-pack) | **Alpha resource pack builder.** Builds an Alpha 1.1.2_01 look from Mojang's own jars (nothing copyrighted is in the repo). |
+
+## Quick start
+
+1. Install Tekkit SMP (2025) from the Technic launcher (or a MultiMC/Prism instance with the same mods).
+2. Put the jars from the [latest release](../../releases) in the pack's `mods` folder.
+3. Start a world. The path tracer is on (F6 or F7 toggles it, depending on key clashes), and three bots join. Say "hi" in chat.
+
+Full instructions: [docs/INSTALL.md](docs/INSTALL.md).
+
+## What you need
+
+- **Path tracer:** a GPU with OpenGL 4.3, which covers any card from the last ten years. Vulkan ray tracing needs an RT-capable card (NVIDIA RTX, AMD RX 6000 or newer, Intel Arc); without one it uses OpenGL compute. It was developed on an AMD Radeon RX 7900 XT.
+- **Bots:** nothing extra. For the optional local chat model: [Ollama](https://ollama.com) and about 7 GB of VRAM for the default model (smaller ones work too). See [docs/LOCAL-MODEL.md](docs/LOCAL-MODEL.md).
+- **Java 8** for the game. Building needs Java 25 (Gradle) and downloads Java 8 for the mods.
+
+## Talking to the bots
+
+```
+<You> Ash, follow me
+<Ash> Lead the way, MrMcClean.
+<You> bring me 16 iron
+<Ash> Okay, 16 Iron Ingot coming up.
+<You> join my team
+<Ash> Count me in. Team Builders!
+<Bea> Ash, can you give me 3 Coal?
+<Ash> Sure, here's 3 Coal.
+```
+
+The bots understand orders, item requests, team-ups, trades and questions. The full list, commands, settings, the learning and the anti-grief rules are in [bots/README.md](bots/README.md).
+
+## Documentation
+
+- [docs/INSTALL.md](docs/INSTALL.md): installing, settings, keys
+- [pathtracer/README.md](pathtracer/README.md): the path tracer (how it works on 1.12, settings, limits)
+- [bots/README.md](bots/README.md): the bots
+- [docs/LOCAL-MODEL.md](docs/LOCAL-MODEL.md): the optional local AI model for bot chat
+- [docs/TESTING.md](docs/TESTING.md): the in-game tests for both mods
+- [docs/PORTING.md](docs/PORTING.md): servers, the Raspberry Pi, and other Minecraft versions
+- [betasurvival/README.md](betasurvival/README.md): Beta survival rules
+- [CHANGELOG.md](CHANGELOG.md)
+
+## Building
+
+Each mod is its own Gradle project (RetroFuturaGradle):
+
+```
+cd pathtracer && ./gradlew build     # build/libs/tekkitpt-0.1.0.jar
+cd bots && ./gradlew build           # build/libs/tekkitbots-0.1.0.jar
+cd betasurvival && ./gradlew build   # build/libs/betasurvival-1.0.1.jar
+```
+
+Gradle runs on Java 25; the mods are compiled for Java 8 (Jabel lets the source use newer syntax). The first build downloads and decompiles Minecraft, which takes a few minutes. GitHub Actions builds all three on every push and attaches the jars to a release when a `v*` tag is pushed (`.github/workflows`).
+
+## Related
+
+These grew out of the Beta Path Tracer for Minecraft Beta 1.7.3 and its modpack (separate repositories).
+
+## Licence
+
+MIT (see [LICENSE](LICENSE)). The Gradle setup is based on CleanroomMC's ForgeDevEnv template (MIT). Minecraft is Mojang's; no Mojang assets are included.

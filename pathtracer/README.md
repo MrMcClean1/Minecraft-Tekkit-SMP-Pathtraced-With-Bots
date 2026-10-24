@@ -7,9 +7,13 @@ What it does:
 - The traced world: every block state's shape and textures read from its baked model, so modded blocks trace the
   way they look. Water, lava, modded fluids in their own colour (oil, fuel), sky, sun, biome grass and leaf
   colours, block lights in their texture's colour.
+- Blocks whose look comes from their tile entity (Forge Multipart and microblocks, ProjectRed, Chisels & Bits,
+  Charset, machines that keep their facing there) are read from the world block by block and given rows of their
+  own in the block table (the IDs no block uses: about 1,000 x 16 in Tekkit), so they trace as they look.
 - Traced mobs and tile entities (chests, signs, modded machines' moving parts): their model boxes, recorded from
-  Minecraft's own renderers each frame, cast shadows and are lit like the world. Anything that isn't a model box
-  (dropped items, item frames, name tags, particles, rain) and your first-person hand are drawn by Minecraft.
+  Minecraft's own renderers each frame, cast shadows and are lit like the world. Renderers that draw quads
+  themselves (Forge's fast renderers, items, paintings, display lists like Energy Control's) become thin boxes in
+  their texture's colour. Particles, rain, name tags and your first-person hand are drawn by Minecraft.
 - Two tracers: Vulkan ray tracing hardware (the default where the GPU has it) and OpenGL compute, with the same
   denoiser and AMD FSR 3.1 upscaling.
 - Settings: Options > Video Settings > Path Tracer... (or Mods > Tekkit Path Tracer > Config), with the Effects page.
@@ -36,11 +40,13 @@ The Vulkan side (`src/vk`) is built against LWJGL 3 and loads in its own class l
 ## Pack test
 
 Like the Beta modpack's test: it makes a flat creative world "TekkitPTTest" and checks, with Minecraft's renderer
-and the tracer:
+and the tracer (see also ../docs/TESTING.md):
 
 - start-up: OpenGL 4.3, the texture grid, the hooks, the window size, whether Vulkan ray tracing runs
-- block gallery: each mod's blocks on a floor in the sky, the traced colour of each compared with Minecraft's
-  (purple "no texture", much darker or brighter, or a different colour gets flagged)
+- block gallery: each mod's blocks on a floor in the sky (each page on fresh ground, fluids in a glass rim), the
+  traced colour of each compared with Minecraft's (purple "no texture", much darker or brighter, or a different
+  colour gets flagged; light blocks only for "no texture"). Forestry's saplings, leaves and pods are left out: set
+  without their item's data they crash the game.
 - lights at midnight: each light block lights the floor beside it
 - mobs (vanilla and modded) and tile entities: traced, or flagged as left to Minecraft
 - menus: the Path Tracer and Effects pages and Video Settings at every GUI scale, no button overlapping or off screen

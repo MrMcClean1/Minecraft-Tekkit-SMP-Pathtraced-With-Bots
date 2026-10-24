@@ -75,9 +75,6 @@ public final class BlockCapture {
 
     /** The quads of a block state's model (all sides plus the general ones), as BlockCapture's vertices. Null if none. */
     static Result capture(IBlockState state, IBakedModel model) {
-        count = 0;
-        lastFailure = "no quads";
-        int tinted = 0, diagonal = 0, tintIndex = -1;
         List<BakedQuad> all = new ArrayList<>();
         try {
             for (EnumFacing f : EnumFacing.values()) all.addAll(model.getQuads(state, f, 0L));
@@ -86,6 +83,30 @@ public final class BlockCapture {
             lastFailure = e.toString();
             return null;
         }
+        return capture(all);
+    }
+
+    /** The quads of an item's model (a block's inventory look), or null. */
+    static Result captureItem(net.minecraft.client.Minecraft mc, net.minecraft.block.Block b, IBlockState st) {
+        try {
+            net.minecraft.item.Item it = net.minecraft.item.Item.getItemFromBlock(b);
+            if (it == net.minecraft.init.Items.AIR) return null;
+            net.minecraft.item.ItemStack is = new net.minecraft.item.ItemStack(it, 1, b.damageDropped(st));
+            IBakedModel m = mc.getRenderItem().getItemModelWithOverrides(is, null, null);
+            Result r = capture(null, m);
+            if (r != null) for (int t : r.faceTile) if (t == 0) return null; // the item is missing its texture too
+            return r;
+        } catch (Throwable e) {
+            lastFailure = e.toString();
+            return null;
+        }
+    }
+
+    /** As capture(state, model), for quads already collected (a block in the world, every layer it draws in). */
+    static Result capture(List<BakedQuad> all) {
+        count = 0;
+        lastFailure = "no quads";
+        int tinted = 0, diagonal = 0, tintIndex = -1;
         for (BakedQuad q : all) {
             int[] d = q.getVertexData();
             net.minecraft.client.renderer.vertex.VertexFormat fmt = q.getFormat();
