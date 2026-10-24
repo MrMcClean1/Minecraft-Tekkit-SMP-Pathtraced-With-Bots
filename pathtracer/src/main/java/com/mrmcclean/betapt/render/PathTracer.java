@@ -67,6 +67,7 @@ public final class PathTracer {
 
     /** True when this frame's hand and held item are traced (needs traced mobs, first person, not a map). */
     public boolean tracesHand(Minecraft mc) {
+        if (true) return false; // 1.12: Minecraft draws the first-person hand (the traced hand isn't ported)
         if (handMode != HAND_TRACED || !active() || !pathView() || !tracesMobs() || mc.player == null || mc.gameSettings.thirdPersonView != 0) return false;
         net.minecraft.item.ItemStack s = mc.player.getHeldItemMainhand();
         return s.isEmpty() || !(s.getItem() instanceof net.minecraft.item.ItemMap); // a map in hand stays Minecraft's
@@ -810,7 +811,7 @@ public final class PathTracer {
         GL20.glUniform3f(loc(program, "uCamPos"), (float) cam.x, (float) cam.y, (float) cam.z);
         GL20.glUniform2f(loc(program, "uCamDirXZ"), cam.fx, cam.fz);
         GL20.glUniform1f(loc(program, "uBlocksPerPixel"), 320f / height); // about 320 blocks top to bottom
-        GL20.glUniform1i(loc(program, "uStartY"), view == View.MAP_CUTAWAY ? Math.min(127, (int) Math.floor(cam.y) + 1) : 127);
+        GL20.glUniform1i(loc(program, "uStartY"), view == View.MAP_CUTAWAY ? Math.min(255, (int) Math.floor(cam.y) + 1) : 255);
         bindTexture(1, GL12.GL_TEXTURE_3D, voxels.texture());
         GL30.glBindBufferBase(GL43.GL_SHADER_STORAGE_BUFFER, 1, palette.buffer());
         GL30.glBindBufferBase(GL43.GL_SHADER_STORAGE_BUFFER, 2, voxels.slotBuffer());

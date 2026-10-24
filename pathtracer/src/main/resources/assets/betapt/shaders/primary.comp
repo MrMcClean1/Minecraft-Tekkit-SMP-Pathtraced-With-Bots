@@ -41,7 +41,7 @@ bool chunkLoaded(ivec3 b) {
 }
 
 uint voxel(ivec3 b) {
-    if (b.y < 0 || b.y >= 128 || !chunkLoaded(b)) return 0u;
+    if (b.y < 0 || b.y >= 256 || !chunkLoaded(b)) return 0u;
     return texelFetch(uVoxels, ivec3(b.x & (SIZE - 1), b.y, b.z & (SIZE - 1)), 0).r;
 }
 
@@ -144,7 +144,7 @@ void main() {
     for (int i = 0; i < 1024; i++) {
         ivec3 wb = uCamBlock + cell;
         float tExit = min(min(tMax.x, tMax.y), tMax.z);
-        if ((wb.y < 0 && stepDir.y <= 0) || (wb.y >= 128 && stepDir.y >= 0) || t > uMaxDist) break;
+        if ((wb.y < 0 && stepDir.y <= 0) || (wb.y >= 256 && stepDir.y >= 0) || t > uMaxDist) break;
 
         uint v = voxel(wb);
         uint id = v & 4095u;

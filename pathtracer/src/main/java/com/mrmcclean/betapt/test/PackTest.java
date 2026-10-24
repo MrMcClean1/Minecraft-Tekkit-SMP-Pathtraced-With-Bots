@@ -1,0 +1,758 @@
+package com.mrmcclean.betapt.test;
+
+import com.mrmcclean.betapt.BetaPT;
+import com.mrmcclean.betapt.config.BetaPTConfig;
+import com.mrmcclean.betapt.render.BlockTable;
+import com.mrmcclean.betapt.render.Camera;
+import com.mrmcclean.betapt.render.EntityCapture;
+import com.mrmcclean.betapt.render.PathTracer;
+import net.minecraft.block.Block;
+import net.minecraft.block.state.IBlockState;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiButton;
+import net.minecraft.client.gui.GuiScreen;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.tileentity.TileEntity;
+import net.minecraft.util.ScreenShotHelper;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.GameType;
+import net.minecraft.world.WorldServer;
+import net.minecraft.world.WorldSettings;
+import net.minecraft.world.WorldType;
+import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
+import net.minecraftforge.fml.common.gameevent.TickEvent;
+
+import javax.imageio.ImageIO;
+import java.awt.Color;
+import java.awt.Graphics2D;
+import java.awt.image.BufferedImage;
+import java.io.File;
+import java.util.*;
+
+/**
+ * The pack test, like the Beta modpack's: in its own flat creative world it checks everything the path tracer
+ * touches, each part with Minecraft's renderer and the tracer, and writes a report with pictures.
+ *
+ *  - start-up: OpenGL 4.3, the texture grid, the block table, the hooks (mixins) in place
+ *  - block gallery: every mod's blocks on a floor high in the sky, a page of 60 at a time, each block's colour in the
+ *    traced picture compared with Minecraft's own; missing, purple ("no texture") and wrong-coloured ones flagged
+ *  - fluids: every fluid that has a block, the same way
+ *  - lights: the light-giving blocks at midnight: flagged when the traced floor beside one stays dark
+ *  - mobs and tile entities: vanilla and modded mobs, chests, signs and modded machines: flagged when the tracer
+ *    recorded no model boxes for one (Minecraft then draws it untraced)
+ *  - menus: the Path Tracer and Effects pages and Video Settings at every GUI scale: buttons overlapping or off screen
+ *  - keys: the tracer's keys against every other key binding
+ *  - presets: each look preset renders
+ *  - dimensions: the Nether, the End and each mod's dimension (Twilight Forest, the Aether, Galacticraft's Moon,
+ *    Mars, Asteroids and Venus; the full test also every other one, space stations that exist included)
+ *  - frame time in the overworld
+ *
+ * Start it: Options > Video Settings > Path Tracer... > Effects... > "Test at title screen" (Quick or Full), or an
+ * empty file .minecraft/tekkitpt-test/run ("full" in it for the full test), or -Dtekkitpt.test=quick|full.
+ * Quick: a few blocks per mod, a handful of mobs, four dimensions (about 3 minutes). Full: everything.
+ * Results: .minecraft/tekkitpt-test/<date>_<time>/report.txt plus the pictures. The game closes when it's done.
+ */
+public final class PackTest {
+    public static final PackTest INSTANCE = new PackTest();
+    private PackTest() {}
+
+    private static final String WORLD = "TekkitPTTest";
+    private static final int COLS = 10, ROWS = 6, SPACING = 2, FLOOR_Y = 100;
+    private boolean armed, quick = true, running, done;
+    private int state, ticks, settle;
+    private final ArrayDeque<Runnable> steps = new ArrayDeque<>();
+    private Runnable current;
+    private final StringBuilder report = new StringBuilder();
+    private int pass, fail, warn;
+    private File dir;
+    private long startNanos;
+    /** A screenshot to take at the end of this frame: name, then what to do with it. */
+    private String shotName;
+    private java.util.function.Consumer<BufferedImage> shotThen;
+    private double lockX, lockY, lockZ;
+    private float lockYaw, lockPitch;
+    private boolean locked;
+    private int savedClouds = 2;
+
+    /** Called once at start-up: is a test asked for? */
+    public static void arm(Minecraft mc) {
+        PackTest t = INSTANCE;
+        String prop = System.getProperty("tekkitpt.test", "");
+        File run = new File(new File(mc.gameDir, "tekkitpt-test"), "run");
+        if (!prop.isEmpty() && !prop.equals("false")) { t.armed = true; t.quick = !prop.equalsIgnoreCase("full"); }
+        else if (run.isFile()) {
+            t.armed = true;
+            try { t.quick = !new String(java.nio.file.Files.readAllBytes(run.toPath())).trim().equalsIgnoreCase("full"); } catch (Exception ignored) {}
+            if (!run.delete()) run.renameTo(new File(run.getParentFile(), "run-" + System.currentTimeMillis() + ".used"));
+        } else if (BetaPTConfig.modtest) {
+            t.armed = true;
+            t.quick = BetaPTConfig.modtestQuick;
+            if (BetaPTConfig.modtestOnce) BetaPTConfig.setTestMode(BetaPTConfig.TestMode.OFF);
+        }
+        if (t.armed) BetaPT.LOGGER.info("Pack test armed ({}): it starts at the title screen", t.quick ? "quick" : "full");
+    }
+
+    public static boolean running() { return INSTANCE.running; }
+
+    // ------------------------------------------------------------------ the driver
+
+    @SubscribeEvent
+    public void tick(TickEvent.ClientTickEvent e) {
+        if (e.phase != TickEvent.Phase.END || !armed || done) return;
+        Minecraft mc = Minecraft.getMinecraft();
+        mc.gameSettings.pauseOnLostFocus = false;
+        if (state == 0) {
+            GuiScreen s = mc.currentScreen;
+            if (s == null || !(s.getClass().getSimpleName().contains("MainMenu") || s.getClass().getName().contains("custommainmenu"))) return;
+            state = 1;
+            running = true;
+            startNanos = System.nanoTime();
+            String stamp = new java.text.SimpleDateFormat("yyyy-MM-dd_HH.mm.ss").format(new Date());
+            dir = new File(new File(mc.gameDir, "tekkitpt-test"), stamp);
+            dir.mkdirs();
+            line("Tekkit Path Tracer pack test (" + (quick ? "quick" : "full") + "), " + stamp);
+            line("Tracer " + BetaPT.version + ", window " + mc.displayWidth + "x" + mc.displayHeight);
+            deleteDir(new File(new File(mc.gameDir, "saves"), WORLD));
+            WorldSettings ws = new WorldSettings(20251025L, GameType.CREATIVE, false, false, WorldType.FLAT);
+            ws.enableCommands();
+            mc.launchIntegratedServer(WORLD, WORLD, ws);
+            return;
+        }
+        if (state == 1) {
+            if (mc.player == null || mc.world == null || mc.getIntegratedServer() == null) return;
+            if (++ticks < 60) return;
+            state = 2;
+            mc.gameSettings.hideGUI = true;
+            savedClouds = mc.gameSettings.clouds;
+            mc.gameSettings.clouds = 0; // clouds would sit between the camera and the floors high up
+            buildSteps(mc);
+        }
+        if (state == 2) {
+            if (mc.currentScreen != null && !(mc.currentScreen instanceof com.mrmcclean.betapt.gui.PathTracerOptionsScreen)
+                    && !(mc.currentScreen instanceof com.mrmcclean.betapt.gui.EffectsScreen)
+                    && !(mc.currentScreen instanceof net.minecraft.client.gui.GuiVideoSettings)) mc.displayGuiScreen(null);
+            if (locked && mc.player != null) {
+                mc.player.setPositionAndRotation(lockX, lockY, lockZ, lockYaw, lockPitch);
+                mc.player.prevRotationYaw = lockYaw; mc.player.prevRotationPitch = lockPitch;
+                mc.player.motionX = mc.player.motionY = mc.player.motionZ = 0;
+                mc.player.capabilities.isFlying = true;
+            }
+            if (until != null) {
+                if (until.getAsBoolean() || --untilTicks <= 0) until = null;
+                else return;
+            }
+            if (settle > 0 || shotName != null) return;
+            current = steps.poll();
+            if (current == null) { finish(mc); return; }
+            inStep = true;
+            try { current.run(); }
+            catch (Throwable t) { fail("step crashed", t.toString()); BetaPT.LOGGER.error("Pack test step failed", t); }
+            finally {
+                inStep = false;
+                // steps a step added run next, in the order it added them, before the rest of the queue
+                for (int i = added.size() - 1; i >= 0; i--) steps.addFirst(added.get(i));
+                added.clear();
+            }
+        }
+    }
+
+    /** Settling counts rendered frames (the denoiser and exposure need a few after a change). */
+    @SubscribeEvent
+    public void render(TickEvent.RenderTickEvent e) {
+        if (e.phase != TickEvent.Phase.END || state != 2) return;
+        if (settle > 0) { settle--; return; }
+        if (shotName != null) {
+            Minecraft mc = Minecraft.getMinecraft();
+            BufferedImage img = ScreenShotHelper.createScreenshot(mc.displayWidth, mc.displayHeight, mc.getFramebuffer());
+            try { ImageIO.write(img, "png", new File(dir, shotName + ".png")); } catch (Exception ignored) {}
+            java.util.function.Consumer<BufferedImage> then = shotThen;
+            shotName = null; shotThen = null;
+            if (then != null) try { then.accept(img); } catch (Throwable t) { fail("check crashed", t.toString()); }
+        }
+    }
+
+    private void wait(int frames) { settle = Math.max(settle, frames); }
+    private java.util.function.BooleanSupplier until;
+    private int untilTicks;
+    /** Holds the queue until the condition is true or maxTicks game ticks (20 a second) went by. */
+    private void waitUntil(java.util.function.BooleanSupplier c, int maxTicks) { until = c; untilTicks = maxTicks; }
+    private void shot(String name, java.util.function.Consumer<BufferedImage> then) { shotName = name; shotThen = then; }
+    private boolean inStep;
+    private final List<Runnable> added = new ArrayList<>();
+    private void step(Runnable r) { if (inStep) added.add(r); else steps.add(r); }
+
+    private void server(java.util.function.Consumer<WorldServer> job) {
+        MinecraftServer sv = Minecraft.getMinecraft().getIntegratedServer();
+        if (sv == null) return;
+        try { sv.addScheduledTask(() -> job.accept(sv.getWorld(playerDim()))).get(); } catch (Exception ex) { fail("server task", ex.toString()); }
+    }
+
+    /** A block set without updates (nothing falls or drops); a modded block that throws while being removed is skipped. */
+    private static void set(WorldServer w, BlockPos p, IBlockState st) {
+        try { w.setBlockState(p, st, 2 | 16); } catch (Throwable t) { try { w.removeTileEntity(p); w.setBlockState(p, st, 2 | 16); } catch (Throwable ignored) {} }
+    }
+
+    private int playerDim() { Minecraft mc = Minecraft.getMinecraft(); return mc.world != null ? mc.world.provider.getDimension() : 0; }
+
+    private void command(String c) {
+        MinecraftServer sv = Minecraft.getMinecraft().getIntegratedServer();
+        try { sv.addScheduledTask(() -> sv.getCommandManager().executeCommand(sv, c)).get(); } catch (Exception ignored) {}
+    }
+
+    /** The camera at this spot and angle, held there every tick (the server's copy of you too, for chunk loading). */
+    private void lock(double x, double y, double z, float yaw, float pitch) {
+        lockX = x; lockY = y; lockZ = z; lockYaw = yaw; lockPitch = pitch; locked = true;
+        MinecraftServer sv = Minecraft.getMinecraft().getIntegratedServer();
+        try {
+            sv.addScheduledTask(() -> {
+                EntityPlayerMP p = sv.getPlayerList().getPlayers().get(0);
+                p.capabilities.isFlying = true; p.sendPlayerAbilities();
+                p.connection.setPlayerLocation(x, y, z, yaw, pitch);
+            }).get();
+        } catch (Exception ignored) {}
+    }
+
+    private void tracer(boolean on) { PathTracer.INSTANCE.enabled = on; }
+
+    // ------------------------------------------------------------------ report
+
+    private void line(String s) { report.append(s).append('\n'); BetaPT.LOGGER.info("PACKTEST {}", s); }
+    private void pass(String what, String detail) { pass++; line("PASS " + what + (detail.isEmpty() ? "" : ": " + detail)); }
+    private void fail(String what, String detail) { fail++; line("FAIL " + what + (detail.isEmpty() ? "" : ": " + detail)); }
+    private void warn(String what, String detail) { warn++; line("WARN " + what + (detail.isEmpty() ? "" : ": " + detail)); }
+    private void check(boolean ok, String what, String detail) { if (ok) pass(what, detail); else fail(what, detail); }
+
+    private void finish(Minecraft mc) {
+        done = true; running = false; locked = false;
+        mc.gameSettings.hideGUI = false;
+        mc.gameSettings.clouds = savedClouds;
+        tracer(true);
+        line(String.format(Locale.ROOT, "Done in %.0f s: %d passed, %d failed, %d warnings", (System.nanoTime() - startNanos) / 1e9, pass, fail, warn));
+        try { java.nio.file.Files.write(new File(dir, "report.txt").toPath(), report.toString().getBytes("UTF-8")); } catch (Exception ignored) {}
+        if (!Boolean.getBoolean("tekkitpt.test.stay")) mc.shutdown();
+    }
+
+    // ------------------------------------------------------------------ the parts
+
+    private void buildSteps(Minecraft mc) {
+        step(() -> {
+            command("gamerule doDaylightCycle false"); command("gamerule doMobSpawning false"); command("gamerule doWeatherCycle false");
+            command("gamerule doTileDrops false"); command("gamerule randomTickSpeed 0"); command("time set 6000"); command("weather clear");
+            command("difficulty easy"); command("gamerule doFireTick false");
+            startup(mc);
+        });
+        // -Dtekkitpt.test.only=gallery,lights,mobs,menus,keys,presets,dims runs just those parts
+        String only = System.getProperty("tekkitpt.test.only", "").toLowerCase(Locale.ROOT);
+        if (only.isEmpty() || only.contains("gallery")) gallery(mc);
+        if (only.isEmpty() || only.contains("lights")) lights(mc);
+        if (only.isEmpty() || only.contains("mobs")) mobs(mc);
+        if (only.isEmpty() || only.contains("menus")) menus(mc);
+        if (only.isEmpty() || only.contains("keys")) step(this::keys);
+        if (only.isEmpty() || only.contains("presets")) presets();
+        if (only.isEmpty() || only.contains("dims")) dimensions(mc);
+        step(() -> { tracer(true); line(""); });
+    }
+
+    // ---- start-up
+
+    private void startup(Minecraft mc) {
+        line("");
+        line("== Start-up");
+        PathTracer pt = PathTracer.INSTANCE;
+        check(com.mrmcclean.betapt.gl.GlProbe.hasGl43, "OpenGL 4.3", com.mrmcclean.betapt.gl.GlProbe.renderer + ", " + com.mrmcclean.betapt.gl.GlProbe.glVersion);
+        check(!pt.broken, "tracer started", pt.broken ? "it failed to start (see latest.log)" : "");
+        step(() -> { wait(30); });
+        step(() -> {
+            // the tracer the presets and dimensions below ran on: Vulkan (ray tracing hardware) or OpenGL
+            PathTracer p2 = PathTracer.INSTANCE;
+            if (p2.vkActive) pass("Vulkan ray tracing", com.mrmcclean.betapt.render.VkBridge.liveInfo.length() > 160 ? com.mrmcclean.betapt.render.VkBridge.liveInfo.substring(0, 160) + "..." : com.mrmcclean.betapt.render.VkBridge.liveInfo);
+            else if (!p2.hardwareRt) warn("Vulkan ray tracing", "switched off in the settings (Path tracer: OpenGL)");
+            else warn("Vulkan ray tracing", "not running, OpenGL tracer used: " + com.mrmcclean.betapt.render.VkBridge.liveError);
+        });
+        check(com.mrmcclean.betapt.render.Atlas.gridTexture != 0, "texture grid", com.mrmcclean.betapt.render.Atlas.gridRows * com.mrmcclean.betapt.render.Atlas.COLS + " tiles");
+        check(net.minecraft.client.model.ModelBox.class.getInterfaces().length > 0 || com.mrmcclean.betapt.api.PtModelBox.class.isAssignableFrom(net.minecraft.client.model.ModelBox.class),
+                "model hooks (mixins)", "");
+        net.minecraft.client.renderer.texture.TextureMap tm = mc.getTextureMapBlocks();
+        line("Blocks registered: " + count(Block.REGISTRY) + ", block states: " + Block.BLOCK_STATE_IDS.size());
+        int desk = org.lwjgl.opengl.Display.getDesktopDisplayMode().getWidth();
+        check(mc.displayWidth >= Math.min(1024, desk - 100), "window size", mc.displayWidth + "x" + mc.displayHeight + " on a " + desk + " wide screen");
+    }
+
+    private static int count(Iterable<?> it) { int n = 0; for (Object o : it) n++; return n; }
+
+    // ---- block gallery (and fluids, which are blocks)
+
+    private final List<IBlockState> galleryStates = new ArrayList<>();
+
+    private void gallery(Minecraft mc) {
+        step(() -> {
+            line("");
+            line("== Block gallery (" + (quick ? "a few per mod" : "every block state") + ")");
+            Map<String, Integer> perMod = new TreeMap<>();
+            for (Block b : Block.REGISTRY) {
+                if (b == null || b.getRegistryName() == null || b == net.minecraft.init.Blocks.AIR) continue;
+                String mod = b.getRegistryName().getNamespace();
+                int have = perMod.getOrDefault(mod, 0);
+                if (quick && have >= ("minecraft".equals(mod) ? 6 : 3)) continue;
+                List<IBlockState> states = new ArrayList<>();
+                if (quick) states.add(b.getDefaultState());
+                else for (int m = 0; m < 16; m++) {
+                    try {
+                        IBlockState st = b.getStateFromMeta(m);
+                        if (Block.BLOCK_STATE_IDS.get(st) == (Block.getIdFromBlock(b) << 4 | m) || m == 0) states.add(st);
+                    } catch (Throwable ignored) {}
+                }
+                for (IBlockState st : states) galleryStates.add(st);
+                perMod.put(mod, have + 1);
+            }
+            line(galleryStates.size() + " block states from " + perMod.size() + " mods");
+            int pages = (galleryStates.size() + COLS * ROWS - 1) / (COLS * ROWS);
+            for (int p = 0; p < pages; p++) { final int page = p; galleryPage(page); }
+            step(() -> line(String.format(Locale.ROOT, "Gallery: %d blocks checked, %d flagged, %d not drawn by Minecraft in time (not compared)", galleryChecked, galleryFlagged, gallerySkipped)));
+        });
+    }
+
+    private int galleryChecked, galleryFlagged, gallerySkipped;
+    private static boolean purple(double[] c) { return c[0] > 0.45 && c[2] > 0.45 && c[1] < 0.3; }
+    /** Minecraft's missing texture: magenta and black squares side by side. */
+    private static boolean checker(BufferedImage img, int cx, int cy, int r) {
+        int mag = 0, black = 0;
+        for (int y = Math.max(0, cy - r * 2); y <= Math.min(img.getHeight() - 1, cy + r * 2); y++)
+            for (int x = Math.max(0, cx - r * 2); x <= Math.min(img.getWidth() - 1, cx + r * 2); x++) {
+                int c = img.getRGB(x, y), R = c >> 16 & 255, G = c >> 8 & 255, B = c & 255;
+                if (R > 150 && B > 150 && G < 90) mag++;
+                else if (R < 30 && G < 30 && B < 30) black++;
+            }
+        return mag > 3 && black > 3;
+    }
+    private static boolean skyish(double[] c) { return c[2] > c[0] + 0.15 && c[2] > c[1] + 0.05 && lum(c) > 0.3; }
+
+    private void galleryPage(int page) {
+        final int bx = 0, bz = 0, y = FLOOR_Y;
+        final int first = page * COLS * ROWS, n = Math.min(COLS * ROWS, galleryStates.size() - first);
+        final BufferedImage[] vanilla = new BufferedImage[1];
+        step(() -> {
+            server(w -> {
+                // clear the page area, a dirt floor, then the blocks on it
+                for (int x = bx - 2; x < bx + COLS * SPACING + 2; x++)
+                    for (int z = bz - 2; z < bz + ROWS * SPACING + 2; z++) {
+                        for (int yy = y; yy < y + 4; yy++) set(w, new BlockPos(x, yy, z), net.minecraft.init.Blocks.AIR.getDefaultState());
+                        set(w, new BlockPos(x, y - 1, z), net.minecraft.init.Blocks.GRASS.getDefaultState());
+                    }
+                for (int i = 0; i < n; i++) {
+                    IBlockState st = galleryStates.get(first + i);
+                    BlockPos p = new BlockPos(bx + (i % COLS) * SPACING, y, bz + (i / COLS) * SPACING);
+                    try { w.setBlockState(p, st, 2 | 16); } catch (Throwable ignored) {}
+                }
+            });
+            double cx = bx + (COLS - 1) * SPACING / 2.0 + 0.5, cz = bz + (ROWS - 1) * SPACING / 2.0 + 0.5;
+            lock(cx, y + 18, cz + 0.01, 180f, 89f); // not straight down: 90 exactly confuses some renderers' culling
+            tracer(false);
+            wait(60); // Minecraft's renderer rebuilds the changed chunks
+        });
+        vanillaShot("gallery-" + page + "-minecraft", first, n, vanilla, 0);
+        step(() -> { tracer(true); wait(30); });
+        step(() -> shot("gallery-" + page + "-traced", img -> compareGallery(page, first, n, vanilla[0], img)));
+    }
+
+    /**
+     * Minecraft's own picture of a page, once its renderer has rebuilt the changed chunks (it can take a while with
+     * Tekkit's chunk renderer, Nothirium): while most blocks still show sky, wait and look again (up to 8 times).
+     */
+    private void vanillaShot(String name, int first, int n, BufferedImage[] out, int tries) {
+        step(() -> shot(name, vanillaCheck(name, first, n, out, tries)));
+    }
+
+    private java.util.function.Consumer<BufferedImage> vanillaCheck(String name, int first, int n, BufferedImage[] out, int tries) {
+        return img -> {
+            out[0] = img;
+            Camera cam = PathTracer.INSTANCE.lastCam;
+            if (cam == null || tries >= 8) return;
+            int sky = 0, seen = 0;
+            for (int i = 0; i < n; i++) {
+                int[] px = project(cam, (i % COLS) * SPACING + 0.5, FLOOR_Y + 0.75, (i / COLS) * SPACING + 0.5, img.getWidth(), img.getHeight());
+                if (px == null) continue;
+                seen++;
+                double[] c = average(img, px[0], px[1], 2);
+                if (skyish(c)) sky++;
+            }
+            if (seen > 0 && sky * 2 > seen) { // not drawn yet: wait, then the same shot again before anything else
+                wait(40);
+                steps.addFirst(() -> shot(name, vanillaCheck(name, first, n, out, tries + 1)));
+            }
+        };
+    }
+
+    private void compareGallery(int page, int first, int n, BufferedImage van, BufferedImage tr) {
+        Camera cam = PathTracer.INSTANCE.lastCam;
+        if (van == null || tr == null || cam == null) { fail("gallery page " + page, "no pictures"); return; }
+        BufferedImage marked = copy(tr);
+        Graphics2D g = marked.createGraphics();
+        g.setColor(Color.RED);
+        for (int i = 0; i < n; i++) {
+            IBlockState st = galleryStates.get(first + i);
+            double wx = (i % COLS) * SPACING + 0.5, wz = (i / COLS) * SPACING + 0.5;
+            // the middle of the block's top half, as seen from above
+            int[] px = project(cam, wx, FLOOR_Y + 0.75, wz, tr.getWidth(), tr.getHeight());
+            if (px == null) continue;
+            int r = Math.max(2, (int) (tr.getHeight() / 70.0));
+            double[] a = average(van, px[0], px[1], r), b = average(tr, px[0], px[1], r);
+            if (skyish(a)) { // Minecraft hadn't drawn that chunk yet: only the traced side can be checked
+                gallerySkipped++;
+                if (purple(b) || checker(tr, px[0], px[1], r)) {
+                    galleryFlagged++;
+                    g.drawRect(px[0] - r * 3, px[1] - r * 3, r * 6, r * 6);
+                    warn("block " + name(st), "purple/black in the traced picture (its texture wasn't found)");
+                }
+                continue;
+            }
+            galleryChecked++;
+            String problem = colourProblem(a, b);
+            if (problem != null) {
+                galleryFlagged++;
+                g.drawRect(px[0] - r * 3, px[1] - r * 3, r * 6, r * 6);
+                warn("block " + name(st), problem);
+            }
+        }
+        g.dispose();
+        try { ImageIO.write(marked, "png", new File(dir, "gallery-" + page + "-flagged.png")); } catch (Exception ignored) {}
+    }
+
+    /** Why a traced colour (b) doesn't match Minecraft's (a), or null. Lighting differs, so it's hue and how bright. */
+    private static String colourProblem(double[] a, double[] b) {
+        double la = lum(a), lb = lum(b);
+        boolean purple = b[0] > 0.6 && b[2] > 0.6 && b[1] < 0.35 && !(a[0] > 0.6 && a[2] > 0.6 && a[1] < 0.35);
+        if (purple) return "purple/black (no texture found) where Minecraft draws " + hex(a);
+        if (la < 0.03 && lb < 0.03) return null;
+        if (lb < la * 0.25 && la > 0.08) return String.format(Locale.ROOT, "much darker than Minecraft's (%s, Minecraft %s)", hex(b), hex(a));
+        if (la < lb * 0.25 && lb > 0.08) return String.format(Locale.ROOT, "much brighter than Minecraft's (%s, Minecraft %s)", hex(b), hex(a));
+        double sa = a[0] + a[1] + a[2] + 1e-4, sb = b[0] + b[1] + b[2] + 1e-4, d = 0;
+        for (int k = 0; k < 3; k++) d += Math.abs(a[k] / sa - b[k] / sb);
+        if (d > 0.3 && Math.min(la, lb) > 0.05) return String.format(Locale.ROOT, "different colour (%s, Minecraft %s)", hex(b), hex(a));
+        return null;
+    }
+
+    private static double lum(double[] c) { return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; }
+    private static String hex(double[] c) { return String.format(Locale.ROOT, "#%02X%02X%02X", (int) (c[0] * 255), (int) (c[1] * 255), (int) (c[2] * 255)); }
+    private static String name(IBlockState st) { return String.valueOf(st.getBlock().getRegistryName()) + (st.getBlock().getMetaFromState(st) != 0 ? ":" + st.getBlock().getMetaFromState(st) : ""); }
+
+    /** World point to screen pixel through the tracer's camera (both renderers use the same camera here). */
+    private static int[] project(Camera c, double x, double y, double z, int w, int h) {
+        double dx = x - c.x, dy = y - c.y, dz = z - c.z;
+        double f = dx * c.fx + dy * c.fy + dz * c.fz;
+        if (f <= 0.1) return null;
+        double r = dx * c.rx + dy * c.ry + dz * c.rz, u = dx * c.ux + dy * c.uy + dz * c.uz;
+        double tan = c.tanHalfFov > 0 ? c.tanHalfFov : Math.tan(Math.toRadians(35)), aspect = (double) w / h;
+        int px = (int) Math.round(w / 2.0 + r / (f * tan * aspect) * w / 2.0), py = (int) Math.round(h / 2.0 - u / (f * tan) * h / 2.0);
+        return px < 0 || py < 0 || px >= w || py >= h ? null : new int[]{px, py};
+    }
+
+    private static double[] average(BufferedImage img, int cx, int cy, int r) {
+        double[] s = new double[3];
+        int n = 0;
+        for (int y = Math.max(0, cy - r); y <= Math.min(img.getHeight() - 1, cy + r); y++)
+            for (int x = Math.max(0, cx - r); x <= Math.min(img.getWidth() - 1, cx + r); x++) {
+                int c = img.getRGB(x, y);
+                s[0] += (c >> 16 & 255) / 255.0; s[1] += (c >> 8 & 255) / 255.0; s[2] += (c & 255) / 255.0; n++;
+            }
+        for (int k = 0; k < 3; k++) s[k] /= Math.max(1, n);
+        return s;
+    }
+
+    private static BufferedImage copy(BufferedImage a) {
+        BufferedImage b = new BufferedImage(a.getWidth(), a.getHeight(), BufferedImage.TYPE_INT_RGB);
+        b.getGraphics().drawImage(a, 0, 0, null);
+        return b;
+    }
+
+    // ---- lights at midnight
+
+    private void lights(Minecraft mc) {
+        step(() -> {
+            line("");
+            line("== Lights at midnight");
+            List<IBlockState> lit = new ArrayList<>();
+            Set<String> mods = new HashSet<>();
+            for (Block b : Block.REGISTRY) {
+                if (b == null || b.getRegistryName() == null) continue;
+                IBlockState st = b.getDefaultState();
+                int packed = Block.getIdFromBlock(b) | b.getMetaFromState(st) << 12;
+                if (BlockTable.luminance(packed) < 12) continue;
+                if (st.getMaterial().isLiquid()) continue;
+                String mod = b.getRegistryName().getNamespace();
+                if (quick && !mods.add(mod) && lit.size() > 8) continue;
+                lit.add(st);
+                if (lit.size() >= (quick ? 12 : 40)) break;
+            }
+            line(lit.size() + " light blocks");
+            final int y = FLOOR_Y + 40, cols = 6, sp = 5;
+            server(w -> {
+                for (int x = -3; x < cols * sp + 3; x++) for (int z = -3; z < ((lit.size() + cols - 1) / cols) * sp + 3; z++) {
+                    set(w, new BlockPos(x, y - 1, z), net.minecraft.init.Blocks.STONE.getDefaultState());
+                    for (int yy = y; yy < y + 3; yy++) set(w, new BlockPos(x, yy, z), net.minecraft.init.Blocks.AIR.getDefaultState());
+                }
+                for (int i = 0; i < lit.size(); i++) set(w, new BlockPos((i % cols) * sp, y, (i / cols) * sp), lit.get(i));
+            });
+            command("time set 18000");
+            double cx = (cols - 1) * sp / 2.0 + 0.5, cz = ((lit.size() + cols - 1) / cols - 1) * sp / 2.0 + 0.5;
+            lock(cx, y + 16, cz + 0.01, 180f, 89f);
+            tracer(true);
+            wait(50);
+            step(() -> shot("lights-traced", img -> {
+                Camera cam = PathTracer.INSTANCE.lastCam;
+                int dark = 0;
+                for (int i = 0; i < lit.size(); i++) {
+                    double wx = (i % cols) * sp + 0.5, wz = (i / cols) * sp + 0.5;
+                    int[] floor = cam == null ? null : project(cam, wx + 1.5, y, wz, img.getWidth(), img.getHeight());
+                    int[] far = cam == null ? null : project(cam, wx + 2.5, y, wz + 2.5, img.getWidth(), img.getHeight());
+                    if (floor == null || far == null) continue;
+                    double near = lum(average(img, floor[0], floor[1], 3)), away = lum(average(img, far[0], far[1], 3));
+                    if (near < 0.05 && near < away * 1.5 + 0.01) { dark++; warn("light " + name(lit.get(i)), String.format(Locale.ROOT, "floor beside it stays dark (%.3f)", near)); }
+                }
+                check(dark <= lit.size() / 4, "light blocks light the floor", (lit.size() - dark) + " of " + lit.size());
+                command("time set 6000");
+            }));
+        });
+    }
+
+    // ---- mobs and tile entities
+
+    private final List<Entity> spawned = new ArrayList<>();
+    private final List<BlockPos> tePlaced = new ArrayList<>();
+
+    private void mobs(Minecraft mc) {
+        step(() -> {
+            line("");
+            line("== Mobs and tile entities");
+            final int y = FLOOR_Y + 80;
+            List<String> kinds = new ArrayList<>(Arrays.asList("minecraft:pig", "minecraft:cow", "minecraft:sheep", "minecraft:chicken", "minecraft:zombie",
+                    "minecraft:skeleton", "minecraft:creeper", "minecraft:spider", "minecraft:villager", "minecraft:enderman", "minecraft:iron_golem", "minecraft:horse"));
+            int modded = 0;
+            for (net.minecraft.util.ResourceLocation id : net.minecraft.entity.EntityList.getEntityNameList()) {
+                if ("minecraft".equals(id.getNamespace())) continue;
+                Class<? extends Entity> c = net.minecraft.entity.EntityList.getClass(id);
+                if (c == null || !net.minecraft.entity.EntityLiving.class.isAssignableFrom(c)) continue;
+                if (quick && modded >= 8) break;
+                kinds.add(id.toString()); modded++;
+            }
+            List<IBlockState> tes = new ArrayList<>(Arrays.asList(net.minecraft.init.Blocks.CHEST.getDefaultState(), net.minecraft.init.Blocks.ENDER_CHEST.getDefaultState(),
+                    net.minecraft.init.Blocks.TRAPPED_CHEST.getDefaultState(), net.minecraft.init.Blocks.STANDING_SIGN.getDefaultState()));
+            int moddedTe = 0;
+            for (int id : BlockTable.BER_IDS) {
+                Block b = Block.getBlockById(id);
+                if (b == null || b.getRegistryName() == null || "minecraft".equals(b.getRegistryName().getNamespace())) continue;
+                if (quick && moddedTe >= 8) break;
+                tes.add(b.getDefaultState()); moddedTe++;
+            }
+            server(w -> {
+                for (int x = -2; x < 40; x++) for (int z = -2; z < 14; z++) {
+                    set(w, new BlockPos(x, y - 1, z), net.minecraft.init.Blocks.GRASS.getDefaultState());
+                    for (int yy = y; yy < y + 5; yy++) set(w, new BlockPos(x, yy, z), net.minecraft.init.Blocks.AIR.getDefaultState());
+                }
+                for (int i = 0; i < kinds.size(); i++) {
+                    Entity e = net.minecraft.entity.EntityList.createEntityByIDFromName(new net.minecraft.util.ResourceLocation(kinds.get(i)), w);
+                    if (e == null) continue;
+                    e.setLocationAndAngles((i % 10) * 3 + 0.5, y, (i / 10) * 4 + 0.5, 180f, 0f);
+                    if (e instanceof net.minecraft.entity.EntityLiving) ((net.minecraft.entity.EntityLiving) e).setNoAI(true);
+                    e.setEntityInvulnerable(true);
+                    w.spawnEntity(e);
+                }
+                for (int i = 0; i < tes.size(); i++) {
+                    BlockPos p = new BlockPos((i % 10) * 3, y, 10 + (i / 10) * 2);
+                    try { w.setBlockState(p, tes.get(i), 2 | 16); tePlaced.add(p); } catch (Throwable ignored) {}
+                }
+            });
+            lock(13.5, y + 7, -8, 0f, 30f);
+            tracer(true);
+            wait(60);
+        });
+        step(() -> shot("mobs-traced", img -> {
+            Minecraft m = Minecraft.getMinecraft();
+            int mobs = 0, traced = 0;
+            for (Entity e : m.world.loadedEntityList) {
+                if (e == m.player || !(e instanceof net.minecraft.entity.EntityLiving) || e.posY < FLOOR_Y + 70) continue;
+                mobs++;
+                int boxes = EntityCapture.boxesFor(e);
+                if (boxes > 0) traced++;
+                else warn("mob " + net.minecraft.entity.EntityList.getKey(e), "not traced (no model boxes: Minecraft draws it)");
+            }
+            check(mobs > 0 && traced >= mobs * 2 / 3, "mobs traced", traced + " of " + mobs);
+            int tes = 0, tTraced = 0;
+            for (BlockPos p : tePlaced) {
+                TileEntity te = m.world.getTileEntity(p);
+                if (te == null) continue;
+                tes++;
+                if (EntityCapture.boxesFor(te) > 0) tTraced++;
+                else warn("tile entity " + m.world.getBlockState(p).getBlock().getRegistryName(), "not traced");
+            }
+            check(tes == 0 || tTraced >= tes / 2, "tile entities traced", tTraced + " of " + tes);
+        }));
+        step(() -> { tracer(false); wait(40); });
+        step(() -> shot("mobs-minecraft", null));
+        step(() -> tracer(true));
+    }
+
+    // ---- menus
+
+    private void menus(Minecraft mc) {
+        step(() -> { line(""); line("== Menus"); });
+        int[] scales = {1, 2, 3, 0};
+        for (int scale : scales) {
+            for (int page = 0; page < 3; page++) {
+                final int sc = scale, pg = page;
+                step(() -> {
+                    Minecraft m = Minecraft.getMinecraft();
+                    m.gameSettings.guiScale = sc;
+                    m.gameSettings.hideGUI = false;
+                    GuiScreen s = pg == 0 ? new com.mrmcclean.betapt.gui.PathTracerOptionsScreen(null)
+                            : pg == 1 ? new com.mrmcclean.betapt.gui.EffectsScreen(null) : new net.minecraft.client.gui.GuiVideoSettings(null, m.gameSettings);
+                    m.displayGuiScreen(s);
+                    wait(4);
+                });
+                step(() -> {
+                    Minecraft m = Minecraft.getMinecraft();
+                    GuiScreen s = m.currentScreen;
+                    String what = (pg == 0 ? "Path Tracer page" : pg == 1 ? "Effects page" : "Video Settings") + " at GUI scale " + (sc == 0 ? "Auto" : sc);
+                    if (s == null) { fail(what, "didn't open"); return; }
+                    List<GuiButton> bl = buttons(s);
+                    String problem = layoutProblem(bl, s.width, s.height);
+                    if (pg == 2) {
+                        boolean found = false;
+                        for (GuiButton b : bl) if ("Path Tracer...".equals(b.displayString)) found = true;
+                        if (!found) problem = (problem == null ? "" : problem + "; ") + "no Path Tracer... button";
+                    }
+                    check(problem == null, what, problem == null ? bl.size() + " buttons fit" : problem);
+                    shot("menu-" + pg + "-scale" + sc, img -> {
+                        Minecraft mm = Minecraft.getMinecraft();
+                        mm.displayGuiScreen(null);
+                        mm.gameSettings.hideGUI = true;
+                    });
+                });
+            }
+        }
+        step(() -> { Minecraft.getMinecraft().gameSettings.guiScale = 0; });
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<GuiButton> buttons(GuiScreen s) {
+        try { return new ArrayList<>((List<GuiButton>) net.minecraftforge.fml.common.ObfuscationReflectionHelper.getPrivateValue(GuiScreen.class, s, "field_146292_n")); }
+        catch (Throwable t) { return new ArrayList<>(); }
+    }
+
+    private static String layoutProblem(List<GuiButton> bl, int w, int h) {
+        for (GuiButton b : bl) {
+            if (!b.visible) continue;
+            if (b.x < 0 || b.y < 0 || b.x + b.width > w || b.y + b.height > h) return "\"" + b.displayString + "\" off the screen";
+            for (GuiButton o : bl)
+                if (o != b && o.visible && b.x < o.x + o.width && o.x < b.x + b.width && b.y < o.y + o.height && o.y < b.y + b.height)
+                    return "\"" + b.displayString + "\" overlaps \"" + o.displayString + "\"";
+        }
+        return null;
+    }
+
+    // ---- keys
+
+    private void keys() {
+        line("");
+        line("== Keys");
+        Minecraft mc = Minecraft.getMinecraft();
+        for (net.minecraft.client.settings.KeyBinding k : com.mrmcclean.betapt.config.BetaPTKeys.ALL) {
+            List<String> clash = new ArrayList<>();
+            for (net.minecraft.client.settings.KeyBinding o : mc.gameSettings.keyBindings)
+                if (o != k && o.getKeyCode() == k.getKeyCode() && k.getKeyCode() != 0 && o.getKeyModifier() == k.getKeyModifier()) clash.add(o.getKeyDescription());
+            String keyName = org.lwjgl.input.Keyboard.getKeyName(k.getKeyCode());
+            if (clash.isEmpty()) pass("key " + k.getKeyDescription(), keyName);
+            else warn("key " + k.getKeyDescription(), keyName + " is also " + clash + " (change one in Options > Controls)");
+        }
+    }
+
+    // ---- presets
+
+    private void presets() {
+        step(() -> {
+            line("");
+            line("== Presets");
+            lock(13.5, FLOOR_Y + 87, -8, 0f, 30f);
+        });
+        for (PathTracer.Preset p : PathTracer.Preset.values()) {
+            step(() -> { PathTracer.INSTANCE.apply(p); wait(30); });
+            step(() -> shot("preset-" + p.name().toLowerCase(Locale.ROOT), img -> {
+                boolean off = p == PathTracer.Preset.OFF;
+                check(!PathTracer.INSTANCE.broken && (off || PathTracer.INSTANCE.active()), "preset " + p.label,
+                        off ? "Minecraft's renderer" : String.format(Locale.ROOT, "%.1f ms a frame", PathTracer.INSTANCE.frameMs));
+            }));
+        }
+        step(() -> { PathTracer.INSTANCE.apply(PathTracer.Preset.FAITHFUL); com.mrmcclean.betapt.config.PtSettings.load(); tracer(true); });
+    }
+
+    // ---- dimensions
+
+    private void dimensions(Minecraft mc) {
+        step(() -> {
+            line("");
+            line("== Dimensions");
+            locked = false;
+            List<Integer> dims = new ArrayList<>();
+            for (int id : net.minecraftforge.common.DimensionManager.getStaticDimensionIDs()) if (id != 0) dims.add(id);
+            Collections.sort(dims);
+            if (quick) {
+                List<Integer> pick = new ArrayList<>();
+                for (int id : dims) {
+                    String n = net.minecraftforge.common.DimensionManager.getProviderType(id).getName().toLowerCase(Locale.ROOT);
+                    if (id == -1 || id == 1 || n.contains("twilight") || n.contains("aether") || n.contains("moon") || n.contains("mars")
+                            || n.contains("venus") || n.contains("asteroid")) pick.add(id);
+                }
+                dims = pick;
+            }
+            line(dims.size() + " dimensions");
+            for (int id : dims) dimension(id);
+            dimension(0);
+        });
+    }
+
+    private void dimension(int id) {
+        String name;
+        try { name = net.minecraftforge.common.DimensionManager.getProviderType(id).getName(); } catch (Throwable t) { name = "dimension " + id; }
+        final String label = name + " (" + id + ")";
+        step(() -> {
+            MinecraftServer sv = Minecraft.getMinecraft().getIntegratedServer();
+            try {
+                sv.addScheduledTask(() -> {
+                    EntityPlayerMP p = sv.getPlayerList().getPlayers().get(0);
+                    p.capabilities.isFlying = true; p.capabilities.disableDamage = true; p.sendPlayerAbilities();
+                    if (p.dimension != id) p.changeDimension(id, (world, entity, yaw) -> {
+                        world.getChunk(0, 0); // generate it first: the height of an empty chunk is 0 (you'd land inside the ground)
+                        int top = world.getTopSolidOrLiquidBlock(new BlockPos(0, 0, 0)).getY();
+                        if (top <= 0 || top > 250) top = world.getHeight(new BlockPos(0, 0, 0)).getY();
+                        entity.setLocationAndAngles(0.5, (top <= 0 ? 80 : top) + 3, 0.5, 30f, 20f);
+                    });
+                }).get();
+            } catch (Exception ex) { fail("go to " + label, ex.toString()); }
+            // the dimension's chunks generate and arrive: until the tracer has most of the nearby ones (at most 40 s)
+            waitUntil(() -> {
+                Minecraft m = Minecraft.getMinecraft();
+                return m.world != null && m.world.provider.getDimension() == id && PathTracer.INSTANCE.voxels.loadedSlots >= 120;
+            }, 800);
+        });
+        step(() -> {
+            PathTracer.INSTANCE.resetStageWindow();
+            wait(25);
+        });
+        step(() -> shot("dimension-" + id, img -> {
+            Minecraft m = Minecraft.getMinecraft();
+            boolean there = m.world != null && m.world.provider.getDimension() == id;
+            double lumAvg = lum(average(img, img.getWidth() / 2, img.getHeight() / 2, img.getHeight() / 3));
+            String fr = String.format(Locale.ROOT, "%.1f ms a frame, picture brightness %.2f, %s", PathTracer.INSTANCE.frameMs, lumAvg, PathTracer.INSTANCE.stageWindowSummary());
+            check(there && !PathTracer.INSTANCE.broken, label, there ? fr : "didn't arrive");
+            if (there && lumAvg < 0.01) warn(label + " picture", "nearly black (night there, or underground)");
+        }));
+    }
+
+    private static void deleteDir(File f) {
+        File[] in = f.listFiles();
+        if (in != null) for (File c : in) deleteDir(c);
+        f.delete();
+    }
+}

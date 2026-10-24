@@ -9,7 +9,11 @@
     "EntityRendererMixin",
     "RenderGlobalMixin",
     "MinecraftMixin",
-    "ChunkMixin"
+    "ChunkMixin",
+    "ModelBoxMixin",
+    "ModelRendererMixin",
+    "RenderManagerMixin",
+    "TextureUtilMixin"
   ],
   "injectors": {
     "defaultRequire": 1

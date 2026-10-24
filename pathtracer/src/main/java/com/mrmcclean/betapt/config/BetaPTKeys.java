@@ -19,6 +19,36 @@ public final class BetaPTKeys {
     public static final KeyBinding PRESET = new KeyBinding("Path tracer preset", Keyboard.KEY_F4, CAT);
     public static final KeyBinding[] ALL = {TOGGLE, VIEW, DENOISER, LOOK, PRESET};
 
+    private static final int[] SPARE = {Keyboard.KEY_F6, Keyboard.KEY_F12, Keyboard.KEY_END, Keyboard.KEY_INSERT, Keyboard.KEY_PRIOR,
+            Keyboard.KEY_NEXT, Keyboard.KEY_PAUSE, Keyboard.KEY_SCROLL, Keyboard.KEY_NUMPAD7, Keyboard.KEY_NUMPAD9};
+
+    /**
+     * Once, when the game starts: any of ours still on its default key that another mod also uses (in Tekkit,
+     * MoreOverlays takes F7 and F9, SmoothFont Home, MAtmos F4) moves to a free key, saved in options.txt.
+     * Keys you set yourself stay as they are. Returns what moved, for the chat.
+     */
+    public static java.util.List<String> resolveClashes(net.minecraft.client.settings.GameSettings gs) {
+        java.util.List<String> moved = new java.util.ArrayList<>();
+        for (KeyBinding mine : ALL) {
+            if (!mine.isSetToDefaultValue() || !taken(gs, mine, mine.getKeyCode())) continue;
+            for (int spare : SPARE) {
+                if (taken(gs, mine, spare)) continue;
+                com.mrmcclean.betapt.BetaPT.LOGGER.info("Key {} is used by another mod: \"{}\" moved to {}",
+                        Keyboard.getKeyName(mine.getKeyCode()), mine.getKeyDescription(), Keyboard.getKeyName(spare));
+                moved.add(mine.getKeyDescription() + ": " + Keyboard.getKeyName(spare));
+                mine.setKeyModifierAndCode(net.minecraftforge.client.settings.KeyModifier.NONE, spare);
+                break;
+            }
+        }
+        if (!moved.isEmpty()) { KeyBinding.resetKeyBindingArrayAndHash(); gs.saveOptions(); }
+        return moved;
+    }
+
+    private static boolean taken(net.minecraft.client.settings.GameSettings gs, KeyBinding mine, int code) {
+        for (KeyBinding k : gs.keyBindings) if (k != mine && k.getKeyCode() == code && code != 0) return true;
+        return false;
+    }
+
     public static void register() {
         for (KeyBinding k : ALL) net.minecraftforge.fml.client.registry.ClientRegistry.registerKeyBinding(k);
     }
