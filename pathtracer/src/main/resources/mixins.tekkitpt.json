@@ -7,7 +7,9 @@
   "mixins": [],
   "client": [
     "EntityRendererMixin",
-    "RenderGlobalMixin"
+    "RenderGlobalMixin",
+    "MinecraftMixin",
+    "ChunkMixin"
   ],
   "injectors": {
     "defaultRequire": 1

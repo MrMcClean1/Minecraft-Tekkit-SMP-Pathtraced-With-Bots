@@ -5,8 +5,10 @@ for Tekkit SMP (2025). Client only.
 
 What works so far (0.1.0, tested in the cloud on Mesa llvmpipe, vanilla 1.12.2 and the full Tekkit SMP pack):
 the traced world (every block state's shape and textures read from its baked model, so modded blocks trace as
-they look), water, lava, sky, sun, biome grass and leaf colours, block lights. Minecraft still draws entities, tile
+they look), water, lava, modded fluids in their own colour (oil, fuel), sky, sun, biome grass and leaf colours, block lights. Minecraft still draws entities, tile
 entities (chests, machines' moving parts), particles, clouds and your hand on top, sorted by the traced depth.
+The window opens borderless at the monitor's resolution (2560 x 1440 on a 1440p screen); `borderless=false` in
+`config/betapt.properties` keeps Minecraft's normal window. The tracer starts on (`enabled=false` there to start off).
 Keys: F7 on/off, Home view, F9 denoiser, F10 look, F4 presets (Options > Controls > Path Tracer).
 
 Not yet: traced mobs and hand, tile entities as traced boxes, the Vulkan hardware tracer, the in-game settings

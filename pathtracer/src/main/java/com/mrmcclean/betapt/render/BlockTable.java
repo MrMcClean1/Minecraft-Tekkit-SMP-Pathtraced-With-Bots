@@ -182,10 +182,20 @@ public final class BlockTable {
                         shape = LIQUID;
                         int level = meta >= 8 ? 0 : meta;
                         parts = java.util.Collections.singletonList(new Part(0, 0, 0, 1, 1f - (level + 1) / 9f, 1));
-                        if (st.getMaterial() == net.minecraft.block.material.Material.WATER || b.getRenderLayer() == BlockRenderLayer.TRANSLUCENT) flags |= FLAG_TRANSLUCENT;
+                        // see-through: vanilla water, and modded fluids drawn in the translucent layer. Oil and the like are opaque
+                        // even when their material is water (BuildCraft's): as water they showed the sky's reflection in grey patches
+                        if ((st.getMaterial() == net.minecraft.block.material.Material.WATER && !(b instanceof net.minecraftforge.fluids.IFluidBlock))
+                                || b.getRenderLayer() == BlockRenderLayer.TRANSLUCENT) flags |= FLAG_TRANSLUCENT;
                         // still water's texture: the model has none (the fluid renderer draws it)
                         int still = Atlas.tileOf(st.getMaterial() == net.minecraft.block.material.Material.LAVA ? "minecraft:blocks/lava_still" : "minecraft:blocks/water_still");
-                        if (b instanceof net.minecraftforge.fluids.IFluidBlock) try { still = Atlas.tileOf(((net.minecraftforge.fluids.IFluidBlock) b).getFluid().getStill().toString()); } catch (Throwable ignored) {}
+                        if (b instanceof net.minecraftforge.fluids.IFluidBlock) try {
+                            // a modded fluid (oil, fuel, molten metals): its texture is grey and the game tints it with the fluid's colour
+                            net.minecraftforge.fluids.Fluid fl = ((net.minecraftforge.fluids.IFluidBlock) b).getFluid();
+                            int t = Atlas.tileOf(fl.getStill().toString());
+                            if (t >= 0) still = t;
+                            int c = fl.getColor() & 0xFFFFFF;
+                            if (c != 0xFFFFFF) { tint = TINT_CONSTANT; tintMask = 63; constTint = c; }
+                        } catch (Throwable ignored) {}
                         if (still >= 0) java.util.Arrays.fill(tex, still);
                     } else if (render == EnumBlockRenderType.INVISIBLE || render == EnumBlockRenderType.ENTITYBLOCK_ANIMATED) {
                         // drawn by a tile entity renderer (chests, signs' text, beds, modded machines): Minecraft draws them
