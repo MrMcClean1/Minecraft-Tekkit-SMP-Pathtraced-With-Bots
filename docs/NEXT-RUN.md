@@ -162,3 +162,43 @@ Bots should get better at understanding a particular player the more that player
 - **Tests.**
   - A ModelCheck and parser test with a scripted conversation: unknown shorthand, a correction, then the same shorthand understood.
   - A `BotTest` check that a learned phrase gives the right order, and that "forget how I talk" clears it.
+
+## 8. Learning routines and chores (ores from the mine, and the like)
+
+Bots should pick up the jobs a player keeps doing or asking for and start doing them on their own, the way a helper on a real team would. This builds on sections 4 and 7.
+
+- **Spotting routines.** Notice patterns in what players and bots do. For example: a mining trip, then ore brought up and dropped in the same chests; smelting raw ore in the base furnaces; restocking torches before going down; storing logs after chopping; feeding a machine. It uses the outcome log (section 4), the record of block changes, and chest and furnace use.
+- **Proposing, not assuming.** When a routine has repeated enough times, the bot offers once: "Want me to bring up the ore from the mine and sort it into the chests by the furnace?" A yes (in chat or a quick-menu button) makes it a standing chore. A no stops it offering that routine again.
+- **Standing chores.** Each chore has:
+  - **Where:** this mine, these chests, those furnaces.
+  - **What:** ores, logs, cobble, food.
+  - **When:** when its pack is full, after each trip, every N minutes, or at night.
+  - **Limits:** keep 8 coal for itself; don't empty the shared chest.
+
+  Chores run at their own priority (between role jobs and quests). They show in the quick menu (section 6), where they can be paused, edited or deleted, and can be set up there directly too.
+- **Learning the details from what happens.** Over time a bot works out:
+  - which chest each item goes in (it watches where players put things and keeps to that sorting);
+  - which furnace is free;
+  - the safe way down and back up the mine;
+  - which mine levels give the best ore (the "learned choices" in section 4).
+
+  It also adjusts when a player re-sorts something ("ore goes in the left chest now").
+- **Hauling and staging.** Common hauls:
+  - from a mine to base;
+  - ore to smelters, then ingots to storage;
+  - logs to the wood chest;
+  - machine outputs to storage, and fuel to generators.
+
+  A team can split this: one bot mines, one hauls, one smelts (group orders and roles, ties into section 3's #4 multi-step requests).
+- **Respecting the base.** A chore only uses containers the bot is allowed to open (`containers` permission, claims and owners), never takes from a player's personal chest without being told it may, and never breaks anything to get there. A learned chore is still just ordinary orders, checked the same way.
+- **With and without the model.** Spotting routines and running chores is scripted. The model words the offer and turns loose setups ("just keep the furnace going") into a chore.
+- **Control.**
+  - "Stop that chore" or "stop doing the ore run" pauses or ends it.
+  - "Forget my routines" clears what's been learned.
+  - Config: `chores learn=true`, `maxChoresPerBot`, and how many repeats before offering (`offerAfter=3`).
+- **Tests.** A `BotTest` section:
+  - a scripted player does a mine-to-chest haul three times;
+  - the bot offers;
+  - the test accepts;
+  - the bot does the next haul itself, into the right chest;
+  - it then stops when told, and doesn't touch a chest it isn't allowed to open.
