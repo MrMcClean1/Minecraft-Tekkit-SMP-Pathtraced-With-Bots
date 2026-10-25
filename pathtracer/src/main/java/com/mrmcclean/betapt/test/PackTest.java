@@ -331,7 +331,8 @@ public final class PackTest {
         try {
             if (!b.hasTileEntity(b.getDefaultState())) return false;
             TileEntity te = b.createTileEntity(mc.world, b.getDefaultState());
-            String n = te == null ? "" : te.getClass().getName();
+            if (te == null) return true; // a block that says it has a tile entity and can't make one bare (Project Red's machines)
+            String n = te.getClass().getName();
             if (te != null) {
                 // tile entities that can't even be saved bare (Galacticraft's laser turret with no owner) crash
                 // the server the moment it sends their chunk
@@ -445,15 +446,24 @@ public final class PackTest {
             double[] a = average(van, px[0], px[1], r), b = average(tr, px[0], px[1], r);
             if (skyish(a)) { // Minecraft hadn't drawn that chunk yet: only the traced side can be checked
                 gallerySkipped++;
-                if (purple(b) || checker(tr, px[0], px[1], r)) {
+                if (checker(tr, px[0], px[1], r)) {
                     galleryFlagged++;
                     g.drawRect(px[0] - r * 3, px[1] - r * 3, r * 6, r * 6);
                     warn("block " + name(st), "purple/black in the traced picture (its texture wasn't found)");
                 }
                 continue;
             }
+            // Minecraft's picture shows the floor there: it hadn't drawn the block yet either
+            int[] fp = project(cam, wx + SPACING * 0.5, FLOOR_Y + 0.02, wz, tr.getWidth(), tr.getHeight());
+            if (fp != null && colourProblem(average(van, fp[0], fp[1], r), a) == null && Math.abs(lum(average(van, fp[0], fp[1], r)) - lum(a)) < 0.04) {
+                gallerySkipped++;
+                if (checker(tr, px[0], px[1], r)) { galleryFlagged++; g.drawRect(px[0] - r * 3, px[1] - r * 3, r * 6, r * 6); warn("block " + name(st), "purple/black in the traced picture (its texture wasn't found)"); }
+                continue;
+            }
             galleryChecked++;
             String problem = colourProblem(a, b);
+            // a purple block is purple: only the missing texture's checker pattern means no texture
+            if (problem != null && problem.startsWith("purple") && !checker(tr, px[0], px[1], r)) problem = null;
             // light blocks glow in the traced picture (fire, jack o'lanterns): only "no texture" counts for them
             if (problem != null && BlockTable.luminance(Block.getIdFromBlock(st.getBlock()) | st.getBlock().getMetaFromState(st) << 12) >= 8 && !problem.startsWith("purple")) problem = null;
             if (problem != null) {
