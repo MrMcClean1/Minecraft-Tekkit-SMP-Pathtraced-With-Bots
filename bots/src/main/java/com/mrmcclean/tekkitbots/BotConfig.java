@@ -86,6 +86,14 @@ public final class BotConfig {
     public static int serverLlmContext = 1024;
     public static boolean serverLlmThinkingNotice = true;
     public static boolean serverLlmBotToBot = false; // bots asking bots through the model (more load)
+    public static boolean serverLlmEvents = false;   // bots put what happens to them in their own words (more load)
+    // what the model gets to work with
+    public static String modelWordsFacts = "auto"; // the model words recipe and quest answers (auto: models over ~4B)
+    public static boolean cleanLanguage = true;    // a model line with swearing or slurs is replaced by a scripted one
+    public static boolean modelMemory = true;        // the last lines with each player, and what it remembers of them
+    public static int modelMemoryLines = 8;
+    public static boolean modelEvents = true;        // bots react to what happens in their own words
+    public static int modelEventMinutes = 4;         // at most once this often, per bot
 
     // protection
     public static boolean protectClaims = true;
@@ -176,6 +184,13 @@ public final class BotConfig {
         serverLlmContext = cfg.getInt("context", sm, serverLlmContext, 512, 32768, "Context window (smaller is less RAM and faster).");
         serverLlmThinkingNotice = cfg.getBoolean("thinkingNotice", sm, serverLlmThinkingNotice, "A bot says \"hmm\" when a reply will take a while.");
         serverLlmBotToBot = cfg.getBoolean("botToBot", sm, serverLlmBotToBot, "Bots talking to bots go through the model too (more load).");
+        serverLlmEvents = cfg.getBoolean("events", sm, serverLlmEvents, "Bots put what happens to them (finds, quests, bosses) in their own words through the model (more load).");
+        modelWordsFacts = cfg.getString("wordsFacts", l, modelWordsFacts, "The model words answers from game facts (recipes, your next quest, a bot's day). auto: only models bigger than about 4B, since small ones add made-up steps; the facts are said plainly otherwise.", new String[]{"auto", "on", "off"});
+        cleanLanguage = cfg.getBoolean("cleanLanguage", l, cleanLanguage, "A model reply with swearing or slurs is dropped and the bot says a scripted line instead.");
+        modelMemory = cfg.getBoolean("memory", l, modelMemory, "Give the model the last lines with each player and what the bot remembers of them.");
+        modelMemoryLines = cfg.getInt("memoryLines", l, modelMemoryLines, 2, 30, "Lines of conversation kept per player.");
+        modelEvents = cfg.getBoolean("events", l, modelEvents, "Bots react to what happens to them (finds, quests, bosses, trips) in their own words.");
+        modelEventMinutes = cfg.getInt("eventMinutes", l, modelEventMinutes, 1, 120, "At most one such line per bot this often, and only when a player is in earshot.");
 
         protectClaims = cfg.getBoolean("protectClaims", p, protectClaims, "Only a faction (and its allies) builds in its claims.");
         protectPlayerBuilds = cfg.getBoolean("protectPlayerBuilds", p, protectPlayerBuilds, "Bots never break or take from blocks other players placed.");

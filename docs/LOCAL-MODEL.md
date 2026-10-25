@@ -9,6 +9,9 @@ A language model running **on your own computer** can make their chat feel like 
 - **Requests in your own words.** The scripted parser knows phrasings like "bring me 16 iron". The model also understands "could you grab some iron for a bucket?", typos, and hints like "I'm out of torches". Its answer ends with an `ACTION:` line naming one of the scripted commands, and that goes through the same parser as typed chat. A bot can't do anything through the model that you couldn't ask for directly.
 - **Questions and small talk.** It answers questions such as "how's the mine going?" or "what should we build next?" from the bot's real situation: current task, quest, health, inventory and time of day.
 - **A voice per bot.** Each bot's personality (careful, greedy, talkative...) goes into the prompt.
+- **Memory.** The last few lines with you and a few saved notes go in too, so "how's it going with that?" makes sense to it.
+- **Facts in its own words.** Recipe, next-quest and "what did you do today?" answers come from the game; a big enough model rewords them, and a reply that loses the facts is replaced by the plain answer.
+- **Reactions.** Finds, quests, bosses, new dimensions and near deaths get a line in its own voice, a few minutes apart at most.
 
 ## What it isn't used for
 
@@ -59,6 +62,12 @@ localmodel {
 | `model` | `qwen3.5:9b` | the model's name on that server |
 | `timeoutMs` | `8000` | slower than this and the bot answers from its script |
 | `maxPerMinute` | `20` | most model calls a minute (all bots together) |
+| `memory` | `true` | give the model the last lines with each player and what the bot remembers of them |
+| `memoryLines` | `8` | lines of conversation kept per player |
+| `events` | `true` | bots react to finds, quests, bosses and trips in their own words |
+| `eventMinutes` | `4` | at most one such line per bot this often, and only with a player in earshot |
+| `wordsFacts` | `auto` | the model words recipe, quest and day answers; `auto` means only models bigger than about 4B (small ones add made-up steps) |
+| `cleanLanguage` | `true` | a model reply with swearing or slurs is replaced by a scripted line |
 
 ## Why these models
 

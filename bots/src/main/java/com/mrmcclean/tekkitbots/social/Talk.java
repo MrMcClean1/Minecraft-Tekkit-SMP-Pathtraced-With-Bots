@@ -1,0 +1,259 @@
+package com.mrmcclean.tekkitbots.social;
+
+import com.mrmcclean.tekkitbots.Bot;
+import com.mrmcclean.tekkitbots.BotConfig;
+import com.mrmcclean.tekkitbots.Personality;
+import com.mrmcclean.tekkitbots.plan.Knowledge;
+import com.mrmcclean.tekkitbots.plan.Machines;
+import com.mrmcclean.tekkitbots.plan.Want;
+import net.minecraft.block.state.IBlockState;
+import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.item.ItemStack;
+import net.minecraft.item.crafting.FurnaceRecipes;
+import net.minecraft.item.crafting.IRecipe;
+import net.minecraft.item.crafting.Ingredient;
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.nbt.NBTTagList;
+import net.minecraft.nbt.NBTTagString;
+import net.minecraftforge.oredict.OreDictionary;
+
+import java.util.*;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * What a bot remembers of talking and doing, and the facts it answers from. The scripted side uses all of it; the
+ * local model gets it as context so its words stay true to the game.
+ *
+ *  - Conversation: the last few lines with each player (both sides), kept while the server runs.
+ *  - Notes: a few lasting things about each player ("gave MrMcClean 16 Iron Ingot", "MrMcClean thanked me"), saved.
+ *  - Diary: what it did each day (quests, deaths, trips, finds, how much it mined and crafted), saved.
+ *  - Facts: how to make an item, read from the pack's real recipes, machines and block drops.
+ *  - Roles: a player can give a bot a job ("you're our miner") or nudge its manner ("be quieter").
+ */
+public final class Talk {
+    private final Bot b;
+    private final Map<UUID, ArrayDeque<String>> lines = new HashMap<>();
+    private final Map<UUID, LinkedList<String>> notes = new HashMap<>();
+    private final ArrayDeque<long[]> diaryDays = new ArrayDeque<>(); // parallel to diaryText: {day}
+    private final ArrayDeque<String> diaryText = new ArrayDeque<>();
+    private long statsDay = -1;
+    private final Map<String, Integer> statsAtDayStart = new HashMap<>();
+
+    public Talk(Bot b) { this.b = b; }
+
+    // ------------------------------------------------------------------ conversation and notes
+
+    public void heard(EntityPlayer from, String text) { line(from.getUniqueID(), from.getName() + ": " + text); }
+    public void said(EntityPlayer to, String text) { if (to != null) line(to.getUniqueID(), b.name + ": " + text); }
+
+    private void line(UUID who, String l) {
+        ArrayDeque<String> d = lines.computeIfAbsent(who, k -> new ArrayDeque<>());
+        d.addLast(l.length() > 160 ? l.substring(0, 160) : l);
+        while (d.size() > BotConfig.modelMemoryLines) d.pollFirst();
+    }
+
+    /** Something worth remembering about a player, newest last; the same note again just moves to the end. */
+    public void note(UUID who, String text) {
+        if (who == null) return;
+        LinkedList<String> l = notes.computeIfAbsent(who, k -> new LinkedList<>());
+        l.remove(text);
+        l.addLast(text);
+        while (l.size() > 6) l.removeFirst();
+        if (notes.size() > 32) { Iterator<UUID> it = notes.keySet().iterator(); it.next(); it.remove(); }
+    }
+
+    /** For the model: what it remembers of this player, and the last lines between them. */
+    public String context(EntityPlayer p) {
+        StringBuilder s = new StringBuilder();
+        UUID u = p.getUniqueID();
+        int op = b.opinion.getOrDefault(u, 0);
+        s.append("How you feel about ").append(p.getName()).append(": ").append(op > 30 ? "good friends" : op > 5 ? "friendly" : op < -30 ? "you dislike them" : op < -5 ? "wary" : "neutral").append(". ");
+        if (u.equals(b.leader)) s.append("You're teamed up with them. ");
+        String fav = b.experience.favourite(u);
+        if (fav != null) { Want w = ItemNames.parse(fav); if (w != null) s.append("They often ask you for ").append(w.name()).append(". "); }
+        LinkedList<String> n = notes.get(u);
+        if (n != null && !n.isEmpty()) s.append("You remember: ").append(String.join("; ", n)).append(". ");
+        ArrayDeque<String> l = lines.get(u);
+        if (l != null && !l.isEmpty()) s.append("\nRecent chat:\n").append(String.join("\n", l));
+        return s.toString();
+    }
+
+    public int remembered(UUID who) { ArrayDeque<String> l = lines.get(who); return l == null ? 0 : l.size(); }
+
+    // ------------------------------------------------------------------ diary
+
+    public static long day(Bot b) { return b.entity == null ? 0 : b.entity.world.getTotalWorldTime() / 24000L; }
+
+    public void diary(String what) {
+        long d = day(b);
+        diaryDays.addLast(new long[]{d});
+        diaryText.addLast(what);
+        while (diaryText.size() > 48) { diaryText.pollFirst(); diaryDays.pollFirst(); }
+    }
+
+    /** Once a think: at a new day, remember where the counts stood. */
+    public void tick() {
+        long d = day(b);
+        if (d == statsDay) return;
+        statsDay = d;
+        statsAtDayStart.clear();
+        statsAtDayStart.putAll(b.stats);
+    }
+
+    /** Today's (or yesterday's) diary as plain facts. */
+    public String summary(boolean yesterday) {
+        long want = day(b) - (yesterday ? 1 : 0);
+        List<String> l = new ArrayList<>();
+        Iterator<long[]> di = diaryDays.iterator();
+        for (String t : diaryText) { long d = di.next()[0]; if (d == want && !l.contains(t)) l.add(t); }
+        if (!yesterday) {
+            int mined = b.stats.getOrDefault("mined", 0) - statsAtDayStart.getOrDefault("mined", 0);
+            int crafted = b.stats.getOrDefault("crafted", 0) - statsAtDayStart.getOrDefault("crafted", 0);
+            int kills = b.stats.getOrDefault("kills", 0) - statsAtDayStart.getOrDefault("kills", 0);
+            if (mined > 0) l.add("mined " + mined + " blocks");
+            if (crafted > 0) l.add("crafted " + crafted + " things");
+            if (kills > 0) l.add("fought off " + kills + (kills == 1 ? " monster" : " monsters"));
+            if (b.task != null) l.add("right now: " + b.task.describe());
+        }
+        if (l.isEmpty()) return "";
+        if (l.size() > 8) l = l.subList(l.size() - 8, l.size());
+        return String.join(", ", l);
+    }
+
+    // ------------------------------------------------------------------ recipe facts
+
+    /** How to get an item, in a line: its recipe (with real counts), furnace, machine, the block it drops from, or the mob. */
+    public static String howTo(Want w) {
+        if (w == null || w.example.isEmpty()) return null;
+        ItemStack ex = w.example;
+        List<IRecipe> rs = Knowledge.recipesFor.get(ex.getItem());
+        IRecipe best = null;
+        double bc = Double.POSITIVE_INFINITY;
+        if (rs != null) for (IRecipe r : rs) {
+            if (!w.test(r.getRecipeOutput())) continue;
+            double c = 0;
+            for (Ingredient ing : r.getIngredients()) {
+                if (ing == Ingredient.EMPTY || ing.getMatchingStacks().length == 0) continue;
+                double m = Double.POSITIVE_INFINITY;
+                for (ItemStack s : ing.getMatchingStacks()) m = Math.min(m, Knowledge.cost(s.getMetadata() == OreDictionary.WILDCARD_VALUE ? new ItemStack(s.getItem()) : s));
+                c += m;
+            }
+            if (c < bc) { bc = c; best = r; }
+        }
+        if (best != null) {
+            Map<String, Integer> parts = new LinkedHashMap<>();
+            for (Ingredient ing : best.getIngredients()) {
+                if (ing == Ingredient.EMPTY || ing.getMatchingStacks().length == 0) continue;
+                parts.merge(ingredientName(ing), 1, Integer::sum);
+            }
+            StringBuilder s = new StringBuilder();
+            for (Map.Entry<String, Integer> e : parts.entrySet()) s.append(s.length() == 0 ? "" : ", ").append(e.getValue()).append(' ').append(e.getKey());
+            int out = best.getRecipeOutput().getCount();
+            return "craft it from " + s + (best.canFit(2, 2) ? "" : " on a crafting table") + (out > 1 ? " (makes " + out + ")" : "");
+        }
+        List<ItemStack> smelt = Knowledge.smeltFrom.get(ex.getItem());
+        if (smelt != null) for (ItemStack in : smelt) {
+            ItemStack i = in.getMetadata() == OreDictionary.WILDCARD_VALUE ? new ItemStack(in.getItem()) : in;
+            if (w.test(FurnaceRecipes.instance().getSmeltingResult(i))) return "smelt " + name(i) + " in a furnace";
+        }
+        for (Machines.Recipe mr : Machines.forOutput(ex.getItem()))
+            if (w.test(mr.output)) return "put " + mr.amount + " " + name(mr.inputs.get(0)) + " through a " + mr.kind.name + " (it needs power: a generator next to it)";
+        List<IBlockState> src = Knowledge.sources(w);
+        if (!src.isEmpty()) {
+            IBlockState s = src.get(0);
+            Integer dim = com.mrmcclean.tekkitbots.travel.Dimensions.homeOf(s);
+            String tool = s.getBlock().getHarvestTool(s);
+            int level = s.getBlock().getHarvestLevel(s);
+            String with = tool == null ? "" : " with a " + (level >= 3 ? "diamond " : level == 2 ? "iron " : level == 1 ? "stone " : "") + tool;
+            return "break " + blockName(s) + with + (dim == null ? "" : " (it's found in " + com.mrmcclean.tekkitbots.travel.Dimensions.displayName(dim) + ")");
+        }
+        String mob = Knowledge.huntFor.get(ex.getItem());
+        if (mob != null) return "it drops from " + mob.replace("minecraft:", "").replace('_', ' ') + "s";
+        return null;
+    }
+
+    private static String ingredientName(Ingredient ing) {
+        ItemStack[] m = ing.getMatchingStacks();
+        // "any planks" rather than the first kind of plank
+        for (String ore : new String[]{"plankWood", "logWood", "stickWood", "slabWood", "stone", "cobblestone", "ingotIron", "ingotCopper", "ingotTin", "dustRedstone", "gemDiamond"}) {
+            boolean all = m.length > 1;
+            for (ItemStack s : m) if (!com.mrmcclean.tekkitbots.Body.hasOre(s, ore)) { all = false; break; }
+            if (all) return "any " + ore.replaceAll("([A-Z])", " $1").toLowerCase(Locale.ROOT).replace("wood", "").trim();
+        }
+        return name(m[0].getMetadata() == OreDictionary.WILDCARD_VALUE ? new ItemStack(m[0].getItem()) : m[0]);
+    }
+
+    private static String name(ItemStack s) { try { return s.getDisplayName(); } catch (Throwable e) { return String.valueOf(s.getItem().getRegistryName()); } }
+    private static String blockName(IBlockState s) { try { return new ItemStack(s.getBlock(), 1, s.getBlock().damageDropped(s)).getDisplayName(); } catch (Throwable e) { return String.valueOf(s.getBlock().getRegistryName()); } }
+
+    private static final Pattern HOW = Pattern.compile("\\b(?:how (?:do|can|would|should|to) (?:i |you |we |one )?(?:make|craft|get|build|smelt|obtain|find)|how is|how are|what do (?:i|you|we) need (?:for|to make|to craft)|recipe for|what's the recipe for|whats the recipe for)\\s+(?:a |an |some |the )?(.+?)(?: made)?\\s*$");
+
+    /** "how do I make a bucket?" -> the item asked about, or null. */
+    public static String howToQuestion(String lower) {
+        Matcher m = HOW.matcher(lower.replaceAll("[?!.]", "").trim());
+        return m.find() ? m.group(1).trim() : null;
+    }
+
+    // ------------------------------------------------------------------ roles and manner
+
+    private static final Pattern ROLE = Pattern.compile("\\b(?:you're|youre|you are|be|become|your job is|you can be|you'll be|youll be)\\s+(?:our|the|a|my|an)?\\s*(miner|lumberjack|woodcutter|builder|explorer|scout|fighter|guard|warrior|trader|merchant|technician|engineer)\\b");
+
+    /** A job given in chat; null if the line doesn't give one. */
+    public static Personality.Role roleIn(String lower) {
+        Matcher m = ROLE.matcher(lower);
+        if (!m.find()) return null;
+        switch (m.group(1)) {
+            case "miner": return Personality.Role.MINER;
+            case "lumberjack": case "woodcutter": return Personality.Role.LUMBERJACK;
+            case "builder": return Personality.Role.BUILDER;
+            case "explorer": case "scout": return Personality.Role.EXPLORER;
+            case "fighter": case "guard": case "warrior": return Personality.Role.FIGHTER;
+            case "trader": case "merchant": return Personality.Role.TRADER;
+            default: return Personality.Role.TECHNICIAN;
+        }
+    }
+
+    /** "be quieter", "be braver"...: the trait and how far to move it, or null. */
+    public static Object[] mannerIn(String lower) {
+        String t = " " + lower + " ";
+        if (t.matches(".*\\b(be quiet|be quieter|talk less|shut up|stop talking|less chatty)\\b.*")) return new Object[]{"chatty", -0.3f};
+        if (t.matches(".*\\b(talk more|be chattier|be more talkative|be talkative|more chatty)\\b.*")) return new Object[]{"chatty", 0.3f};
+        if (t.matches(".*\\b(be braver|be brave|be bolder|toughen up|don't be scared|dont be scared)\\b.*")) return new Object[]{"bravery", 0.3f};
+        if (t.matches(".*\\b(be careful|be more careful|play it safe|be safer)\\b.*")) return new Object[]{"bravery", -0.3f};
+        if (t.matches(".*\\b(be generous|be more generous|lower your prices|cheaper prices)\\b.*")) return new Object[]{"greed", -0.25f};
+        if (t.matches(".*\\b(drive a hard bargain|raise your prices|be greedier)\\b.*")) return new Object[]{"greed", 0.25f};
+        if (t.matches(".*\\b(be more helpful|help out more)\\b.*")) return new Object[]{"helping", 0.25f};
+        return null;
+    }
+
+    // ------------------------------------------------------------------ saving
+
+    public NBTTagCompound write() {
+        NBTTagCompound t = new NBTTagCompound();
+        NBTTagCompound n = new NBTTagCompound();
+        for (Map.Entry<UUID, LinkedList<String>> e : notes.entrySet()) {
+            NBTTagList l = new NBTTagList();
+            for (String s : e.getValue()) l.appendTag(new NBTTagString(s));
+            n.setTag(e.getKey().toString(), l);
+        }
+        t.setTag("notes", n);
+        NBTTagList d = new NBTTagList();
+        Iterator<long[]> di = diaryDays.iterator();
+        for (String s : diaryText) { NBTTagCompound e = new NBTTagCompound(); e.setLong("day", di.next()[0]); e.setString("t", s); d.appendTag(e); }
+        t.setTag("diary", d);
+        return t;
+    }
+
+    public void read(NBTTagCompound t) {
+        NBTTagCompound n = t.getCompoundTag("notes");
+        for (String k : n.getKeySet()) {
+            LinkedList<String> l = new LinkedList<>();
+            NBTTagList nl = n.getTagList(k, 8);
+            for (int i = 0; i < nl.tagCount(); i++) l.add(nl.getStringTagAt(i));
+            try { notes.put(UUID.fromString(k), l); } catch (Exception ignored) {}
+        }
+        NBTTagList d = t.getTagList("diary", 10);
+        for (int i = 0; i < d.tagCount(); i++) { NBTTagCompound e = d.getCompoundTagAt(i); diaryDays.addLast(new long[]{e.getLong("day")}); diaryText.addLast(e.getString("t")); }
+    }
+}

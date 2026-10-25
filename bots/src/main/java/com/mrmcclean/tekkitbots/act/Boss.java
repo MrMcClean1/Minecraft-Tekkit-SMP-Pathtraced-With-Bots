@@ -110,7 +110,7 @@ public final class Boss {
         public Fight(EntityLivingBase boss) { this.boss = boss; }
         @Override public String describe() { return "fighting " + boss.getName(); }
         @Override protected Status run(Bot b) {
-            if (!boss.isEntityAlive()) { b.onKilled(boss); b.say("We got it! " + boss.getName() + " is down."); return Status.DONE; }
+            if (!boss.isEntityAlive()) { b.onKilled(boss); b.talk.diary("helped beat the " + boss.getName()); b.say("We got it! " + boss.getName() + " is down."); return Status.DONE; }
             if (age > 20 * 60 * 6 || b.entity.getDistance(boss) > 64) return fail("lost the " + boss.getName());
             if (!solo() && fighters(b) < BotConfig.bossGroupSize && !b.attackedBy(boss.getUniqueID())) return fail("not enough of us to take on the " + boss.getName());
             if (b.entity.getHealth() < BotConfig.bossRetreatHealth) {

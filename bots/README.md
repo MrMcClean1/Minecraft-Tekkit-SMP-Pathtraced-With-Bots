@@ -64,6 +64,11 @@ Say it in chat near a bot, or start with its name ("Ash, ..."). "Everyone" talks
 | `build a shelter`, `explore`, `go to sleep`, `set home here` | does it |
 | `what are you doing?`, `what do you have?`, `quest`, `where are you?` | tells you |
 | `trade 4 iron for 8 coal`, `sell me 16 coal`, `what do you sell?`, `deal` | trades |
+| `how do I make a macerator?`, `what do I need for a bucket?` | the recipe (real counts), furnace, machine or block, read from the pack |
+| `what should I do next?` | your next quest and what's left of it |
+| `what did you do today?` / `yesterday?` | its day: quests, finds, trips, deaths, trades, how much it mined and crafted |
+| `you're our miner` (lumberjack, builder, explorer, fighter, trader) | takes that job: it puts time into it between quests |
+| `be quieter`, `be braver`, `be careful`, `be generous` | adjusts its manner |
 | `stop` | drops its orders |
 | `thanks`, `good job` / `bad bot` | it likes you a little more / less |
 
@@ -120,6 +125,10 @@ A model on your own computer can make their chat more natural. It understands re
 - **LM Studio or llama.cpp's server:** set `api=openai` and `url=http://localhost:1234`.
 - **When it isn't available:** if the model is off, missing, busy (`maxPerMinute`) or slower than `timeoutMs`, bots answer with their scripts.
 - **Status:** `/bot model` shows it.
+- **What it remembers:** the last few lines with each player, and a few lasting notes (what it brought you, trades, that you thanked it or hit it, your team). It answers "how's it going with that?" knowing what "that" was. Notes are saved; the conversation itself only lasts while the server runs.
+- **Answers from game facts:** recipe, next-quest and day questions are worked out by the script from the pack's data; a model bigger than about 4B may put them in its own words (`wordsFacts=auto`). A reply that drops the item or quest it was asked about is replaced by the plain answer, so it can't wander off the facts.
+- **Reacting to events:** finds, finished quests, bosses, arriving in a new dimension, near death and coming back from it get a line in the bot's own words, at most every `eventMinutes` per bot and only when a player can hear it. Off on dedicated servers unless `servermodel events=true`.
+- **Clean language:** a model reply with swearing or slurs is replaced by a scripted line (`cleanLanguage`).
 
 See [docs/LOCAL-MODEL.md](../docs/LOCAL-MODEL.md).
 
@@ -164,6 +173,7 @@ Most of the logic is plain Java: the personality, the planner's choices, chat pa
 - **Bosses:** the boss rules for each mode, and keeping away from a boss without a group.
 - **Machines:** IC2's recipes, and macerating iron ore with a machine and generator the bot puts down itself.
 - **Your quest book:** the book, tracking, asking a bot to help, and the book screen (with a screenshot).
+- **Talking:** recipe, next-quest and day questions, a job and a change of manner given in chat, remembering the conversation, notes and diary saving, and an event being said.
 - **Quests, saving and speed:** quests, saving with the world, and the time budget.
 
 The report is in `.minecraft/tekkitbots-test/<date>/report.txt`, along with `items.txt` (every item's registry name, for writing quests).

@@ -478,6 +478,28 @@ public final class BotTest {
             step("", () -> { if (clientClose != null) clientClose.run(); for (Bot x : m.all()) clear(x); }, () -> true, 1, null);
         }
 
+        section("Talking");
+        talkStep("\"how do I make a bucket?\" answered from the recipes", "how do I make a bucket?", l -> l.contains("Iron Ingot"));
+        talkStep("\"what should I do next?\" names your next quest", "what should I do next?", l -> l.contains("next quest") || l.contains("every quest"));
+        talkStep("\"what did you do today?\" from its diary", "what did you do today?", l -> l.startsWith("Today I") || l.startsWith("Not much"));
+        check("a job given in chat", () -> {
+            say(a, "you're our miner");
+            boolean ok = a.personality.role == com.mrmcclean.tekkitbots.Personality.Role.MINER && a.roleGiven;
+            a.roleGiven = false;
+            return ok;
+        }, () -> a.personality.describe());
+        check("\"be quieter\"", () -> { float was = a.personality.chatty; say(a, "be quieter"); boolean ok = a.personality.chatty < was || was <= 0; a.personality.chatty = was; return ok; }, () -> "chatty " + a.personality.chatty);
+        check("remembers the conversation", () -> a.talk.remembered(host.getUniqueID()) >= 4 && a.talk.context(host).contains("Recent chat"),
+                () -> a.talk.remembered(host.getUniqueID()) + " lines; " + a.talk.context(host).replace('\n', '|'));
+        check("notes and diary save", () -> {
+            a.talk.note(host.getUniqueID(), "test note");
+            a.talk.diary("ran the bot test");
+            com.mrmcclean.tekkitbots.social.Talk t2 = new com.mrmcclean.tekkitbots.social.Talk(a);
+            t2.read(a.talk.write());
+            return t2.context(host).contains("test note") && !t2.summary(false).isEmpty();
+        }, () -> "");
+        talkEvent("an event gets said", "found", "Diamond Ore", l -> l.contains("Diamond Ore"));
+
         section("Quests");
         step("", () -> { a.questsPaused = false; b.questsPaused = false; }, () -> true, 1, null);
         check("quest book", () -> QuestBook.byId.size() >= 10, () -> QuestBook.byId.size() + " quests in " + QuestBook.chapters.size() + " chapters");
@@ -515,6 +537,16 @@ public final class BotTest {
     // ------------------------------------------------------------------ helpers
 
     private static void say(Bot to, String text) { Chat.hear(to, host, text, true); }
+
+    /** Says something to a bot and waits for its answer (it talks after a short delay). */
+    private static void talkStep(String name, String text, java.util.function.Predicate<String> ok) {
+        step(name, () -> { clear(a); a.lastLine = ""; a.entity.connection.setPlayerLocation(host.posX + 2, host.posY, host.posZ, 0, 0); say(a, text); },
+                () -> !a.lastLine.isEmpty() && ok.test(a.lastLine), 20 * (LocalModel.ready() ? 60 : 10), () -> "\"" + a.lastLine + "\"");
+    }
+
+    private static void talkEvent(String name, String key, String what, java.util.function.Predicate<String> ok) {
+        step(name, () -> { a.lastLine = ""; if (a.personality.chatty < 0.3f) a.personality.chatty = 0.5f; a.voice.event(key, what); }, () -> !a.lastLine.isEmpty() && ok.test(a.lastLine), 20 * (LocalModel.ready() ? 60 : 10), () -> "\"" + a.lastLine + "\"");
+    }
 
     /** A test step's task goes again if something ended it (a mob, a death): bots defend themselves first. */
     private static void keep(Bot x, Supplier<Task> t) {

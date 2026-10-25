@@ -42,6 +42,8 @@ It checks:
 - **Bosses:** the never, group and solo rules, and a bot without a group keeping away from a Naga.
 - **Machines:** IC2's recipes are read, and a bot macerates iron ore with a machine and generator it puts down itself.
 - **Your quest book:** the book for the host, tracking a quest, asking a bot to help, and the book screen opening (saved as `questbook.png`).
+- **Talking:** recipe, next-quest and day questions answered, a job and a manner change given in chat, the conversation remembered, notes and diary saved, an event said.
+- **Model prompts (outside the game):** `ModelCheck2` in the repo's tools checks memory, recipe and day wording, events and roles against a running Ollama in about a minute.
 - **Quests:** the book loads and quests get done; one bot is left to itself for the whole test and its progress is reported.
 - **Other:**
   - chat it doesn't understand gets an answer (from the local model if it's running)

@@ -71,6 +71,12 @@ public final class Bot {
 
     private EntityPlayer w2(UUID id) { return entity.world.getPlayerEntityByUUID(id); }
     public final Chat.Voice voice = new Chat.Voice(this);
+    public final com.mrmcclean.tekkitbots.social.Talk talk = new com.mrmcclean.tekkitbots.social.Talk(this);
+    /** A player gave it a job ("you're our miner"): it puts time into that job between quests. */
+    public boolean roleGiven;
+    /** The last thing it said out loud. */
+    public volatile String lastLine = "";
+    private long lastRoleJob = -100000, lastLowHealth;
     public BlockPos stayAt;
     public String focusQuest;
     private BlockPos unstuck;
@@ -166,6 +172,8 @@ public final class Bot {
         body.wearBestArmour();
         voice.tick(now);
         if (arrivalCheck >= 0 && arrivalCheck-- % 10 == 0) noteArrivalPortal();
+        talk.tick();
+        if (entity.getHealth() <= 6 && now - lastLowHealth > 2400) { lastLowHealth = now; voice.event("lowHealth", ""); }
 
         // 100: stuck in a block (sand or gravel fell on it): dig its head free
         if (entity.isEntityInsideOpaqueBlock()) {
@@ -252,6 +260,12 @@ public final class Bot {
         Task help = Chat.teamHelp(this);
         if (help != null) { setTask(help, 60); return; }
 
+        // 55: the job a player gave it, now and then between quests
+        if (task == null && roleGiven && !questsPaused && now - lastRoleJob > 20 * 60 * 4) {
+            Task r = roleJob();
+            lastRoleJob = now;
+            if (r != null) { setTask(r, 55); return; }
+        }
         // 50: quests
         if (task == null && !questsPaused) {
             Task q = QuestBook.nextTaskFor(this);
@@ -285,6 +299,22 @@ public final class Bot {
             boolean exploreFailed = w.getTotalWorldTime() - lastExploreFail < 20 * 60;
             if (!exploreFailed && rand.nextFloat() < 0.3f + personality.exploring * 0.4f) setTask(new Explore(64), 20);
             else setTask(new Basic.Wait(100 + rand.nextInt(100), "taking a break"), 10);
+        }
+    }
+
+    /** A stint at its job: the miner mines, the lumberjack chops, the builder builds, the fighter guards. */
+    private Task roleJob() {
+        switch (personality.role) {
+            case MINER: return new Obtain(Want.of(Items.COAL), body.count(Want.of(Items.COAL)) + 8);
+            case LUMBERJACK: return new Obtain(Want.ore("logWood"), body.count(Want.ore("logWood")) + 16);
+            case BUILDER:
+                if (home() == null) return body.throwawayCount() >= Home.BuildShelter.blocksNeeded() ? new Home.BuildShelter() : new Obtain(Want.of(new ItemStack(Blocks.COBBLESTONE)), Home.BuildShelter.blocksNeeded());
+                return new Home.Furnish();
+            case FIGHTER:
+                if (leader != null && entity.world.getPlayerEntityByUUID(leader) != null) return new Basic.Follow(leader, 4, 20 * 60 * 3);
+                return home() == null ? null : new Basic.GoTo(home(), 3);
+            case EXPLORER: return new Explore(128);
+            default: return null;
         }
     }
 
@@ -401,6 +431,7 @@ public final class Bot {
     /** It died here: somewhere to keep away from, and a little more caution. */
     public void died(BlockPos where, String cause) {
         TekkitBots.LOG.info("{} died at {} ({}) while {}", name, where, cause, task == null ? "idle" : task.describe());
+        talk.diary("died (" + cause + ") while " + (task == null ? "taking a break" : task.describe()));
         died(where);
     }
 
@@ -417,6 +448,7 @@ public final class Bot {
         if (attacker instanceof EntityPlayer) {
             hitBy.put(attacker.getUniqueID(), entity.world.getTotalWorldTime());
             opinion.merge(attacker.getUniqueID(), -15, (a, b2) -> Math.max(-100, a + b2));
+            talk.note(attacker.getUniqueID(), "hit me once");
             voice.event("hurtByPlayer", attacker.getName());
         }
     }
@@ -528,6 +560,7 @@ public final class Bot {
 
     public BlockPos home() { return memory.place("home", dim()); }
     public void setHome(BlockPos p) {
+        if (home() == null || home().distanceSq(p) > 64) talk.diary("made a home at " + p.getX() + " " + p.getZ());
         memory.place("home", dim(), p);
         entity.setSpawnPoint(p, true);
         Factions fs = Factions.get();
@@ -612,6 +645,7 @@ public final class Bot {
         arrivalCheck = 60;
         if (travelling != null && travelling == dim()) travelling = null;
         if (task != null && !task.crossesDimensions()) task = null;
+        if (arrivedFrom != dim()) { talk.diary("went to " + com.mrmcclean.tekkitbots.travel.Dimensions.displayName(dim())); voice.event("arrived", com.mrmcclean.tekkitbots.travel.Dimensions.displayName(dim())); }
         if (!com.mrmcclean.tekkitbots.travel.Dimensions.allowed(dim())) say("I'm not supposed to be in " + com.mrmcclean.tekkitbots.travel.Dimensions.displayName(dim()) + ". Heading back.");
     }
 
@@ -663,6 +697,8 @@ public final class Bot {
         t.setTag("personality", personality.write());
         t.setTag("memory", memory.write());
         t.setTag("experience", experience.write());
+        t.setTag("talk", talk.write());
+        t.setBoolean("roleGiven", roleGiven);
         if (leader != null) t.setString("leader", leader.toString());
         NBTTagCompound pm = new NBTTagCompound();
         for (Map.Entry<String, Boolean> e : perms.entrySet()) pm.setBoolean(e.getKey(), e.getValue());
@@ -687,6 +723,8 @@ public final class Bot {
         b.personality = Personality.read(t.getCompoundTag("personality"));
         b.memory.read(t.getCompoundTag("memory"));
         b.experience.read(t.getCompoundTag("experience"));
+        b.talk.read(t.getCompoundTag("talk"));
+        b.roleGiven = t.getBoolean("roleGiven");
         if (t.hasKey("leader")) try { b.leader = UUID.fromString(t.getString("leader")); } catch (Exception ignored) {}
         NBTTagCompound pm = t.getCompoundTag("perms");
         for (String k : pm.getKeySet()) b.perms.put(k, pm.getBoolean(k));
