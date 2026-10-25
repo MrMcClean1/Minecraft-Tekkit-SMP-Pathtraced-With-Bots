@@ -331,13 +331,15 @@ public final class PathTracer {
         if (dt > 33.3) perfSlow++;
         if (now - perfStart < 10_000_000_000L) return;
         BetaPT.LOGGER.info(String.format("Perf: %.1f fps (%.2f ms avg, %.1f worst, %d frames over 33 ms) | %s %dx%d scale %.0f%%, trace %.0f blocks, render dist %d"
-                        + " | GPU %s | Vulkan %.2f ms GPU, %.2f ms CPU (send %.2f, trace call %.2f, %s, mob uploads %d), chunks %d sent / %d built | lights %d, mobs %d, bounces %d, reflect %d",
+                        + " | GPU %s | Vulkan %.2f ms GPU, %.2f ms CPU last frame (avg: send %.2f, trace call %.2f, mob record %.2f ms; %s, mob uploads %d), chunks %d sent / %d built | lights %d, mobs %d, bounces %d, reflect %d",
                 perfFrames / ((now - perfStart) / 1e9), perfSum / Math.max(1, perfFrames), perfWorst, perfSlow,
                 vkActive ? "Vulkan" : "OpenGL", width, height, renderScale * 100, maxDist, mc.gameSettings.renderDistanceChunks,
-                stageSummary(), VkBridge.liveGpuMs, VkBridge.liveCpuMs, VkBridge.liveSendMs, VkBridge.liveTraceCallMs, VkBridge.syncMode(), VkBridge.mobUploads, VkBridge.chunksSent, VkBridge.chunksMeshed,
+                stageSummary(), VkBridge.liveGpuMs, VkBridge.liveCpuMs, VkBridge.sumSend / Math.max(1, VkBridge.sumFrames), VkBridge.sumTraceCall / Math.max(1, VkBridge.sumFrames),
+                EntityCapture.dryNanos / 1e6 / Math.max(1, EntityCapture.dryFrames), VkBridge.syncMode(), VkBridge.mobUploads, VkBridge.chunksSent, VkBridge.chunksMeshed,
                 voxels.lightCount, entityCount, bounces, reflections));
         perfStart = now; perfFrames = 0; perfSlow = 0; perfWorst = 0; perfSum = 0;
-        VkBridge.mobUploads = 0;
+        VkBridge.mobUploads = 0; VkBridge.sumTraceCall = 0; VkBridge.sumSend = 0; VkBridge.sumFrames = 0;
+        EntityCapture.dryNanos = 0; EntityCapture.dryFrames = 0;
     }
     public double frameMs;
 
