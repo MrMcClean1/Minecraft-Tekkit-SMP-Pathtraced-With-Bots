@@ -107,6 +107,8 @@ public final class VkBridge {
     /** Main-thread time last frame: handing over chunks, mobs and skins / the whole Vulkan call, ms. */
     public static double liveSendMs, liveCpuMs, liveTraceCallMs;
     public static int mobUploads;
+    /** Averages over the Perf line's 10 seconds (the live values are the last frame only). */
+    public static double sumTraceCall, sumSend; public static int sumFrames;
     private static int sentMobHash, sentMobCount = -1;
 
     private static int mobHash(float[] b, int count, int[] ent) {
@@ -237,6 +239,7 @@ public final class VkBridge {
                 long tt = System.nanoTime();
                 liveGpuMs = (Double) mTrace.invoke(live, params, iparams, lights);
                 liveTraceCallMs = (System.nanoTime() - tt) / 1e6;
+                sumTraceCall += liveTraceCallMs; sumSend += liveSendMs; sumFrames++;
                 @SuppressWarnings("unchecked")
                 Map<String, Object> info = (Map<String, Object>) mInfo.invoke(live);
                 Object m = info.get("meshedThisFrame");

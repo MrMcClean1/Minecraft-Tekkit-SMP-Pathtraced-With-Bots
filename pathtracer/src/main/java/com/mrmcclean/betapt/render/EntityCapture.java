@@ -34,6 +34,10 @@ public final class EntityCapture {
     public static boolean suppressModels;       // true during Beta's real entity pass: boxes are path traced instead
     private static final int MAX_ENTITIES = 256, MAX_BOXES = 4096;
     private static final double MAX_DISTANCE = 160;
+    /** Tile entities (chests, machines) are drawn again each frame to record them: only the ones near, and in front. */
+    private static final double TE_DISTANCE = 48, MOB_DISTANCE = 96;
+    /** Time the record pass took (for the Perf line). */
+    public static long dryNanos; public static int dryFrames;
 
     // this frame's camera, set by PathTracer when it reads Beta's matrices
     private static final double[] viewRows = new double[9];  // rows of the view rotation R
@@ -105,17 +109,23 @@ public final class EntityCapture {
         net.minecraft.client.renderer.tileentity.TileEntityRendererDispatcher.staticPlayerY = oy;
         net.minecraft.client.renderer.tileentity.TileEntityRendererDispatcher.staticPlayerZ = oz;
         net.minecraft.client.renderer.RenderHelper.enableStandardItemLighting();
+        long t0 = System.nanoTime();
         boolean third = mc.gameSettings.thirdPersonView != 0;
+        net.minecraft.util.math.Vec3d look = cam.getLook(partial);
         for (net.minecraft.entity.Entity e : new java.util.ArrayList<>(mc.world.loadedEntityList)) {
             if (e == cam && !third) continue; // you, in first person: your own model would sit in the camera
             double dx = e.posX - ox, dy = e.posY - oy, dz = e.posZ - oz;
-            if (dx * dx + dy * dy + dz * dz > MAX_DISTANCE * MAX_DISTANCE || e.isInvisible()) continue;
+            double d2 = dx * dx + dy * dy + dz * dz;
+            if (d2 > MOB_DISTANCE * MOB_DISTANCE || e.isInvisible()) continue;
+            if (d2 > 24 * 24 && dx * look.x + dy * look.y + dz * look.z < 0) continue; // well behind you
             try { rm.renderEntityStatic(e, partial, false); } catch (Throwable ignored) { endEntity(); }
         }
         for (net.minecraft.tileentity.TileEntity te : new java.util.ArrayList<>(mc.world.loadedTileEntityList)) {
             if (te.isInvalid()) continue;
             double dx = te.getPos().getX() + 0.5 - ox, dy = te.getPos().getY() + 0.5 - oy, dz = te.getPos().getZ() + 0.5 - oz;
-            if (dx * dx + dy * dy + dz * dz > 96 * 96) continue;
+            double d2 = dx * dx + dy * dy + dz * dz;
+            if (d2 > TE_DISTANCE * TE_DISTANCE) continue;
+            if (d2 > 12 * 12 && dx * look.x + dy * look.y + dz * look.z < 0) continue; // behind you
             if (td.getRenderer(te) == null) continue;
             nextKey = System.identityHashCode(te);
             nextBer = true;
@@ -124,6 +134,7 @@ public final class EntityCapture {
             endEntity();
         }
         net.minecraft.client.renderer.RenderHelper.disableStandardItemLighting();
+        dryNanos += System.nanoTime() - t0; dryFrames++;
     }
 
     /** End of Beta's entity pass: hand the list to the next frame. */

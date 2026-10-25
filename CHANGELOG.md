@@ -1,5 +1,12 @@
 # Changelog
 
+
+## 0.1.2
+
+- Path tracer: entities and tile entities far away or behind the camera are no longer re-drawn for capture every frame (mobs past 96 blocks, tile entities past 48). The Perf log line now shows averages for the interval (send, trace call, mob record time, sync mode, mob uploads) instead of a single frame.
+- Path tracer: mob boxes are only re-uploaded when they change.
+- Work in progress (next version): quest pause/roles controls, bot navigation, the door look in huts.
+
 ## v0.1.0 (October 2026)
 
 First public version.
