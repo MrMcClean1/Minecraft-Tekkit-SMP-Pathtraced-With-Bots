@@ -205,6 +205,8 @@ vec4 skinTexel(vec4 meta, float layer, vec3 f, vec3 ln) {
     float u0 = meta.x, v0 = meta.y;
     bool mir = meta.z < 0.0;
     float vScale = abs(meta.z);
+    bool both = vScale > 8.0;                        // a texture of another width: u and v both scaled
+    if (both) vScale -= 8.0;
     int pk = int(meta.w + 0.5);
     float dx = float(pk & 255), dy = float((pk >> 8) & 255), dz = float(pk >> 16);
     float gx = mir ? 1.0 - f.x : f.x;               // mirrored parts swap left and right
@@ -217,7 +219,7 @@ vec4 skinTexel(vec4 meta, float layer, vec3 f, vec3 ln) {
     else if (ln.y > 0.0)   uv = vec2(u0 + dz + dx + gx * dx, v0 + f.z * dz);
     else if (ln.z < 0.0)   uv = vec2(u0 + dz + gx * dx,      v0 + dz + f.y * dy);
     else                   uv = vec2(u0 + 2.0 * dz + dx + (1.0 - gx) * dx, v0 + dz + f.y * dy);
-    uv.y *= vScale;
+    if (both) uv *= vScale; else uv.y *= vScale;
     ivec2 px = clamp(ivec2(floor(uv)), ivec2(0), ivec2(63, 63));
     return texelFetch(uSkins, ivec3(px, int(layer)), 0);
 }

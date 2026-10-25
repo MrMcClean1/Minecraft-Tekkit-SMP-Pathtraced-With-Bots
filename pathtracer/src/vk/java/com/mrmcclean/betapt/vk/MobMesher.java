@@ -54,6 +54,8 @@ final class MobMesher {
             double[] a = invert(r0, r1, r2); // local -> world axes
             boolean mir = b[o + 22] < 0; // the mirror slot: the row scale, negative for a mirrored part
             float vScale = Math.abs(b[o + 22]);
+            boolean both = vScale > 8; // a texture of another width (a double chest): u and v both scaled
+            if (both) vScale -= 8;
             int packed = Math.round(b[o + 23]);
             float dx = packed & 255, dy = (packed >> 8) & 255, dz = packed >> 16, u0 = b[o + 20], v0 = b[o + 21];
             int skin = layer >= 0 ? Math.round(layer) + 1 : 0;
@@ -77,7 +79,7 @@ final class MobMesher {
                     else if (ln[1] > 0) { u = u0 + dz + dx + gx * dx; v = v0 + fz * dz; }
                     else if (ln[2] < 0) { u = u0 + dz + gx * dx; v = v0 + dz + fy * dy; }
                     else { u = u0 + 2 * dz + dx + (1 - gx) * dx; v = v0 + dz + fy * dy; }
-                    uv[c][0] = u; uv[c][1] = v * vScale;
+                    uv[c][0] = both ? u * vScale : u; uv[c][1] = v * vScale;
                 }
                 // face normal back into the world: transpose of the inverse axes, as the OpenGL tracer
                 float nx = r0[0] * ln[0] + r1[0] * ln[1] + r2[0] * ln[2];
