@@ -52,3 +52,17 @@ Also still to do:
 - **Navigation:** flee toward home or teammates instead of in a straight line, pillar up when cornered, and recover better from water and holes.
 - Clearer **base protection** messages: a bot says why it won't break something (a claim, or a player's block).
 - **Older bases:** mark blocks placed before the mod was installed as the base owner's, so bot protection covers older bases. For example, a command that claims everything inside a selected area.
+
+## 4. Bots that learn and adapt
+
+Goal: bots get better the longer a world runs, and each one adapts to its players. All of this runs without retraining the model; Ollama is only asked to explain and propose, and the game's own outcomes decide what sticks. What exists to build on: `Experience` (danger spots, players' favourite requests, small personality nudges), `Talk` (notes on each player, and the diary) and `Memory` (places).
+
+- **An outcome log.** Every task a bot tries is logged with what it was, how it went about it, whether it worked, how long it took, and why it failed (died, lost the path, no tool, a protected block). Kept per bot, plus a team log shared by bots on the same side.
+- **Learned choices.** For each goal (get iron, reach the Nether, build a shelter) the bot keeps success rates for each way of doing it: mine at a given depth or trade for it, an old portal or a new one, this recipe or that one. It picks the best one most of the time and tries the others now and then (a simple bandit, such as UCB), so it keeps learning and doesn't get stuck on its first habit.
+- **Lessons in words.** After a death, a failed task or a player correcting it, the model writes a one-line lesson ("lava pockets around y 11 west of base: carry a water bucket"). The lesson is tied to a place, an item or a player. When a similar situation comes up, the most relevant lessons go into the prompt. Rank them by keyword match first, or with an Ollama embedding model such as `nomic-embed-text` if it's installed. A lesson is kept only if things go better after it; otherwise it fades and is dropped.
+- **Learning from its own successes.** Successful situation-to-plan pairs are kept and used as examples in the planning prompt (section 2), so a small model copies what worked in this world.
+- **Learning from players.** Thanks, "good bot" or "bad bot", corrections ("not that chest", "don't dig near the house") and repeated requests change how the bot behaves toward that player. Corrections become standing rules, kept in that player's notes.
+- **Shared knowledge.** What one bot learns (danger spots, portal locations, which approaches work) is shared with its teammates. Optionally, export it to a file so a new world or server starts smarter.
+- **Limits.** Everything learned is capped in size, fades over time, and can be cleared (`/bot forget <name> lessons`). Nothing learned can override protection, claims, PvP rules or player permissions.
+- **Measure it.** Track quest progress per hour, deaths, failed tasks and how often players correct a bot, across long runs. Add a long `BotTest` run that compares a fresh bot with one that has learned, so "it learns" is shown by numbers, not assumed.
+- **Later (optional, PC only).** Export the logs as a dataset to fine-tune a small LoRA for the local model. This is too heavy for the Pi, and only worth it once the steps above show what's useful.
