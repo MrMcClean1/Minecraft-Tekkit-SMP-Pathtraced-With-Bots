@@ -40,7 +40,10 @@ public final class Chat {
      * Other bots in range hear it as they'd hear a player (hearable: false for answers to another bot, so two bots
      * don't talk to each other forever).
      */
-    public static void say(Bot b, String msg, boolean hearable) {
+    public static void say(Bot b, String msg, boolean hearable) { say(b, msg, hearable, null); }
+
+    /** As above; replyTo (the player it's answering) hears it however far away they are. */
+    public static void say(Bot b, String msg, boolean hearable, EntityPlayer replyTo) {
         if (b.entity == null || msg == null || msg.isEmpty()) return;
         ITextComponent line = new TextComponentTranslation("chat.type.text", b.entity.getDisplayName(), msg);
         net.minecraft.server.MinecraftServer s = BotManager.INSTANCE.server();
@@ -48,7 +51,7 @@ public final class Chat {
         int r = BotConfig.botProximity ? BotConfig.botChatRadius : -1;
         for (EntityPlayerMP p : s.getPlayerList().getPlayers()) {
             if (BotManager.INSTANCE.isBot(p)) continue;
-            if (r > 0 && (p.dimension != b.entity.dimension || p.getDistance(b.entity) > r)) continue;
+            if (r > 0 && p != replyTo && (p.dimension != b.entity.dimension || p.getDistance(b.entity) > r)) continue;
             p.sendMessage(line);
         }
         TekkitBots.LOG.info("<{}> {}", b.name, msg);
@@ -122,24 +125,47 @@ public final class Chat {
             deliver(from, e.getComponent());
             from.sendMessage(e.getComponent());
         }
-        String msg = e.getMessage();
+        route(from, e.getMessage());
+    }
+
+    /** Who hears a player's line, and each of them hears it. */
+    public static void route(EntityPlayerMP from, String msg) {
         // who's being talked to: named bots, or everyone nearby
         List<Bot> near = new ArrayList<>(), named = new ArrayList<>();
         String low = msg.toLowerCase(Locale.ROOT);
         for (Bot b : BotManager.INSTANCE.all()) {
             if (b.entity == null) continue;
-            if (mentions(low, b.name.toLowerCase(Locale.ROOT))) named.add(b);
+            String bn = b.name.toLowerCase(Locale.ROOT);
+            // "get wood for Cody" talks to someone else about Cody
+            boolean onlyAsRecipient = Pattern.compile("\\b(for|to|with|from)\\s+" + Pattern.quote(bn) + "\\b").matcher(low).find()
+                    && !Pattern.compile("(^|[,.!?]\\s*)" + Pattern.quote(bn) + "\\b").matcher(low).find();
+            if (mentions(low, bn) && !onlyAsRecipient) named.add(b);
             else if (b.entity.dimension == from.dimension && b.entity.getDistance(from) <= BotConfig.hearingRadius) near.add(b);
         }
-        boolean everyone = low.matches(".*\\b(everyone|everybody|all of you|bots|guys|team|y'all|yall)\\b.*");
+        // "2 farm wood", "the other 2 go mining": that many of the bots in earshot
+        Matcher g = GROUP.matcher(low.trim());
+        if (named.isEmpty() && g.matches() && near.size() > 0) {
+            boolean other = g.group(1) != null;
+            int n = number(g.group(2));
+            near.sort(Comparator.comparingDouble(b -> b.entity.getDistance(from)));
+            long now = BotManager.INSTANCE.ticks;
+            List<Bot> pick = new ArrayList<>();
+            for (Bot b : near) if (pick.size() < n && (!other || now - b.lastGroupOrder > 20 * 60)) pick.add(b);
+            for (Bot b : near) if (pick.size() < n && !pick.contains(b)) pick.add(b);
+            for (Bot b : pick) { b.lastGroupOrder = now; hear(b, from, g.group(3), true); }
+            return;
+        }
+        boolean everyone = low.matches(".*\\b(everyone|everybody|all of you|bots|guys|team|y'all|yall|you all|you guys)\\b.*");
         List<Bot> to = !named.isEmpty() ? named : everyone ? near : near.size() == 1 ? near : nearest(near, from);
         boolean direct = !named.isEmpty() || near.size() == 1;
         for (Bot b : to) {
             String text = msg;
-            for (Bot x : named) text = text.replaceAll("(?i)\\b" + Pattern.quote(x.name) + "\\b[,:]?", " ");
+            for (Bot x : named) text = text.replaceAll("(?i)(?<!for |to |with |from )\\b" + Pattern.quote(x.name) + "\\b[,:]?", " ");
             hear(b, from, text.trim(), direct || everyone);
         }
     }
+
+    private static final Pattern GROUP = Pattern.compile("(?:the\\s+)?(other\\s+)?(\\d+|one|two|three|four|five)\\s+(?:of you\\s+|of yall\\s+|people\\s+|guys\\s+|bots\\s+)?(?:should\\s+|can\\s+|go\\s+and\\s+)?((?:go|farm|chop|cut|get|gather|collect|mine|dig|build|explore|guard|follow|hunt|fetch|bring|grab|find|make|craft|smelt|stay|come)\\b.*)");
 
     private static List<Bot> nearest(List<Bot> l, EntityPlayer p) {
         Bot best = null;
@@ -154,7 +180,9 @@ public final class Chat {
     /** True while running an action the model chose (so an action it words oddly doesn't go back to the model). */
     static boolean fromModel;
 
-    private static final Pattern NUM_ITEM = Pattern.compile("(\\d+|a|an|some|one|two|three|four|five|six|eight|ten|sixteen|a stack of|a few)\\s+(.+)");
+    private static final Pattern NUM_ITEM = Pattern.compile("(\\d+|a lot of|lots of|a bunch of|plenty of|loads of|a stack of|a few|a|an|some|more|one|two|three|four|five|six|eight|ten|sixteen)\\s+(.+)");
+    /** Words around an item name that aren't part of it ("get some wood guys", "a lot of wood for Cody"). */
+    private static final Pattern FILLER = Pattern.compile("\\b(guys|everyone|everybody|all of you|you all|y'all|yall|folks|team|bots|please|pls|plz|thanks|now|right now|asap|real quick|quickly|for me|to me|for us|me|too|as well)\\b");
 
     /** One bot hears one message. */
     public static void hear(Bot b, EntityPlayerMP from, String text, boolean addressed) {
@@ -180,6 +208,18 @@ public final class Chat {
         if (has(t, "stay here", "wait here", " stay ", " wait ", "hold position")) { b.stayAt = b.body.feet(); order(b, new Bot.Order(Bot.Order.Kind.STAY, who)); v.reply(from, "stay"); return; }
         if (has(t, "come here", "come to me", "over here", "get over here", " come ")) { order(b, new Bot.Order(Bot.Order.Kind.COME, who)); v.reply(from, "come"); return; }
         if (has(t, "go home", "head home")) { order(b, new Bot.Order(Bot.Order.Kind.HOME, who)); v.reply(from, b.home() == null ? "nohome" : "ok"); return; }
+        if (has(t, "protect me", "guard me", "defend me", "cover me", "watch my back", "keep me safe", "be my bodyguard", "protect us")) {
+            order(b, new Bot.Order(Bot.Order.Kind.FOLLOW, who)); b.leader = who; v.say(pick(b, "I've got your back.", "Sticking close. Nothing gets past me.", "On guard.")); return;
+        }
+        // jobs said as things to go and do: "go mining", "farm wood", "chop some trees"
+        if (has(t, "go mining", "start mining", "go mine", "go dig", "go digging", "mine some ore", "dig for ore")) {
+            Bot.Order o = new Bot.Order(Bot.Order.Kind.OBTAIN, who); o.want = Want.of(net.minecraft.init.Items.COAL); o.count = b.body.count(o.want) + 16; o.deliver = false;
+            order(b, o); v.say(pick(b, "Heading down to mine.", "Off to the mines.", "I'll go dig some ore.")); return;
+        }
+        if (has(t, "farm wood", "chop wood", "cut wood", "chop trees", "chop some trees", "cut trees", "cut down trees", "lumberjack", "get wood", "gather wood", "collect wood", "harvest wood", "chop some wood", "cut some wood", "punch trees", "punch some trees")) {
+            Bot.Order o = new Bot.Order(Bot.Order.Kind.OBTAIN, recipient(b, t, from)); o.want = Want.ore("logWood"); o.count = amount(t, 16); o.deliver = true;
+            order(b, o); v.reply(from, "obtain", o.count + " wood"); return;
+        }
         if (has(t, "help me", " help ", "save me", "i'm being attacked", "im being attacked")) { order(b, new Bot.Order(Bot.Order.Kind.HELP, who)); v.reply(from, "help"); return; }
         if (has(t, "build a house", "build a home", "build a shelter", "build a hut", "build a base", "make a house", "build yourself")) { order(b, new Bot.Order(Bot.Order.Kind.BUILD, who)); v.reply(from, "ok"); return; }
         if (has(t, " explore", "go exploring", "scout")) { order(b, new Bot.Order(Bot.Order.Kind.EXPLORE, who)); v.reply(from, "ok"); return; }
@@ -234,6 +274,7 @@ public final class Chat {
             ModelChat.phrase(b, from, text, "The player's next quest: " + next, "Your next quest: " + next + ".", next.substring(1, Math.max(1, next.indexOf('"', 1))));
             return;
         }
+        if (has(t, "working on", "what are you up to", "what are you all doing", "what are yall doing")) { v.say(statusLine(b)); return; }
         if (has(t, "what are you doing", "whats up", "what's up", "status", "what you doing", "you doing")) { v.say(statusLine(b)); return; }
         if (has(t, "what do you have", "inventory", "what have you got", "whatcha got")) { v.say(inventoryLine(b)); return; }
         if (has(t, " quest", "progress", "what are you working on")) { v.say(QuestBook.summary(b.entity)); return; }
@@ -246,11 +287,17 @@ public final class Chat {
             int n = 1;
             Matcher nm = NUM_ITEM.matcher(rest);
             if (nm.matches()) { n = number(nm.group(1)); rest = nm.group(2); }
-            rest = rest.replaceAll("\\b(for me|please|pls|plz|thanks|now|to me|me)\\b", "").trim();
+            UUID forWho = recipient(b, rest, from);
+            rest = rest.replaceAll("\\bfor\\s+\\w+\\s*$", " ");
+            rest = FILLER.matcher(rest).replaceAll(" ").replaceAll("\\s+", " ").trim();
+            Matcher nm2 = NUM_ITEM.matcher(rest);
+            if (n == 1 && nm2.matches()) { n = number(nm2.group(1)); rest = nm2.group(2).trim(); }
             Want w = ItemNames.find(rest);
             if (w == null) { v.reply(from, "unknownItem", rest); return; }
             boolean give = verb.equals("give me") || verb.startsWith("can i") || verb.startsWith("could i") || verb.startsWith("i need") || verb.startsWith("i want");
-            boolean deliver = give || verb.contains("me") || verb.startsWith("bring") || verb.startsWith("fetch") || rest.matches(".*\\bfor me\\b.*");
+            // a player asking means they want it (bots asking each other keep it, unless they say "me")
+            boolean deliver = give || verb.contains("me") || verb.startsWith("bring") || verb.startsWith("fetch") || !forWho.equals(who)
+                    || !BotManager.INSTANCE.isBot(from) && !t.contains("for yourself") && !t.contains("keep it");
             if (op < -40) { v.reply(from, "refuse"); return; }
             if (give && b.body.count(w) > 0) {
                 Bot.Order o = new Bot.Order(Bot.Order.Kind.GIVE, who); o.want = w; o.count = Math.min(n, b.body.count(w));
@@ -259,7 +306,7 @@ public final class Chat {
                 return;
             }
             if (!w.example.isEmpty() && !BotManager.INSTANCE.isBot(from)) b.experience.wasAsked(who, w.example.getItem().getRegistryName() + ":" + w.example.getMetadata());
-            Bot.Order o = new Bot.Order(Bot.Order.Kind.OBTAIN, who); o.want = w; o.count = n; o.deliver = deliver;
+            Bot.Order o = new Bot.Order(Bot.Order.Kind.OBTAIN, forWho); o.want = w; o.count = n; o.deliver = deliver;
             order(b, o);
             v.reply(from, "obtain", n + " " + w.name());
             return;
@@ -313,6 +360,27 @@ public final class Chat {
         if (b.task != null && b.task.priority < 90) { b.task.stop(b); b.task = null; }
     }
 
+    /** "for Cody": who it's for (a player or bot by name), else whoever asked. */
+    static UUID recipient(Bot b, String t, EntityPlayerMP from) {
+        Matcher m = Pattern.compile("\\bfor\\s+(\\w+)").matcher(t);
+        while (m.find()) {
+            String n = m.group(1);
+            if (n.equals("me") || n.equals("us") || n.equals("yourself")) continue;
+            Bot o = BotManager.INSTANCE.byName(n);
+            if (o != null && o.entity != null) return o.uuid;
+            EntityPlayerMP p = BotManager.INSTANCE.server().getPlayerList().getPlayerByUsername(n);
+            if (p != null) return p.getUniqueID();
+        }
+        return from.getUniqueID();
+    }
+
+    private static int amount(String t, int dflt) {
+        Matcher m = Pattern.compile("\\b(\\d+)\\b").matcher(t);
+        if (m.find()) return number(m.group(1));
+        if (t.matches(".*\\b(a lot|lots|a bunch|plenty|loads)\\b.*")) return 32;
+        return dflt;
+    }
+
     static boolean has(String text, String... any) {
         for (String a : any) if (text.contains(a)) return true;
         return false;
@@ -323,7 +391,9 @@ public final class Chat {
             case "a": case "an": case "one": return 1;
             case "two": return 2; case "three": return 3; case "four": return 4; case "five": return 5; case "six": return 6;
             case "eight": return 8; case "ten": return 10; case "sixteen": return 16; case "a stack of": return 64;
-            case "some": case "a few": return 4;
+            case "a few": return 4;
+            case "some": case "more": return 16;
+            case "a lot of": case "lots of": case "a bunch of": case "plenty of": case "loads of": return 32;
             default: try { return Math.max(1, Math.min(576, Integer.parseInt(w))); } catch (NumberFormatException e) { return 1; }
         }
     }
@@ -425,10 +495,10 @@ public final class Chat {
         public int queued() { return queue.size(); }
         public void dropAfter(int n) { while (queue.size() > n) queue.pollLast(); }
 
-        void later(String text, int delay) { queue.addLast(new Object[]{BotManager.INSTANCE.ticks + delay, text, !answeringBot}); }
+        void later(String text, int delay) { queue.addLast(new Object[]{BotManager.INSTANCE.ticks + delay, text, !answeringBot, to}); }
 
         public void tick(long now) {
-            while (!queue.isEmpty() && (long) queue.peekFirst()[0] <= now) { Object[] q = queue.pollFirst(); Chat.say(b, (String) q[1], (Boolean) q[2]); }
+            while (!queue.isEmpty() && (long) queue.peekFirst()[0] <= now) { Object[] q = queue.pollFirst(); Chat.say(b, (String) q[1], (Boolean) q[2], (EntityPlayer) q[3]); }
             // now and then, a remark
             if (BotConfig.chattiness > 0 && now % 1200 == (b.uuid.hashCode() & 1023) && b.rand.nextInt(100) < BotConfig.chattiness * b.personality.chatty) idle();
         }

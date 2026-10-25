@@ -46,6 +46,7 @@ public final class Basic {
             EntityPlayer t = b.entity.world.getPlayerEntityByUUID(who);
             if (t == null) { b.keys.clear(); return age > 200 ? fail("lost them") : Status.RUNNING; }
             double d = b.entity.getDistance(t);
+            double dist = this.dist + (Math.abs(b.uuid.hashCode()) % 3) * 0.9; // several followers spread out instead of piling onto you
             if (d > 48) {
                 // too far to walk: a player would ask for a teleport; bots only walk, so go as far as the path goes
             }

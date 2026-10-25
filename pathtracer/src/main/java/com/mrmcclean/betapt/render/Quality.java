@@ -56,6 +56,8 @@ public enum Quality {
     private static long settleUntil, measureUntil;
     private static int frames;
     private static String last = "";
+    private static Quality prev;
+    private static double prevFps;
 
     public static boolean autoRunning() { return trying != null; }
     /** What Auto last found, for the button ("" before it has run). */
@@ -64,6 +66,7 @@ public enum Quality {
     /** Starts Auto: the levels are tried from Very High down, about 3 seconds each, while you play or look on. */
     public static void startAuto(PathTracer pt) {
         trying = VERY_HIGH;
+        prev = null; prevFps = 0;
         trying.apply(pt);
         settleUntil = System.nanoTime() + 1_200_000_000L; // FSR, the denoiser and the GPU copy settle first
         measureUntil = 0;
@@ -86,7 +89,21 @@ public enum Quality {
         double fps = frames / 2.5;
         Quality q = trying;
         boolean good = fps >= TARGET_FPS - 3; // a few frames of slack: the measurement wobbles
+        // a lower level that isn't really faster: something else holds the frame rate back (the CPU, the world,
+        // another program on the GPU), so a lower picture would only look worse. Keep the level above.
+        if (!good && prev != null && fps < prevFps * 1.1) {
+            trying = null;
+            prev.apply(pt);
+            last = prev.label + ", " + Math.round(prevFps) + " fps";
+            com.mrmcclean.betapt.config.PtSettings.save();
+            if (mc.ingameGUI != null)
+                mc.ingameGUI.getChatGUI().printChatMessage(new net.minecraft.util.text.TextComponentString("Path tracer quality: " + prev.label + " (" + Math.round(prevFps)
+                        + " fps; lower levels weren't faster, so the frame rate is held back by something other than the tracer: see latest.log Perf lines)"));
+            prev = null;
+            return;
+        }
         if (!good && q.ordinal() > 0) {
+            prev = q; prevFps = fps;
             trying = values()[q.ordinal() - 1];
             trying.apply(pt);
             settleUntil = now + 1_200_000_000L;

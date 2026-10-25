@@ -69,6 +69,8 @@ Say it in chat near a bot, or start with its name ("Ash, ..."). "Everyone" talks
 | `what did you do today?` / `yesterday?` | its day: quests, finds, trips, deaths, trades, how much it mined and crafted |
 | `you're our miner` (lumberjack, builder, explorer, fighter, trader) | takes that job: it puts time into it between quests |
 | `be quieter`, `be braver`, `be careful`, `be generous` | adjusts its manner |
+| `2 farm wood`, `the other 2 go mining`, `everyone get some wood` | that many of the bots near you take it on |
+| `get a lot of wood for Cody`, `protect me`, `what are you all working on?` | fetches for someone else, guards you, tells you |
 | `stop` | drops its orders |
 | `thanks`, `good job` / `bad bot` | it likes you a little more / less |
 

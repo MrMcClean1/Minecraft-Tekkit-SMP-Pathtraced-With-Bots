@@ -84,7 +84,7 @@ public final class ItemNames {
     /** "ore:name", "food", or "mod:item[:meta]". */
     public static Want parse(String spec) {
         if (spec.startsWith("ore:")) { Want w = Want.ore(spec.substring(4)); return w.example.isEmpty() ? null : w; }
-        if (spec.equals("food")) return null;
+        if (spec.equals("food")) return Want.food();
         String[] p = spec.split(":");
         Item it = ForgeRegistries.ITEMS.getValue(new net.minecraft.util.ResourceLocation(p[0], p.length > 1 ? p[1] : p[0]));
         if (it == null || it == net.minecraft.init.Items.AIR) return null;

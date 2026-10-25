@@ -41,6 +41,13 @@ public final class Want implements Predicate<ItemStack> {
 
     public static Want of(Item item) { return of(new ItemStack(item)); }
 
+    /** Anything good to eat, planned for as cooked beef (hunt a cow, cook it). */
+    public static Want food() {
+        return new Want(x -> x.getItem() instanceof net.minecraft.item.ItemFood && x.getItem() != net.minecraft.init.Items.ROTTEN_FLESH
+                && x.getItem() != net.minecraft.init.Items.SPIDER_EYE && x.getItem() != net.minecraft.init.Items.POISONOUS_POTATO,
+                new ItemStack(net.minecraft.init.Items.COOKED_BEEF), "food");
+    }
+
     public static Want ore(String name) {
         java.util.List<ItemStack> l = OreDictionary.getOres(name, false);
         ItemStack ex = l.isEmpty() ? ItemStack.EMPTY : l.get(0).copy();
