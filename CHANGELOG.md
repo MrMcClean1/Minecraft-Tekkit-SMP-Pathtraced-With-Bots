@@ -16,6 +16,7 @@ First public version.
 - **Fog:** starts at 1.12's distance.
 - **Keys:** keys that clash with another mod's move to free ones at first start.
 - **The window:** a normal window that fills the screen.
+- **Performance:** Vulkan no longer re-sends the mob mesh when nothing moved (each send waits for the GPU's last frame); Auto quality stops lowering the picture when a lower level isn't faster; the Perf line in latest.log now splits the CPU time (send, trace call, GL/Vulkan sync mode, mob uploads).
 - **Full pack test on the RX 7900 XT:** 42 passed, 0 failed over 22,547 block states from 78 mods, 11 dimensions, menus, keys and presets. The gallery's colour check no longer flags purple blocks (purple wool, magenta shulker boxes) as missing textures, or blocks Minecraft's own picture hadn't drawn yet.
 - **Fixes from the full test:** blocks that can't make their tile entity bare (Project Red's machines) are left out of the gallery; a Galacticraft laser turret placed without an owner crashed the server (the gallery now leaves out blocks that can't be saved bare), and Project Red machines printed an error every frame while being read.
 - **The pack test:** start-up, a block gallery compared with Minecraft's renderer, lights, mobs and tile entities, menus at every GUI scale, key clashes, presets, and every dimension.
@@ -40,6 +41,7 @@ First public version.
 - **Learning:** how each way of getting things went, danger spots, what each player keeps asking for, personality drift, and shared team knowledge.
 - **Factions, claims and anti-grief:** player-placed blocks are protected, there's a rollback log, and each bot has permissions.
 - **An optional local AI model for chat:** Ollama or LM Studio, `qwen3.5:9b` by default. It's on in single player, and bots fall back to scripts when it isn't there. Actions the model picks only run when the player's words point at them.
+- **Chat from playing it:** loose wording ("get some wood guys", "a lot of wood for Cody"), group orders ("2 farm wood", "the other 2 go mining"), "protect me", "what are you all working on?"; requests from players are brought to them; a bot answering you by name is heard however far away it is; the model no longer addresses itself or makes up coordinates; followers spread out instead of piling onto you; "Something to eat" takes any food.
 - **Talking:** answers to "how do I make X?", "what should I do next?" and "what did you do today?" from the pack's own data and the bot's diary; jobs ("you're our miner") and manner ("be quieter") given in chat; with the model, memory of the conversation and of each player, reactions to events in the bot's own voice, and a language filter.
 - **A server model setup for multiplayer and the Raspberry Pi:** off until enabled. `qwen3.5:2b-q4_K_M` in about 2–2.5 GB, one request at a time, players first, a cap per player, a short queue, and a shared prompt that model servers can reuse.
 - **Scaling settings** for servers and the Raspberry Pi.

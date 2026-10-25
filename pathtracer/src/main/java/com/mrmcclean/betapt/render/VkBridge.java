@@ -105,7 +105,27 @@ public final class VkBridge {
     /** Chunks whose triangles Vulkan finished (on its worker thread) and put in the scene last frame. */
     public static int chunksMeshed;
     /** Main-thread time last frame: handing over chunks, mobs and skins / the whole Vulkan call, ms. */
-    public static double liveSendMs, liveCpuMs;
+    public static double liveSendMs, liveCpuMs, liveTraceCallMs;
+    public static int mobUploads;
+    private static int sentMobHash, sentMobCount = -1;
+
+    private static int mobHash(float[] b, int count, int[] ent) {
+        if (b == null) return 0;
+        int h = count;
+        int n = Math.min(b.length, count * 16);
+        for (int i = 0; i < n; i++) h = h * 31 + Float.floatToIntBits(b[i]);
+        if (ent != null) for (int i = 0; i < Math.min(ent.length, count); i++) h = h * 31 + ent[i];
+        return h;
+    }
+
+    /** "GPU semaphores" or "CPU wait": how OpenGL and Vulkan hand frames over. */
+    public static String syncMode() {
+        String i = liveInfo == null ? "" : liveInfo;
+        int k = i.indexOf("sync=");
+        if (k < 0) return "?";
+        int e = i.indexOf(',', k);
+        return i.substring(k + 5, e < 0 ? Math.min(i.length(), k + 25) : e).replace("}", "");
+    }
     // chunks are only copied here; the triangles are made on Vulkan's own worker thread
     private static final int CHUNKS_PER_FRAME = 256;
 
@@ -157,7 +177,10 @@ public final class VkBridge {
                     sentSkins = 0;
                 }
                 if (skinPx != null) { if (skinPx.length > 0) mSetSkins.invoke(live, skinPx, skinPx.length / (64 * 64)); sentSkins = skins; }
-                mSetMobs.invoke(live, mobBoxes, mobCount, mobEntity);
+                // mobs: only when something moved (a still scene of chests and machines needs no new mob mesh,
+                // and rewriting it makes the CPU wait for the GPU's last frame)
+                int mh = mobHash(mobBoxes, mobCount, mobEntity);
+                if (mh != sentMobHash || mobCount != sentMobCount) { mSetMobs.invoke(live, mobBoxes, mobCount, mobEntity); sentMobHash = mh; sentMobCount = mobCount; mobUploads++; }
                 voxels.readsWanted = System.nanoTime();
                 boolean fast = PathTracer.INSTANCE.fastLeaves;
                 if (fast != sentFastLeaves) { // leaves are meshed solid or see-through: mesh every chunk again
@@ -211,7 +234,9 @@ public final class VkBridge {
                 liveSendMs = (System.nanoTime() - t0) / 1e6;
                 int[][] tiles = AnimatedTiles.poll(mc); // water, lava, portals: keep Vulkan's copy of the atlas moving
                 if (tiles != null) mSetTiles.invoke(live, tiles[0], tiles[1]);
+                long tt = System.nanoTime();
                 liveGpuMs = (Double) mTrace.invoke(live, params, iparams, lights);
+                liveTraceCallMs = (System.nanoTime() - tt) / 1e6;
                 @SuppressWarnings("unchecked")
                 Map<String, Object> info = (Map<String, Object>) mInfo.invoke(live);
                 Object m = info.get("meshedThisFrame");

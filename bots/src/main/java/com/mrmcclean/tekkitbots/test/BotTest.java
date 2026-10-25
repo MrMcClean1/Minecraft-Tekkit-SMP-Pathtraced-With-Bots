@@ -482,6 +482,31 @@ public final class BotTest {
         talkStep("\"how do I make a bucket?\" answered from the recipes", "how do I make a bucket?", l -> l.contains("Iron Ingot"));
         talkStep("\"what should I do next?\" names your next quest", "what should I do next?", l -> l.contains("next quest") || l.contains("every quest"));
         talkStep("\"what did you do today?\" from its diary", "what did you do today?", l -> l.startsWith("Today I") || l.startsWith("Not much"));
+        check("loose wording: \"get some wood guys\", \"a lot of wood for Cody\"", () -> {
+            for (Bot x : new Bot[]{a, b, c}) { clear(x); x.entity.connection.setPlayerLocation(host.posX + 2 + x.hashCode() % 3, host.posY, host.posZ + 1, 0, 0); }
+            Chat.route(host, "Get some wood guys");
+            boolean all = true;
+            for (Bot x : new Bot[]{a, b, c}) { Bot.Order o = x.orders.peek(); if (o == null || o.kind != Bot.Order.Kind.OBTAIN || !o.want.test(new ItemStack(Blocks.LOG)) || !o.deliver) all = false; }
+            for (Bot x : new Bot[]{a, b, c}) clear(x);
+            say(a, "gather a lot of wood for " + b.name);
+            Bot.Order o = a.orders.peek();
+            boolean forB = o != null && o.count == 32 && o.from.equals(b.uuid) && o.deliver;
+            clear(a);
+            looseDetail = "everyone got it: " + all + ", 32 for " + b.name + ": " + forB;
+            return all && forB;
+        }, () -> looseDetail);
+        check("group orders: \"2 farm wood\", \"the other 1 go mining\"", () -> {
+            for (Bot x : new Bot[]{a, b, c}) { clear(x); x.lastGroupOrder = -100000; }
+            Chat.route(host, "2 farm wood");
+            int wood = 0;
+            for (Bot x : new Bot[]{a, b, c}) { Bot.Order o = x.orders.peek(); if (o != null && o.want != null && o.want.test(new ItemStack(Blocks.LOG))) wood++; }
+            Chat.route(host, "the other 1 go mining with a pickaxe");
+            int mining = 0;
+            for (Bot x : new Bot[]{a, b, c}) for (Bot.Order o : x.orders) if (o.want != null && o.want.test(new ItemStack(Items.COAL))) mining++;
+            for (Bot x : new Bot[]{a, b, c}) clear(x);
+            looseDetail = wood + " on wood, " + mining + " mining";
+            return wood == 2 && mining == 1;
+        }, () -> looseDetail);
         check("a job given in chat", () -> {
             say(a, "you're our miner");
             boolean ok = a.personality.role == com.mrmcclean.tekkitbots.Personality.Role.MINER && a.roleGiven;
@@ -519,6 +544,7 @@ public final class BotTest {
         }
     }
 
+    private static String looseDetail = "";
     private static String plannerDetail = "", dimDetail = "", bossDetail = "", trackText = "", helpQuest;
     private static net.minecraft.entity.EntityLivingBase boss;
     private static boolean bossFled;

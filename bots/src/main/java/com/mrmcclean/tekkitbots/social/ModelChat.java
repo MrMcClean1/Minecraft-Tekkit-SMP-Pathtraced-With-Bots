@@ -22,6 +22,7 @@ public final class ModelChat {
     static final String SHARED_SYSTEM = "You play a character in a Minecraft 1.12.2 Tekkit modpack world (IndustrialCraft 2 Classic, BuildCraft, "
             + "Galacticraft, Thaumcraft, ProjectE, Twilight Forest, Aether and more). You talk in the game's chat like a friendly human player: "
             + "one short casual sentence, at most 20 words, no emojis, no quotation marks, never say you are an AI. "
+            + "Talk to the player, never to yourself or about yourself in the third person, and don't make up coordinates. "
             + "If the player's message points back at the recent chat (it, that, the stuff), answer about what was said there, using what you are doing and carrying. "
             + "Then on a new line write ACTION: and exactly one of: none, follow, stay, come, home, explore, build, sleep, team, "
             + "bring <count> <item>, get <count> <item>, give <count> <item>. Choose none for small talk and questions; only pick an action when the player clearly asks you to do it.";
@@ -79,6 +80,8 @@ public final class ModelChat {
         if (i >= 0) { say = answer.substring(0, i).trim(); action = answer.substring(i + 7).trim().toLowerCase(Locale.ROOT); }
         say = say.split("\n")[0].trim();
         if (say.startsWith(botName + ":")) say = say.substring(botName.length() + 1).trim();
+        // "Got it Cody, ..." from Cody: drop its own name
+        say = say.replaceAll("(?i)^((?:ok|okay|got it|sure|alright|yes|yeah)[ ,!]*)" + java.util.regex.Pattern.quote(botName) + "[,!.]?\\s*", "$1").trim();
         if (say.length() > 200) say = say.substring(0, 200);
         action = action.split("\n")[0].replaceAll("[^a-z0-9 ]", "").trim();
         if (action.isEmpty()) action = "none";
@@ -177,7 +180,7 @@ public final class ModelChat {
             case "team": return any(t, "team", "faction", "join", "together", "partner", "group");
             case "role": return any(t, "job", "role", "you're our", "youre our", "be our", "you can be", "in charge of");
             case "bring": case "get": case "give":
-                return action.split(" ").length >= 3 && any(t, "need", "out of", "want", "give", "bring", "get ", "have any", "lend", "spare", "short on", "ran out", "could use", "low on");
+                return action.split(" ").length >= 3 && any(t, "need", "out of", "want", "give", "bring", "get ", "have any", "lend", "spare", "short on", "ran out", "could use", "low on", "farm", "chop", "gather", "collect", "mine ", "grab", "fetch");
             default: return false;
         }
     }

@@ -76,6 +76,8 @@ public final class Bot {
     public boolean roleGiven;
     /** The last thing it said out loud. */
     public volatile String lastLine = "";
+    /** When it last took a share of a group order ("2 of you farm wood"). */
+    public long lastGroupOrder = -100000;
     private long lastRoleJob = -100000, lastLowHealth;
     public BlockPos stayAt;
     public String focusQuest;
