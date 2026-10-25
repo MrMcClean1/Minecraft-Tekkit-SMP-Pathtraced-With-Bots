@@ -111,6 +111,54 @@ public final class VkBridge {
     public static double sumTraceCall, sumSend; public static int sumFrames;
     private static int sentMobHash, sentMobCount = -1;
 
+    // ---- which hand-off between OpenGL and Vulkan is faster on this PC: tried both, the faster kept ----
+    /** betapt.vk.sync: auto (try both), gpu (semaphores) or cpu (the CPU waits). */
+    private static final String SYNC = System.getProperty("betapt.vk.sync", "auto").toLowerCase(java.util.Locale.ROOT);
+    private static Method mSetCpuSync, mCanSem;
+    private static int syncPhase, syncFrames;
+    private static long lastFrameNs;
+    private static final double[] syncSamples = new double[240];
+    private static double semMs;
+    public static String syncChoice = "";
+
+    private static double median(double[] a, int n) {
+        double[] c = java.util.Arrays.copyOf(a, n);
+        java.util.Arrays.sort(c);
+        return c[n / 2];
+    }
+
+    /** Called once a frame, before the trace: frame time, and the next step of the trial. */
+    private static void syncTrial() throws Exception {
+        long now = System.nanoTime();
+        double ms = lastFrameNs == 0 ? 0 : (now - lastFrameNs) / 1e6;
+        lastFrameNs = now;
+        if (syncPhase < 0 || mSetCpuSync == null) return;
+        if (syncPhase == 0) {
+            boolean can = (Boolean) mCanSem.invoke(live);
+            if (!can || SYNC.equals("cpu")) { mSetCpuSync.invoke(live, true); syncPhase = -1; syncChoice = can ? "CPU wait (set)" : "CPU wait (no semaphores)"; return; }
+            if (SYNC.equals("gpu")) { syncPhase = -1; syncChoice = "GPU semaphores (set)"; return; }
+            syncPhase = 1; syncFrames = 0;
+        }
+        if (ms <= 0 || ms > 250) return; // loading, a pause: not a frame to judge by
+        syncFrames++;
+        int warm = 90;
+        if (syncFrames <= warm) return;
+        int i = syncFrames - warm - 1;
+        if (i < syncSamples.length) { syncSamples[i] = ms; return; }
+        if (syncPhase == 1) {
+            semMs = median(syncSamples, syncSamples.length);
+            mSetCpuSync.invoke(live, true);
+            syncPhase = 2; syncFrames = 0;
+            return;
+        }
+        double cpuMs = median(syncSamples, syncSamples.length);
+        boolean cpu = cpuMs < semMs * 0.95;
+        mSetCpuSync.invoke(live, cpu);
+        syncPhase = -1;
+        syncChoice = String.format(java.util.Locale.ROOT, "%s (tried: semaphores %.1f ms, CPU wait %.1f ms a frame)", cpu ? "CPU wait" : "GPU semaphores", semMs, cpuMs);
+        BetaPT.LOGGER.info("Vulkan hand-off: {}", syncChoice);
+    }
+
     private static int mobHash(float[] b, int count, int[] ent) {
         if (b == null) return 0;
         int h = count;
@@ -169,6 +217,9 @@ public final class VkBridge {
                     mSetTiles = c.getMethod("setTiles", int[].class, int[].class);
                     mSetFastLeaves = c.getMethod("setFastLeaves", boolean.class);
                     mSetBlockTable = c.getMethod("setBlockTable", int[].class, float[].class, int[].class);
+                    mSetCpuSync = c.getMethod("setCpuSync", boolean.class);
+                    mCanSem = c.getMethod("canSemaphores");
+                    syncPhase = 0; syncChoice = ""; lastFrameNs = 0;
                     BlockTable bt0 = BlockTable.current;
                     sentTable = bt0 != null ? bt0.version : 0;
                     sentFastLeaves = false;
@@ -236,6 +287,7 @@ public final class VkBridge {
                 liveSendMs = (System.nanoTime() - t0) / 1e6;
                 int[][] tiles = AnimatedTiles.poll(mc); // water, lava, portals: keep Vulkan's copy of the atlas moving
                 if (tiles != null) mSetTiles.invoke(live, tiles[0], tiles[1]);
+                syncTrial();
                 long tt = System.nanoTime();
                 liveGpuMs = (Double) mTrace.invoke(live, params, iparams, lights);
                 liveTraceCallMs = (System.nanoTime() - tt) / 1e6;

@@ -839,7 +839,8 @@ public final class VkLive extends VkBase {
     public double trace(float[] f, int[] iv, float[] lights) {
         waitFrame(); // last frame's Vulkan work is done: its buffers can be rewritten
         freeRetired(); // chunk trees replaced last frame: their last user is done now
-        if (glDone == 0) GL11C.glFinish(); // no semaphores: OpenGL must be done reading last frame's images
+        boolean sem = glDone != 0 && !cpuSync;
+        if (!sem) GL11C.glFinish(); // no semaphores: OpenGL must be done reading last frame's images
         try (MemoryStack stack = MemoryStack.stackPush()) {
             // new and changed chunks: their trees are built at the start of this frame's own commands (no CPU wait)
             VkCommandBuffer cb = beginOneShot();
@@ -925,7 +926,7 @@ public final class VkLive extends VkBase {
             done.get(0).sType$Default().srcAccessMask(VK_ACCESS_SHADER_WRITE_BIT).dstAccessMask(VK_ACCESS_MEMORY_READ_BIT);
             vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, done, null, null);
             out.put("instances", n);
-            if (glDone == 0) {
+            if (!sem) {
                 endOneShot(cb);
                 readTimes();
                 return lastGpuMs;
@@ -952,6 +953,13 @@ public final class VkLive extends VkBase {
     private int glDone, glReady;                   // OpenGL's ends
     private VkCommandBuffer frameCb;               // the frame in flight, if any
     private double lastGpuMs;
+    /** Hand frames over with the CPU waiting even though semaphores work: on some drivers that's faster. */
+    private boolean cpuSync;
+    public void setCpuSync(boolean on) {
+        cpuSync = on;
+        out.put("sync", glDone != 0 && !cpuSync ? "GPU semaphores" : "CPU wait");
+    }
+    public boolean canSemaphores() { return glDone != 0; }
 
     private void createSemaphores() {
         int ht = windows ? VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_OPAQUE_WIN32_BIT : VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_OPAQUE_FD_BIT;
