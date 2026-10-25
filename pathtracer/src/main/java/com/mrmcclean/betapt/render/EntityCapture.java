@@ -250,7 +250,7 @@ public final class EntityCapture {
         double[] m = new double[16];
         for (int i = 0; i < 16; i++) m[i] = mvBuf.get(i);
         m = mul(m, scaleM(scale));
-        addBox(m, x0, y0, z0, x1, y1, z1, texU, texV, sx, sy, sz, mirror, texW == 64 ? -1 : -3, texH);
+        addBox(m, x0, y0, z0, x1, y1, z1, texU, texV, sx, sy, sz, mirror, texW == 64 ? -1 : -4, texH);
     }
 
     /** One box given the matrix from its own units to eye space (as OpenGL's modelview); layerOverride >= 0 forces a skin layer. */
@@ -286,10 +286,14 @@ public final class EntityCapture {
                 tb = Math.min(1.0, colorBuf.get(2) / entityBrightness), alpha = colorBuf.get(3);
         tr = Math.pow(tr, 2.2); tg = Math.pow(tg, 2.2); tb = Math.pow(tb, 2.2);
         boolean textured = GL11.glIsEnabled(GL11.GL_TEXTURE_2D);
-        double layer, cr, cg, cb;
+        double layer = -1, cr, cg, cb;
         if (layerOverride >= 0) {
             layer = layerOverride; cr = 1; cg = 1; cb = 1;
-        } else if (layerOverride == -3 && textured) { // a texture laid out for another size: its average colour
+        } else if (layerOverride == -4 && textured && texHeight > 0 && (layer = skinLayerOfBoundTexture()) >= 0) {
+            // a texture laid out for another width (a double chest's 128 x 64): it's scaled into a 64-wide layer, so its
+            // u and v both shrink by the same amount
+            cr = tr; cg = tg; cb = tb;
+        } else if ((layerOverride == -3 || layerOverride == -4) && textured) { // a texture laid out for another size: its average colour
             float[] alb = albedoOfBoundTexture();
             layer = -1; cr = alb[0] * tr; cg = alb[1] * tg; cb = alb[2] * tb;
         } else if (!textured) {
@@ -308,6 +312,8 @@ public final class EntityCapture {
         // (32 for a 64 x 32 mob skin, 64 for a 64 x 64 player skin); a model's v runs over texHeight rows of it.
         // Carried in the mirror slot: its size, negative for a mirrored part.
         double vScale = layer >= 0 && texHeight > 0 && layerOverride == -1 ? (double) skinRows[(int) layer] / texHeight : 1;
+        // over 8: u and v both scaled by (value - 8)
+        if (layer >= 0 && layerOverride == -4) vScale = 8 + (double) skinRows[(int) layer] / texHeight;
         boxes[boxCount++] = new double[]{wx, wy, wz, inv[0], inv[1], inv[2], inv[3], inv[4], inv[5], inv[6], inv[7], inv[8],
                 Math.abs(x1 - x0) * 0.5, Math.abs(y1 - y0) * 0.5, Math.abs(z1 - z0) * 0.5, cr, cg, cb,
                 layer, texU, texV, mirror ? -vScale : vScale, sx + sy * 256 + sz * 65536, alpha};
