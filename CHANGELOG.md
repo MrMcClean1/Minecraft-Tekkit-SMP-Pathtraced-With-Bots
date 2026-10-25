@@ -16,7 +16,8 @@ First public version.
 - **Fog:** starts at 1.12's distance.
 - **Keys:** keys that clash with another mod's move to free ones at first start.
 - **The window:** a normal window that fills the screen.
-- **Fixes from the full test:** a Galacticraft laser turret placed without an owner crashed the server (the gallery now leaves out blocks that can't be saved bare), and Project Red machines printed an error every frame while being read.
+- **Full pack test on the RX 7900 XT:** 42 passed, 0 failed over 22,547 block states from 78 mods, 11 dimensions, menus, keys and presets. The gallery's colour check no longer flags purple blocks (purple wool, magenta shulker boxes) as missing textures, or blocks Minecraft's own picture hadn't drawn yet.
+- **Fixes from the full test:** blocks that can't make their tile entity bare (Project Red's machines) are left out of the gallery; a Galacticraft laser turret placed without an owner crashed the server (the gallery now leaves out blocks that can't be saved bare), and Project Red machines printed an error every frame while being read.
 - **The pack test:** start-up, a block gallery compared with Minecraft's renderer, lights, mobs and tile entities, menus at every GUI scale, key clashes, presets, and every dimension.
 - **Not on 1.12 yet:** the traced first-person hand, traced light on particles and rain, and LabPBR resource packs.
 
