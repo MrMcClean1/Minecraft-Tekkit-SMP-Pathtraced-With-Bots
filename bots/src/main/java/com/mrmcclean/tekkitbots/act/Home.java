@@ -162,6 +162,8 @@ public final class Home {
             int given = b.give(p, what, count);
             if (given == 0) return fail("I don't have any " + name);
             b.say(given >= count ? "Here you go, " + given + " " + name + "." : "Here's " + given + " " + name + ", that's all I have.");
+            b.talk.note(p.getUniqueID(), "I brought them " + given + " " + name);
+            b.talk.diary("brought " + p.getName() + " " + given + " " + name);
             return Status.DONE;
         }
     }

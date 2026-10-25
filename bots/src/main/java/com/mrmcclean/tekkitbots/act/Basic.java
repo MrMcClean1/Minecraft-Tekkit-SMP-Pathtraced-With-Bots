@@ -72,6 +72,7 @@ public final class Basic {
             Body body = b.body;
             if (b.entity.world.isAirBlock(at) || Terrain.liquid(b.entity.world.getBlockState(at))) {
                 if (breaking >= 0) {
+                    if (after == 0) b.stats.merge("mined", 1, Integer::sum);
                     if (after++ == 0) return start(new CollectDrops(at, 5, 80));
                     return Status.DONE;
                 }

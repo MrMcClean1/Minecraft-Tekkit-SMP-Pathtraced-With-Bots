@@ -99,6 +99,8 @@ public final class Trading {
         b.opinion.merge(p.getUniqueID(), 4, Integer::sum);
         b.voice.say(Chat.pick(b, "Pleasure doing business.", "Deal. Thanks!", "Done, enjoy the " + o.get.name() + "."));
         b.stats.merge("trades", 1, Integer::sum);
+        b.talk.note(p.getUniqueID(), "traded them " + given + " " + o.get.name() + " for " + o.giveN + " " + o.give.name());
+        b.talk.diary("traded with " + p.getName());
         com.mrmcclean.tekkitbots.Experience.nudge(b.personality, "trading", 0.01f);
     }
 

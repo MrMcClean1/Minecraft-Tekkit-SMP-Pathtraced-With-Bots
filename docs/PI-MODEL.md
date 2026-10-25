@@ -89,5 +89,8 @@ The mod asks llama.cpp to reuse the shared prompt (`cache_prompt`).
 | `context` | `1024` | Context window in tokens. |
 | `thinkingNotice` | `true` | The bot says "hmm" while it waits its turn. |
 | `botToBot` | `false` | Bots talking to bots go through the model too. |
+| `events` | `false` | Bots react to finds, quests and trips in their own words (more load). |
+
+With the 2B model, recipe, quest and day answers are said plainly from the game's data (`localmodel wordsFacts=auto`); in tests it added made-up steps when asked to reword them.
 
 Setting `localmodel mode=off` turns the model off everywhere, servers included.

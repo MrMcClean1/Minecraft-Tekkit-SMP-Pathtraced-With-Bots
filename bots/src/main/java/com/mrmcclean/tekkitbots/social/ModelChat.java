@@ -22,6 +22,7 @@ public final class ModelChat {
     static final String SHARED_SYSTEM = "You play a character in a Minecraft 1.12.2 Tekkit modpack world (IndustrialCraft 2 Classic, BuildCraft, "
             + "Galacticraft, Thaumcraft, ProjectE, Twilight Forest, Aether and more). You talk in the game's chat like a friendly human player: "
             + "one short casual sentence, at most 20 words, no emojis, no quotation marks, never say you are an AI. "
+            + "If the player's message points back at the recent chat (it, that, the stuff), answer about what was said there, using what you are doing and carrying. "
             + "Then on a new line write ACTION: and exactly one of: none, follow, stay, come, home, explore, build, sleep, team, "
             + "bring <count> <item>, get <count> <item>, give <count> <item>. Choose none for small talk and questions; only pick an action when the player clearly asks you to do it.";
 
@@ -39,6 +40,7 @@ public final class ModelChat {
         String ctx = "You are " + b.name + ". Personality: " + b.personality.describe() + ". "
                 + "Right now you are " + (b.task == null ? "idle" : b.task.describe()) + ". " + (q == null ? "" : "Your current quest: " + q + ". ")
                 + "Health " + (int) b.entity.getHealth() + "/20. It is " + (b.entity.world.isDaytime() ? "day" : "night") + ". " + inv
+                + (com.mrmcclean.tekkitbots.BotConfig.modelMemory ? "\n" + b.talk.context(from) : "")
                 + "\n" + from.getName() + " says: " + text;
         int priority = botAsking ? 1 : addressed ? 3 : 2;
         if (server && addressed && !botAsking && com.mrmcclean.tekkitbots.BotConfig.serverLlmThinkingNotice && LocalModel.waiting() > 0) b.voice.thinking(from);
@@ -48,7 +50,7 @@ public final class ModelChat {
           try {
             String[] sa = parse(answer, b.name);
             String say = sa[0], action = sa[1];
-            if (!say.isEmpty()) b.voice.say(say);
+            if (!say.isEmpty()) sayTo(b, from, say);
             if (!action.isEmpty() && !action.equals("none") && plausible(action, text)) {
                 String cmd = action;
                 if (action.equals("follow")) cmd = "follow me";
@@ -60,6 +62,7 @@ public final class ModelChat {
                 else if (action.equals("team")) cmd = "join my team";
                 else if (action.startsWith("bring ")) cmd = "bring me " + action.substring(6);
                 else if (action.startsWith("give ")) cmd = "give me " + action.substring(5);
+                else if (action.startsWith("role ")) cmd = "you're our " + action.substring(5);
                 Chat.fromModel = true;
                 final String run = cmd;
                 try { quiet(b, () -> Chat.hear(b, from, run, true)); } finally { Chat.fromModel = false; }
@@ -70,6 +73,7 @@ public final class ModelChat {
 
     /** The model's answer as {the line to say, the action ("none" if there isn't one)}. */
     public static String[] parse(String answer, String botName) {
+        if (answer == null) return new String[]{"", "none"};
         String say = answer, action = "none";
         int i = answer.toUpperCase(Locale.ROOT).indexOf("ACTION:");
         if (i >= 0) { say = answer.substring(0, i).trim(); action = answer.substring(i + 7).trim().toLowerCase(Locale.ROOT); }
@@ -79,6 +83,80 @@ public final class ModelChat {
         action = action.split("\n")[0].replaceAll("[^a-z0-9 ]", "").trim();
         if (action.isEmpty()) action = "none";
         return new String[]{say, action};
+    }
+
+    static final String PHRASE_SYSTEM = "You play a character in a Minecraft 1.12.2 Tekkit modpack world, chatting like a friendly human player. "
+            + "Answer the player using only the facts you are given; never add recipes, items or numbers that aren't in them. "
+            + "One or two short casual sentences, no emojis, no quotation marks, never say you are an AI. No ACTION line.";
+
+    /**
+     * An answer built from facts the game worked out (a recipe, the bot's day, the player's next quest): the model
+     * words it, or the bot says the plain version if the model is off or busy.
+     */
+    public static void phrase(Bot b, EntityPlayerMP from, String question, String facts, String plain, String... mustMention) {
+        if (!LocalModel.ready() || !LocalModel.wordsFacts() || com.mrmcclean.tekkitbots.BotManager.INSTANCE.isBot(from) && LocalModel.onServer()) { sayTo(b, from, plain); return; }
+        String ctx = "You are " + b.name + ". Personality: " + b.personality.describe() + ".\nFacts: " + facts + "\n" + from.getName() + " asks: " + question;
+        LocalModel.ask(PHRASE_SYSTEM, ctx, 70, 3, from.getUniqueID(), answer -> {
+            String say = parse(answer, b.name)[0];
+            // a small model sometimes wanders off the facts: then the plain answer
+            say = sentences(say, 2);
+            if (say.isEmpty() || !mentions(say, mustMention)) say = plain;
+            sayTo(b, from, say);
+        }, () -> sayTo(b, from, plain));
+    }
+
+    static final String NARRATE_SYSTEM = "You play a character in a Minecraft 1.12.2 Tekkit modpack world. Something just happened to you; "
+            + "say one short casual line about it in game chat, like a human player would. At most 15 words, no emojis, no quotation marks, "
+            + "never say you are an AI. No ACTION line.";
+    private static final java.util.Map<java.util.UUID, Long> lastNarrated = new java.util.HashMap<>();
+
+    /**
+     * Something happened (a find, a quest done, a boss, a death): the model says it in the bot's voice, at most once
+     * every few minutes per bot and only when a real player is close enough to hear. False: say the scripted line.
+     */
+    public static boolean narrate(Bot b, String what, String plain, String... mustMention) {
+        boolean server = LocalModel.onServer();
+        if (!LocalModel.ready() || !com.mrmcclean.tekkitbots.BotConfig.modelEvents || server && !com.mrmcclean.tekkitbots.BotConfig.serverLlmEvents) return false;
+        long now = com.mrmcclean.tekkitbots.BotManager.INSTANCE.ticks;
+        Long last = lastNarrated.get(b.uuid);
+        if (last != null && now - last < com.mrmcclean.tekkitbots.BotConfig.modelEventMinutes * 1200L) return false;
+        boolean heard = false;
+        for (EntityPlayerMP p : com.mrmcclean.tekkitbots.BotManager.INSTANCE.humans())
+            if (p.dimension == b.entity.dimension && p.getDistance(b.entity) <= com.mrmcclean.tekkitbots.BotConfig.botChatRadius) heard = true;
+        if (!heard) return false;
+        lastNarrated.put(b.uuid, now);
+        String ctx = "You are " + b.name + ". Personality: " + b.personality.describe() + ". What happened: " + what + ".";
+        LocalModel.ask(NARRATE_SYSTEM, ctx, 40, 0, null, answer -> {
+            String say = sentences(parse(answer, b.name)[0], 1);
+            b.voice.say(say.isEmpty() || !mentions(say, mustMention) ? plain : say);
+        }, () -> b.voice.say(plain));
+        return true;
+    }
+
+    /** Says it, and remembers it was said to this player (once). */
+    static void sayTo(Bot b, EntityPlayerMP to, String line) {
+        if (b.voice.to != to) b.talk.said(to, line);
+        b.voice.say(line);
+    }
+
+    /** At most n sentences (small models run on). */
+    static String sentences(String s, int n) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("[.!?](\\s|$)").matcher(s);
+        int end = -1, k = 0;
+        while (m.find()) { end = m.end(); if (++k >= n) break; }
+        return k >= n && end > 0 ? s.substring(0, end).trim() : s.trim();
+    }
+
+    /** Does the line name each of these (any one word of a multi-word name will do)? */
+    static boolean mentions(String said, String... terms) {
+        String l = said.toLowerCase(Locale.ROOT);
+        for (String t : terms) {
+            if (t == null || t.isEmpty()) continue;
+            boolean any = false;
+            for (String w : t.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9 ]", " ").split(" +")) if (w.length() >= 3 && !w.equals("the") && l.contains(w)) any = true;
+            if (!any) return false;
+        }
+        return true;
     }
 
     /**
@@ -97,6 +175,7 @@ public final class ModelChat {
             case "build": return any(t, "build", "house", "shelter", "hut", "base");
             case "sleep": return any(t, "sleep", "bed", "tired", "night");
             case "team": return any(t, "team", "faction", "join", "together", "partner", "group");
+            case "role": return any(t, "job", "role", "you're our", "youre our", "be our", "you can be", "in charge of");
             case "bring": case "get": case "give":
                 return action.split(" ").length >= 3 && any(t, "need", "out of", "want", "give", "bring", "get ", "have any", "lend", "spare", "short on", "ran out", "could use", "low on");
             default: return false;

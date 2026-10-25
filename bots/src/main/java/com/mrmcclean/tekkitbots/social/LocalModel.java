@@ -214,9 +214,27 @@ public final class LocalModel {
         return o.getAsJsonObject("message").get("content").getAsString();
     }
 
-    /** One line of chat: no thinking tags, quotes, markdown, or a name in front. */
+    private static final java.util.regex.Pattern ROUGH = java.util.regex.Pattern.compile("\\b(shit\\w*|fuck\\w*|bitch\\w*|bastard|asshole|dick|cunt|piss\\w*|slut|whore|retard\\w*|nigg\\w*|fag\\w*)\\b", java.util.regex.Pattern.CASE_INSENSITIVE);
+
+    /** A model of a few billion parameters or less (the Pi's): it words chat, but facts are said plainly. */
+    public static boolean small() {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(\\d+(?:\\.\\d+)?)b").matcher(model().toLowerCase(java.util.Locale.ROOT));
+        while (m.find()) { try { return Double.parseDouble(m.group(1)) <= 4.5; } catch (NumberFormatException ignored) {} }
+        return false;
+    }
+
+    /** Should the model word answers built from game facts (recipes, quests)? auto: only models bigger than about 4B. */
+    public static boolean wordsFacts() {
+        String v = BotConfig.modelWordsFacts;
+        if ("on".equalsIgnoreCase(v)) return true;
+        if ("off".equalsIgnoreCase(v)) return false;
+        return !small();
+    }
+
+    /** One line of chat: no thinking tags, quotes, markdown, or a name in front. Null if it's unfit to say. */
     public static String clean(String s) {
         if (s == null) return null;
+        if (BotConfig.cleanLanguage && ROUGH.matcher(s).find()) return null; // a scripted line instead
         s = s.replaceAll("(?s)<think>.*?</think>", "").trim();
         s = s.replace("*", "").replace("\"", "").trim();
         // Minecraft's font has no emoji: keep letters, digits, punctuation and spaces

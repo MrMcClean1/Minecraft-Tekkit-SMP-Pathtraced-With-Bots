@@ -53,6 +53,7 @@ public final class Chat {
         }
         TekkitBots.LOG.info("<{}> {}", b.name, msg);
         b.stats.merge("said", 1, Integer::sum);
+        b.lastLine = msg;
         if (!hearable || !BotConfig.botsTalkToBots) return;
         for (Bot o : new ArrayList<>(BotManager.INSTANCE.all())) {
             if (o == b || o.entity == null || o.entity.dimension != b.entity.dimension) continue;
@@ -157,10 +158,17 @@ public final class Chat {
 
     /** One bot hears one message. */
     public static void hear(Bot b, EntityPlayerMP from, String text, boolean addressed) {
+        EntityPlayer was = b.voice.to;
+        try { hearInner(b, from, text, addressed); } finally { b.voice.to = was; }
+    }
+
+    private static void hearInner(Bot b, EntityPlayerMP from, String text, boolean addressed) {
         String t = " " + text.toLowerCase(Locale.ROOT).replaceAll("[?!.,]", " ").replaceAll("\\s+", " ") + " ";
         UUID who = from.getUniqueID();
         Voice v = b.voice;
         int op = b.opinion.getOrDefault(who, 0);
+        if (!fromModel) b.talk.heard(from, text);
+        v.to = from;
 
         if (has(t, "stop", "cancel", "never mind", "nevermind", "do your own thing", "you're free", "youre free", "dismissed", "stop following")) {
             b.orders.clear(); b.stayAt = null;
@@ -186,6 +194,46 @@ public final class Chat {
             Factions.get().leave(b.uuid); b.leader = null; v.reply(from, "leave"); return;
         }
         if (has(t, "trade", " sell ", " buy ", "what do you sell", "deal", "accept")) { if (Trading.hear(b, from, t)) return; }
+        // a job, or a change of manner
+        com.mrmcclean.tekkitbots.Personality.Role role = Talk.roleIn(t);
+        if (role != null) {
+            b.personality.role = role;
+            b.roleGiven = true;
+            String job = role.name().toLowerCase(Locale.ROOT);
+            b.talk.note(who, "made me the team's " + job);
+            b.talk.diary(from.getName() + " made me the team's " + job);
+            v.say(pick(b, "Okay, I'm the " + job + ".", "Team " + job + ", got it.", "Sure, I'll be the " + job + "."));
+            return;
+        }
+        Object[] manner = Talk.mannerIn(t);
+        if (manner != null) {
+            com.mrmcclean.tekkitbots.Experience.nudge(b.personality, (String) manner[0], (Float) manner[1]);
+            v.say(pick(b, "Okay, I'll try.", "Noted.", "Fair enough."));
+            return;
+        }
+        // questions the game itself can answer
+        if (has(t, "what did you do today", "how was your day", "what have you been up to", "what have you been doing", "what did you get done", "what did you do yesterday", "how was yesterday")) {
+            boolean yesterday = has(t, "yesterday");
+            String facts = b.talk.summary(yesterday);
+            if (facts.isEmpty()) { v.say(yesterday ? "Not much, that I remember." : "Not much yet today."); return; }
+            ModelChat.phrase(b, from, text, (yesterday ? "Yesterday you: " : "Today you: ") + facts, (yesterday ? "Yesterday I " : "Today I ") + facts + ".");
+            return;
+        }
+        String about = Talk.howToQuestion(t.trim());
+        if (about != null) {
+            Want w = ItemNames.find(about.replaceAll("\\b(please|pls|plz)\\b", "").trim());
+            String how = w == null ? null : Talk.howTo(w);
+            if (w == null) { v.say("I don't know what \"" + about + "\" is."); return; }
+            if (how == null) { v.say("I don't know a way to get " + w.name() + "."); return; }
+            ModelChat.phrase(b, from, text, "How to get " + w.name() + " in this pack: " + how + ".", "For " + w.name() + ", " + how + ".", w.name());
+            return;
+        }
+        if (has(t, "what should i do next", "what's my next quest", "whats my next quest", "what do i do next", "what should i work on", "my next quest")) {
+            String next = QuestBook.nextLine(from);
+            if (next == null) { v.say("You've done every quest I know about!"); return; }
+            ModelChat.phrase(b, from, text, "The player's next quest: " + next, "Your next quest: " + next + ".", next.substring(1, Math.max(1, next.indexOf('"', 1))));
+            return;
+        }
         if (has(t, "what are you doing", "whats up", "what's up", "status", "what you doing", "you doing")) { v.say(statusLine(b)); return; }
         if (has(t, "what do you have", "inventory", "what have you got", "whatcha got")) { v.say(inventoryLine(b)); return; }
         if (has(t, " quest", "progress", "what are you working on")) { v.say(QuestBook.summary(b.entity)); return; }
@@ -219,6 +267,7 @@ public final class Chat {
         if (has(t, " hi ", " hello ", " hey ", " yo ", "good morning", "howdy", "sup ")) { b.opinion.merge(who, 1, Integer::sum); v.reply(from, "hi"); return; }
         if (has(t, "thanks", "thank you", " ty ", " thx ", "good job", "well done", "nice work", "good bot")) {
             b.opinion.merge(who, 3, Integer::sum);
+            b.talk.note(who, "thanked me");
             com.mrmcclean.tekkitbots.Experience.nudge(b.personality, "helping", 0.01f);
             v.reply(from, "thanks"); return;
         }
@@ -249,6 +298,8 @@ public final class Chat {
         fs.join(f, b.uuid);
         b.leader = from.getUniqueID();
         b.opinion.merge(from.getUniqueID(), 10, Integer::sum);
+        b.talk.note(from.getUniqueID(), "we're on the same team (" + f.name + ")");
+        b.talk.diary("joined " + from.getName() + "'s team");
         b.voice.reply(from, "team", f.name);
     }
 
@@ -363,11 +414,13 @@ public final class Chat {
     /** What a bot says and when: replies, things that happen to it, and the odd remark, at a person's pace. */
     public static final class Voice {
         final Bot b;
+        /** Who the bot is answering (for its memory of the conversation). */
+        EntityPlayer to;
         private final ArrayDeque<Object[]> queue = new ArrayDeque<>(); // {when (tick), text}
         private final Map<String, Long> lastSaid = new HashMap<>();
         public Voice(Bot b) { this.b = b; }
 
-        public void say(String text) { later(text, 15 + b.rand.nextInt(25)); }
+        public void say(String text) { if (to != null) b.talk.said(to, text); later(text, 15 + b.rand.nextInt(25)); }
 
         public int queued() { return queue.size(); }
         public void dropAfter(int n) { while (queue.size() > n) queue.pollLast(); }
@@ -438,19 +491,27 @@ public final class Chat {
 
         public void event(String key, String what) {
             if (b.personality.chatty < 0.15f && !key.equals("respawn")) return;
+            String line = null, desc = null;
+            String w = what.toLowerCase();
             switch (key) {
-                case "fight": if (cooled("fight", 400)) say(pick(b, "A " + what.toLowerCase() + "! Get it!", "Watch out, " + what.toLowerCase() + ".", "I'll handle this " + what.toLowerCase() + ".")); break;
-                case "flee": if (cooled("flee", 400)) say(pick(b, "Nope, I'm out of here!", "Too hurt, falling back!", "Run!")); break;
-                case "shelter": if (cooled("shelter", 6000)) say(pick(b, "Getting dark. Building a shelter.", "Night's coming, I'm putting up a hut.")); break;
-                case "respawn": say(pick(b, "Ouch. I'll go get my stuff.", "Well, that went badly.", "Back again.")); break;
-                case "hurtByPlayer": if (cooled("hurt", 200)) say(pick(b, "Hey! Stop that, " + what + ".", "Ow! What was that for?", what + ", quit it.")); break;
-                case "quest": if (cooled("quest", 200)) say(pick(b, "Done: " + what + ".", "Finished \"" + what + "\".", "Another one done: " + what + ".")); break;
-                case "found": if (cooled("found" + what, 2400)) say(pick(b, "Found " + what + "!", "Oh nice, " + what + ".")); break;
-                case "boss": if (cooled("boss", 1200)) say(pick(b, "It's the " + what + "! Everyone on it!", "Boss fight! " + what + "!", "Here comes the " + what + ". Stay together.")); break;
-                case "bossAvoid": if (cooled("bossAvoid", 1200)) say(pick(b, "That's the " + what + ". I'm not taking that on " + (Boss.never() ? "at all" : Boss.solo() ? "without better gear" : "without a group") + ".", "Nope, " + what + ". Backing off.")); break;
-                case "smelting": if (cooled("smelting", 2400)) say(pick(b, "Waiting on the furnace.", "Smelting stuff. Exciting.")); break;
+                case "fight": if (cooled("fight", 400)) line = pick(b, "A " + w + "! Get it!", "Watch out, " + w + ".", "I'll handle this " + w + "."); break;
+                case "flee": if (cooled("flee", 400)) line = pick(b, "Nope, I'm out of here!", "Too hurt, falling back!", "Run!"); break;
+                case "shelter": if (cooled("shelter", 6000)) { line = pick(b, "Getting dark. Building a shelter.", "Night's coming, I'm putting up a hut."); desc = "night is coming and you're building a hut to sleep in"; } break;
+                case "respawn": line = pick(b, "Ouch. I'll go get my stuff.", "Well, that went badly.", "Back again."); desc = "you just died and came back at spawn" + (what.isEmpty() ? "" : " (" + what + ")"); break;
+                case "hurtByPlayer": if (cooled("hurt", 200)) line = pick(b, "Hey! Stop that, " + what + ".", "Ow! What was that for?", what + ", quit it."); break;
+                case "quest": if (cooled("quest", 200)) { line = pick(b, "Done: " + what + ".", "Finished \"" + what + "\".", "Another one done: " + what + "."); desc = "you just finished the quest \"" + what + "\""; } break;
+                case "found": if (cooled("found" + what, 2400)) { line = pick(b, "Found " + what + "!", "Oh nice, " + what + "."); desc = "you just found " + what; b.talk.diary("found " + what); } break;
+                case "boss": if (cooled("boss", 1200)) { line = pick(b, "It's the " + what + "! Everyone on it!", "Boss fight! " + what + "!", "Here comes the " + what + ". Stay together."); desc = "a boss, the " + what + ", just turned up and you're going to fight it with your team"; } break;
+                case "bossAvoid": if (cooled("bossAvoid", 1200)) line = pick(b, "That's the " + what + ". I'm not taking that on " + (Boss.never() ? "at all" : Boss.solo() ? "without better gear" : "without a group") + ".", "Nope, " + what + ". Backing off."); break;
+                case "smelting": if (cooled("smelting", 2400)) line = pick(b, "Waiting on the furnace.", "Smelting stuff. Exciting."); break;
+                case "arrived": if (cooled("arrived" + what, 1200)) { line = pick(b, "Made it to " + what + ".", "So this is " + what + ".", "Here we are: " + what + "."); desc = "you just arrived in " + what + " through a portal"; } break;
+                case "lowHealth": if (cooled("lowHealth", 1200)) { line = pick(b, "I'm in bad shape.", "Need to patch myself up.", "That hurt a lot."); desc = "you're badly hurt, only a few hearts left"; } break;
                 default: break;
             }
+            if (line == null) return;
+            // the model can put it in the bot's own words (when it's on, someone's listening, and not too often)
+            if (desc != null && ModelChat.narrate(b, desc, line, key.equals("found") || key.equals("quest") || key.equals("boss") || key.equals("arrived") ? what : "")) return;
+            say(line);
         }
 
         private void idle() {

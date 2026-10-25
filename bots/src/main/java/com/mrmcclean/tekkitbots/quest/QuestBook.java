@@ -298,7 +298,7 @@ public final class QuestBook {
         }
         String title = chapterTitle(q.chapter) + ": " + q.title;
         Bot b = BotManager.INSTANCE.botOf(p);
-        if (b != null) b.voice.event("quest", q.title);
+        if (b != null) { b.talk.diary("finished the quest \"" + q.title + "\""); b.voice.event("quest", q.title); }
         for (EntityPlayerMP o : BotManager.INSTANCE.humans()) {
             if (o == p) o.sendMessage(new TextComponentString(TextFormatting.GOLD + "[Quest] " + TextFormatting.RESET + "Done: " + title + nextHint(o)));
             else if (who.contains(o.getUniqueID())) o.sendMessage(new TextComponentString(TextFormatting.GOLD + "[Quest] " + TextFormatting.RESET + p.getName() + " finished " + title + " for the team."));
@@ -457,6 +457,18 @@ public final class QuestBook {
     }
 
     // ------------------------------------------------------------------ the quest book screen
+
+    /** The player's next quest and what's left of it, in a line (null when there's none). */
+    public static String nextLine(EntityPlayer p) {
+        String id = tracked(p);
+        Quest q = id != null && byId.containsKey(id) && available(p.getUniqueID(), byId.get(id)) ? byId.get(id) : next(p.getUniqueID(), null);
+        if (q == null) return null;
+        StringBuilder s = new StringBuilder("\"" + q.title + "\" (" + chapterTitle(q.chapter) + ")");
+        List<String> left = new ArrayList<>();
+        for (QTask t : q.tasks) if (!taskDone(p, t)) left.add(t.describe() + progressText(p, t));
+        if (!left.isEmpty()) s.append(": ").append(String.join(", ", left));
+        return s.toString();
+    }
 
     public static String tracked(EntityPlayer p) { return progress().tracked.get(p.getUniqueID()); }
 

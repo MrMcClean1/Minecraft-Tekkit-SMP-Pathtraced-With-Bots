@@ -39,6 +39,7 @@ First public version.
 - **Learning:** how each way of getting things went, danger spots, what each player keeps asking for, personality drift, and shared team knowledge.
 - **Factions, claims and anti-grief:** player-placed blocks are protected, there's a rollback log, and each bot has permissions.
 - **An optional local AI model for chat:** Ollama or LM Studio, `qwen3.5:9b` by default. It's on in single player, and bots fall back to scripts when it isn't there. Actions the model picks only run when the player's words point at them.
+- **Talking:** answers to "how do I make X?", "what should I do next?" and "what did you do today?" from the pack's own data and the bot's diary; jobs ("you're our miner") and manner ("be quieter") given in chat; with the model, memory of the conversation and of each player, reactions to events in the bot's own voice, and a language filter.
 - **A server model setup for multiplayer and the Raspberry Pi:** off until enabled. `qwen3.5:2b-q4_K_M` in about 2–2.5 GB, one request at a time, players first, a cap per player, a short queue, and a shared prompt that model servers can reuse.
 - **Scaling settings** for servers and the Raspberry Pi.
 - **The bot test.**
