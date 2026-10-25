@@ -325,13 +325,20 @@ public final class PackTest {
 
     /**
      * Blocks whose tile entity needs data only their item carries: Forestry's saplings, leaves and fruit pods
-     * (a tree species). Set bare they send the client an empty species and the game crashes.
+     * (a tree species), or an owner (Galacticraft's laser turret). Set bare they crash the game.
      */
     private static boolean fragile(Block b, Minecraft mc) {
         try {
             if (!b.hasTileEntity(b.getDefaultState())) return false;
             TileEntity te = b.createTileEntity(mc.world, b.getDefaultState());
             String n = te == null ? "" : te.getClass().getName();
+            if (te != null) {
+                // tile entities that can't even be saved bare (Galacticraft's laser turret with no owner) crash
+                // the server the moment it sends their chunk
+                te.setWorld(mc.world);
+                te.writeToNBT(new net.minecraft.nbt.NBTTagCompound());
+                te.getUpdateTag();
+            }
             return n.contains("TreeContainer") || n.contains("TileSapling") || n.contains("TileFruitPod") || n.contains("TileLeaves");
         } catch (Throwable e) {
             return true;

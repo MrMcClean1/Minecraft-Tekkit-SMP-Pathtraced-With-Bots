@@ -20,7 +20,7 @@ public final class Explore extends Task {
             if (goal == null) return fail("nowhere new to go");
         }
         if (age > 3000) return Status.DONE;
-        Navigator.Status s = b.nav.moveTo(goal, 6, false);
+        Navigator.Status s = b.nav.moveTo(goal, 6, tries > 1); // walled in (a hut, a pit): dig out after a couple of tries
         if (s == Navigator.Status.ARRIVED) return Status.DONE;
         if (s == Navigator.Status.FAILED) {
             goal = null;

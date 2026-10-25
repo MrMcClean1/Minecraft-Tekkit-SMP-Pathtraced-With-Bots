@@ -114,6 +114,7 @@ public final class Knowledge {
         huntFor.put(Items.ENDER_PEARL, "minecraft:enderman");
         huntFor.put(Items.BLAZE_ROD, "minecraft:blaze");
         huntFor.put(Items.GHAST_TEAR, "minecraft:ghast");
+        try { Machines.build(); } catch (Throwable e) { TekkitBots.LOG.warn("Reading machine recipes failed", e); }
         // every item's cost now, so a bot's first plan doesn't stall a server tick working them out
         long tc = System.nanoTime();
         try { priceEverything(); } catch (Throwable e) { TekkitBots.LOG.warn("Pricing items failed", e); }
@@ -232,6 +233,11 @@ public final class Knowledge {
                     ItemStack out = FurnaceRecipes.instance().getSmeltingResult(ex);
                     if (!out.isEmpty()) setCost(out, ci / Math.max(1, out.getCount()) + 15);
                 }
+            for (Machines.Recipe mr : Machines.all) {
+                double ci = Double.POSITIVE_INFINITY;
+                for (ItemStack in : mr.inputs) ci = Math.min(ci, in.getMetadata() == OreDictionary.WILDCARD_VALUE ? itemCost.getOrDefault(in.getItem(), Double.POSITIVE_INFINITY) : cost(in));
+                if (ci < Double.POSITIVE_INFINITY) setCost(mr.output, ci * mr.amount / Math.max(1, mr.output.getCount()) + 90); // setting up a machine is work: smelting the ore itself stays cheaper
+            }
             for (List<IRecipe> rs : recipesFor.values())
                 for (IRecipe r : rs) {
                     double sum = 4;

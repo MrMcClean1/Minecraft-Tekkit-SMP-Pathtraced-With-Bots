@@ -30,8 +30,8 @@ Make an instance with Minecraft 1.12.2 and Forge 14.23.5.2860, then add the pack
 | File | Setting |
 |---|---|
 | `config/betapt.properties` | `enabled` (tracer on at start), `windowFit` (window fills the screen), `borderless` |
-| `config/tekkitbots.cfg` | `autoSpawn` (bots per world), `localmodel mode`, `chat botProximity`, `protection` (claims, player builds) |
-| `config/tekkitbots/quests.json` | the quest book (written on first run; delete it to get the built-in one back) |
+| `config/tekkitbots.cfg` | `autoSpawn` and `maxBots` (how many bots), `dimensions` (where bots may go), `bosses bossMode`, `localmodel mode`, `servermodel` (multiplayer model), `chat botProximity`, `protection` (claims, player builds) |
+| `config/tekkitbots/quests.json` | the quest book (written on first run; delete it to get the built-in one back; a newer built-in book replaces it and keeps yours as `quests-v<n>.json`) |
 
 Pack configs that the path tracer needs changed, already done in the MultiMC instance:
 
@@ -57,4 +57,6 @@ Settings: Options > Video Settings > Path Tracer...
 
 Just chat near them: `follow me`, `bring me 16 iron`, `join my team`, `what are you doing?`. Also see `/bot help`, `/quests` and `/f help`.
 
-The full list is in [bots/README.md](../bots/README.md). For the optional local AI model, see [LOCAL-MODEL.md](LOCAL-MODEL.md).
+**J** opens your quest book (Controls > Tekkit Bots to change it). Track a quest to keep its progress on screen, or ask a bot to help with it.
+
+The full list is in [bots/README.md](../bots/README.md). For the optional local AI model, see [LOCAL-MODEL.md](LOCAL-MODEL.md); on a multiplayer server or a Raspberry Pi, [PI-MODEL.md](PI-MODEL.md).

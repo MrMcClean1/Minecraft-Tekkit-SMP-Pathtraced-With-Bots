@@ -21,7 +21,7 @@ import java.util.*;
 public final class Planner {
     private Planner() {}
 
-    public enum Kind { CRAFT, SMELT, GATHER, HUNT, FILL_BUCKET, NEED_TABLE, NEED_FURNACE, UNKNOWN }
+    public enum Kind { CRAFT, SMELT, GATHER, HUNT, FILL_BUCKET, NEED_TABLE, NEED_FURNACE, TRAVEL, MACHINE, UNKNOWN }
 
     public static final class Step {
         public final Kind kind;
@@ -32,6 +32,8 @@ public final class Planner {
         public ItemStack input;          // SMELT
         public List<IBlockState> blocks; // GATHER
         public String entity;            // HUNT
+        public int dim;                  // TRAVEL
+        public Machines.Recipe machine;  // MACHINE
         public String why = "";
 
         Step(Kind kind, Want want, int count) { this.kind = kind; this.want = want; this.count = count; }
@@ -43,6 +45,8 @@ public final class Planner {
                 case SMELT: return "smelt:" + (input == null ? want.key : Knowledge.key(input));
                 case GATHER: return "gather:" + want.key;
                 case HUNT: return "hunt:" + entity;
+                case MACHINE: return "machine:" + machine.kind.name + ":" + want.key;
+                case TRAVEL: return "travel:" + dim + ":" + want.key;
                 default: return kind.name().toLowerCase() + ":" + want.key;
             }
         }
@@ -54,6 +58,8 @@ public final class Planner {
                 case GATHER: return "gather " + count + " " + want.name();
                 case HUNT: return "hunt for " + want.name();
                 case FILL_BUCKET: return "fill a bucket";
+                case MACHINE: return "put " + want.name() + " through the " + machine.kind.name;
+                case TRAVEL: return "go to " + com.mrmcclean.tekkitbots.travel.Dimensions.displayName(dim) + " for " + want.name();
                 default: return kind.name().toLowerCase() + " " + want.name() + (why.isEmpty() ? "" : " (" + why + ")");
             }
         }
@@ -133,6 +139,20 @@ public final class Planner {
                 public String method() { return "smelt:" + Knowledge.key(input); }
                 public boolean ready(Bot b) { return b.body.count(Want.of(input)) > 0; }
                 public Step step(Bot b, Want w, int need, Set<String> v, int d) { return smeltStep(b, w, need, input, v, d); }
+            });
+        }
+        // machines (macerator, extractor, compressor)
+        if (com.mrmcclean.tekkitbots.BotConfig.useMachines) for (Machines.Recipe mr : Machines.forOutput(ex.getItem())) {
+            if (!want.test(mr.output)) continue;
+            double ci = Double.POSITIVE_INFINITY;
+            for (ItemStack in : mr.inputs) ci = Math.min(ci, Knowledge.cost(in));
+            if (ci == Double.POSITIVE_INFINITY) continue;
+            final double c = ci * mr.amount / Math.max(1, mr.output.getCount()) + 30 + (machineReady(bot, mr) ? 0 : 200);
+            out.add(new Option() {
+                public double cost() { return c; }
+                public String method() { return "machine:" + mr.kind.name + ":" + want.key; }
+                public boolean ready(Bot b) { return machineReady(b, mr) && b.body.count(mr::takes) >= mr.amount; }
+                public Step step(Bot b, Want w, int need, Set<String> v, int d) { return machineStep(b, w, need, mr, v, d); }
             });
         }
         // gathering from blocks
@@ -281,7 +301,59 @@ public final class Planner {
         return s;
     }
 
+    /** Is a machine of this kind (and its generator) already down, or in the bag? */
+    static boolean machineReady(Bot b, Machines.Recipe mr) {
+        boolean m = b.body.count(Want.of(mr.kind.item)) > 0 || b.memory.place("machine:" + mr.kind.name, b.dim()) != null;
+        if (!mr.kind.powered || !com.mrmcclean.tekkitbots.BotConfig.powerMachines || Machines.generator.isEmpty()) return m;
+        return m && (b.body.count(Want.of(Machines.generator)) > 0 || b.memory.place("generator:" + mr.kind.name, b.dim()) != null);
+    }
+
+    private static Step machineStep(Bot b, Want want, int need, Machines.Recipe mr, Set<String> visiting, int depth) {
+        int per = Math.max(1, mr.output.getCount());
+        int times = Math.min(64, (need + per - 1) / per);
+        Want in = Want.of(mr.inputs.get(0));
+        for (ItemStack i : mr.inputs) if (b.body.count(Want.of(i)) >= mr.amount * times) { in = Want.of(i); break; }
+        if (b.body.count(mr::takes) < mr.amount * times) {
+            Step s = next(b, in, mr.amount * times, visiting, depth + 1);
+            if (s != null) return s;
+        }
+        if (b.body.count(Want.of(mr.kind.item)) == 0 && b.memory.place("machine:" + mr.kind.name, b.dim()) == null) {
+            Step s = next(b, Want.of(mr.kind.item), 1, visiting, depth + 1);
+            if (s != null) return s;
+        }
+        if (mr.kind.powered && com.mrmcclean.tekkitbots.BotConfig.powerMachines && !Machines.generator.isEmpty()) {
+            if (b.body.count(Want.of(Machines.generator)) == 0 && b.memory.place("generator:" + mr.kind.name, b.dim()) == null) {
+                Step s = next(b, Want.of(Machines.generator), 1, visiting, depth + 1);
+                if (s != null) return s;
+            }
+            int coal = b.body.count(x -> x.getItem() == Items.COAL);
+            if (coal < times / 4 + 1) {
+                Step s = next(b, Want.of(Items.COAL), times / 4 + 1, visiting, depth + 1);
+                if (s != null && s.kind != Kind.UNKNOWN) return s;
+            }
+        }
+        Step s = new Step(Kind.MACHINE, want, need);
+        s.machine = mr;
+        s.times = times;
+        return s;
+    }
+
     private static Step gatherStep(Bot b, Want want, int need, List<IBlockState> src, Set<String> visiting, int depth) {
+        // only what's found in this dimension; the rest may mean a trip
+        int here = b.dim();
+        List<IBlockState> local = new ArrayList<>(), away = new ArrayList<>();
+        for (IBlockState s : src) (foundIn(s, here) ? local : away).add(s);
+        if (local.isEmpty() && !away.isEmpty()) {
+            Integer there = com.mrmcclean.tekkitbots.travel.Dimensions.homeOf(away.get(0));
+            int to = there == null ? 0 : there;
+            if (to != here && (to == 0 || com.mrmcclean.tekkitbots.travel.Dimensions.canTravelTo(to))) {
+                Step s = new Step(Kind.TRAVEL, want, need);
+                s.dim = to;
+                return s;
+            }
+            return unknown(want, need, "it's only found in " + com.mrmcclean.tekkitbots.travel.Dimensions.displayName(to));
+        }
+        if (!local.isEmpty()) src = local;
         // a tool that harvests it, if bare hands don't
         boolean ok = false;
         IBlockState hardest = null;
@@ -305,5 +377,13 @@ public final class Planner {
         Step s = new Step(Kind.GATHER, want, need);
         s.blocks = src;
         return s;
+    }
+
+    /** Could this block turn up in this dimension? Overworld kinds of block are in the Twilight Forest too. */
+    static boolean foundIn(IBlockState s, int dim) {
+        Integer home = com.mrmcclean.tekkitbots.travel.Dimensions.homeOf(s);
+        if (home != null) return home == dim;
+        com.mrmcclean.tekkitbots.travel.Dimensions.Kind k = com.mrmcclean.tekkitbots.travel.Dimensions.kind(dim);
+        return k == com.mrmcclean.tekkitbots.travel.Dimensions.Kind.OVERWORLD || k == com.mrmcclean.tekkitbots.travel.Dimensions.Kind.TWILIGHT || k == com.mrmcclean.tekkitbots.travel.Dimensions.Kind.OTHER;
     }
 }

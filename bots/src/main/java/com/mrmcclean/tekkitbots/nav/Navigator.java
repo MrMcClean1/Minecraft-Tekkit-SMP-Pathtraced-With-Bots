@@ -142,6 +142,7 @@ public final class Navigator {
 
         if (move == Path.Move.PILLAR) {
             // jump, and put a block under the feet at the top of the jump
+            if (++stuckTicks > 80) { placedPillar = false; return repath("stuck pillaring"); }
             body.lookAt(p.posX, p.posY - 1, p.posZ);
             if (p.onGround && !placedPillar) { bot.keys.jump = true; return Status.MOVING; }
             if (!p.onGround && p.posY > next.getY() - 0.05 && !placedPillar) {
@@ -153,6 +154,7 @@ public final class Navigator {
         }
         if (move == Path.Move.BRIDGE && !Terrain.floor(p.world, next.down())) {
             // stand at the edge and put a block in the gap
+            if (++stuckTicks > 100) return repath("stuck bridging");
             if (h > 1.2) { steer(cx, cz, false); return Status.MOVING; }
             bot.keys.sneak = true;
             if (!body.place(next.down(), Body::throwaway)) return repath("could not bridge");

@@ -16,6 +16,7 @@ First public version.
 - **Fog:** starts at 1.12's distance.
 - **Keys:** keys that clash with another mod's move to free ones at first start.
 - **The window:** a normal window that fills the screen.
+- **Fixes from the full test:** a Galacticraft laser turret placed without an owner crashed the server (the gallery now leaves out blocks that can't be saved bare), and Project Red machines printed an error every frame while being read.
 - **The pack test:** start-up, a block gallery compared with Minecraft's renderer, lights, mobs and tile entities, menus at every GUI scale, key clashes, presets, and every dimension.
 - **Not on 1.12 yet:** the traced first-person hand, traced light on particles and rain, and LabPBR resource packs.
 
@@ -25,14 +26,20 @@ First public version.
 - **Getting around:** pathfinding with digging, pillaring, bridging, swimming, ladders and doors.
 - **A planner on the pack's real recipes, smelting and block drops:** chop, mine, branch-mine, craft, smelt, hunt and fill buckets.
 - **Survival:** eat, fight, flee, wear armour, build a hut, sleep, store spare things.
-- **Quests:** a quest book shared with players (`/quests`), with team sharing.
+- **Quests:** a quest book shared with players, with team sharing: 96 quests in 11 chapters, including bosses.
+  - For players: a book screen on J, with tracking on screen and "Ask a bot" to send a teammate bot for what a quest needs.
+  - Without the mod on the client: `/quests info|track|help` in chat, with progress over the hotbar.
+- **Other dimensions:** bots go to the Nether, the Aether and the Twilight Forest on their own, building and lighting portals the way players do (obsidian cast from lava when needed), and come home through the portal they arrived by. The End uses a portal someone found. Each dimension can be switched off for bots.
+- **Bosses:** `bossMode` never, group (the default) or solo. Bots gear up, rally teammates, and fall back to eat mid-fight.
+- **Machines:** IC2's macerator, extractor and compressor, powered by a generator the bot places and fuels.
 - **Chat:** orders, item requests, questions, team-ups and trading (ProjectE EMC prices).
   - Proximity chat.
   - Bots talk to each other and help each other.
   - When a player goes through a portal, bots following them go too.
 - **Learning:** how each way of getting things went, danger spots, what each player keeps asking for, personality drift, and shared team knowledge.
 - **Factions, claims and anti-grief:** player-placed blocks are protected, there's a rollback log, and each bot has permissions.
-- **An optional local AI model for chat:** Ollama or LM Studio, `qwen3.5:9b` by default. It's on in single player, off on servers, and bots fall back to scripts when it isn't there.
+- **An optional local AI model for chat:** Ollama or LM Studio, `qwen3.5:9b` by default. It's on in single player, and bots fall back to scripts when it isn't there. Actions the model picks only run when the player's words point at them.
+- **A server model setup for multiplayer and the Raspberry Pi:** off until enabled. `qwen3.5:2b-q4_K_M` in about 2–2.5 GB, one request at a time, players first, a cap per player, a short queue, and a shared prompt that model servers can reuse.
 - **Scaling settings** for servers and the Raspberry Pi.
 - **The bot test.**
 

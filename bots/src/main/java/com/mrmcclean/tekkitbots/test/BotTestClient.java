@@ -23,6 +23,14 @@ public final class BotTestClient {
     public static void install() {
         net.minecraftforge.common.MinecraftForge.EVENT_BUS.register(INSTANCE);
         TekkitBots.clientQuit = () -> Minecraft.getMinecraft().shutdown();
+        Minecraft mc = Minecraft.getMinecraft();
+        BotTest.clientOpenBook = json -> mc.addScheduledTask(() -> { if (mc.currentScreen != null) mc.displayGuiScreen(null); com.mrmcclean.tekkitbots.client.GuiQuestBook.show(json); });
+        BotTest.clientBookOpen = () -> mc.currentScreen instanceof com.mrmcclean.tekkitbots.client.GuiQuestBook;
+        BotTest.clientScreenshot = f -> mc.addScheduledTask(() -> {
+            try { javax.imageio.ImageIO.write(net.minecraft.util.ScreenShotHelper.createScreenshot(mc.displayWidth, mc.displayHeight, mc.getFramebuffer()), "png", f); }
+            catch (Throwable t) { TekkitBots.LOG.warn("screenshot failed", t); }
+        });
+        BotTest.clientClose = () -> mc.addScheduledTask(() -> { if (mc.currentScreen instanceof com.mrmcclean.tekkitbots.client.GuiQuestBook) mc.displayGuiScreen(null); });
         arm();
     }
 

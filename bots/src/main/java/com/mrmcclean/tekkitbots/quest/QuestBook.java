@@ -39,6 +39,7 @@ public final class QuestBook {
         public String item;      // item spec (ItemNames.parse): "minecraft:bucket", "ore:ingotCopper", "minecraft:coal:1"
         public String entity;    // kill: entity id
         public int dim, y, count = 1;
+        public String dimension; // visit: "nether", "end", "aether", "twilight" (found by name, whatever its ID)
         public transient Want want;
         public String describe() {
             switch (type) {
@@ -75,14 +76,23 @@ public final class QuestBook {
         File f = new File(configDir, "tekkitbots/quests.json");
         String json = null;
         try {
-            if (!f.exists()) {
-                f.getParentFile().mkdirs();
-                try (InputStream in = QuestBook.class.getResourceAsStream("/assets/tekkitbots/quests/tekkit.json")) {
-                    json = read(in);
-                }
-                try (Writer w = new OutputStreamWriter(new FileOutputStream(f), StandardCharsets.UTF_8)) { w.write(json); }
-            } else {
+            String builtIn;
+            try (InputStream in = QuestBook.class.getResourceAsStream("/assets/tekkitbots/quests/tekkit.json")) { builtIn = read(in); }
+            int newVersion = version(builtIn);
+            if (f.exists()) {
                 try (InputStream in = new FileInputStream(f)) { json = read(in); }
+                if (version(json) < newVersion) {
+                    // a newer book came with the mod: keep the old one beside it
+                    File old = new File(f.getParentFile(), "quests-v" + version(json) + ".json");
+                    if (!old.exists()) try (Writer w = new OutputStreamWriter(new FileOutputStream(old), StandardCharsets.UTF_8)) { w.write(json); }
+                    TekkitBots.LOG.info("Quest book updated to version {} (your old one is in {})", newVersion, old.getName());
+                    json = null;
+                }
+            }
+            if (json == null) {
+                f.getParentFile().mkdirs();
+                json = builtIn;
+                try (Writer w = new OutputStreamWriter(new FileOutputStream(f), StandardCharsets.UTF_8)) { w.write(json); }
             }
             JsonObject root = new JsonParser().parse(json).getAsJsonObject();
             Gson g = new Gson();
@@ -93,6 +103,17 @@ public final class QuestBook {
                     for (QTask t : q.tasks) {
                         if (t.item != null) { t.want = ItemNames.parse(t.item); if (t.want == null) q.usable = false; }
                         if (t.type.equals("kill") && (t.entity == null || EntityList.getClass(new net.minecraft.util.ResourceLocation(t.entity)) == null)) q.usable = false;
+                        if (t.type.equals("visit") && t.dimension != null) {
+                            Integer id = null;
+                            switch (t.dimension) {
+                                case "nether": id = -1; break;
+                                case "end": id = 1; break;
+                                case "aether": id = com.mrmcclean.tekkitbots.travel.Dimensions.find(com.mrmcclean.tekkitbots.travel.Dimensions.Kind.AETHER); break;
+                                case "twilight": id = com.mrmcclean.tekkitbots.travel.Dimensions.find(com.mrmcclean.tekkitbots.travel.Dimensions.Kind.TWILIGHT); break;
+                                default:
+                            }
+                            if (id != null) t.dim = id;
+                        }
                         if (t.type.equals("visit") && net.minecraftforge.common.DimensionManager.getProviderType(t.dim) == null) q.usable = false;
                     }
                     byId.put(q.id, q);
@@ -113,6 +134,10 @@ public final class QuestBook {
         }
     }
 
+    private static int version(String json) {
+        try { JsonObject o = new JsonParser().parse(json).getAsJsonObject(); return o.has("version") ? o.get("version").getAsInt() : 1; } catch (Throwable e) { return 1; }
+    }
+
     private static String read(InputStream in) throws IOException {
         ByteArrayOutputStream b = new ByteArrayOutputStream();
         byte[] buf = new byte[8192];
@@ -127,10 +152,13 @@ public final class QuestBook {
         public static final String NAME = "tekkitbots_quests";
         final Map<UUID, Set<String>> done = new HashMap<>();
         final Map<UUID, Map<String, Integer>> counters = new HashMap<>();
+        final Map<UUID, String> tracked = new HashMap<>();
         public Progress(String n) { super(n); }
 
         @Override public void readFromNBT(NBTTagCompound nbt) {
-            done.clear(); counters.clear();
+            done.clear(); counters.clear(); tracked.clear();
+            NBTTagCompound tr = nbt.getCompoundTag("tracked");
+            for (String k : tr.getKeySet()) try { tracked.put(UUID.fromString(k), tr.getString(k)); } catch (Exception ignored) {}
             NBTTagCompound d = nbt.getCompoundTag("done");
             for (String k : d.getKeySet()) {
                 Set<String> s = new HashSet<>();
@@ -162,6 +190,9 @@ public final class QuestBook {
                 c.setTag(e.getKey().toString(), t);
             }
             nbt.setTag("counters", c);
+            NBTTagCompound tr = new NBTTagCompound();
+            for (Map.Entry<UUID, String> e : tracked.entrySet()) tr.setString(e.getKey().toString(), e.getValue());
+            nbt.setTag("tracked", tr);
             return nbt;
         }
     }
@@ -220,7 +251,7 @@ public final class QuestBook {
         }
     }
 
-    static int count(EntityPlayer p, Want w) {
+    public static int count(EntityPlayer p, Want w) {
         if (w == null) return 0;
         int n = 0;
         for (ItemStack s : p.inventory.mainInventory) if (!s.isEmpty() && w.test(s)) n += s.getCount();
@@ -249,6 +280,7 @@ public final class QuestBook {
                 if (all) complete(p, q);
             }
         }
+        QuestNet.tick();
     }
 
     static void complete(EntityPlayerMP p, Quest q) {
@@ -260,6 +292,10 @@ public final class QuestBook {
         for (UUID u : who) pr.done.computeIfAbsent(u, k -> new HashSet<>()).add(q.id);
         pr.markDirty();
         if (q.xp > 0) p.addExperience(q.xp);
+        if (q.id.equals(pr.tracked.get(p.getUniqueID()))) {
+            Quest n = next(p.getUniqueID(), null);
+            if (n != null) pr.tracked.put(p.getUniqueID(), n.id); else pr.tracked.remove(p.getUniqueID());
+        }
         String title = chapterTitle(q.chapter) + ": " + q.title;
         Bot b = BotManager.INSTANCE.botOf(p);
         if (b != null) b.voice.event("quest", q.title);
@@ -346,9 +382,22 @@ public final class QuestBook {
             case "place":
                 if (count(b.entity, t.want) == 0) return new Obtain(t.want, 1);
                 return new Make.PlaceNear(t.want, "quest:" + t.item);
-            case "kill": return new Kill(t.entity, t.count - counter(b.uuid, t.counterKey()));
+            case "kill": {
+                if (Boss.isBossId(t.entity)) {
+                    if (Boss.never()) return null;
+                    Integer where = bossDim(t.entity);
+                    if (where != null && where != b.dim()) return com.mrmcclean.tekkitbots.travel.Dimensions.canTravelTo(where) ? new Travel(where, "to fight the boss") : null;
+                    if (where == null && b.entity.world.getEntitiesWithinAABB(EntityLivingBase.class, b.entity.getEntityBoundingBox().grow(64),
+                            e -> e != null && t.entity.equals(String.valueOf(EntityList.getKey(e)))).isEmpty()) return null; // summoned bosses: only when one is out
+                    return new Boss.Hunt(t.entity);
+                }
+                return new Kill(t.entity, t.count - counter(b.uuid, t.counterKey()));
+            }
             case "depth": return new Basic.GoTo(new BlockPos(b.entity.posX, t.y, b.entity.posZ), 2, true, 20 * 60 * 3);
-            default: return null; // visiting other dimensions: bots go only through portals players have built (not yet)
+            case "visit":
+                if (!com.mrmcclean.tekkitbots.travel.Dimensions.canTravelTo(t.dim)) return null;
+                return new Travel(t.dim, "for the quest");
+            default: return null;
         }
     }
 
@@ -386,7 +435,16 @@ public final class QuestBook {
         @Override protected Status subFinished(Bot b, Task s, Status st) { if (s instanceof Combat.Fight && st == Status.DONE) killed++; return null; }
     }
 
+    /** Where a boss lives (null: wherever someone summons it). */
+    static Integer bossDim(String id) {
+        if (id.startsWith("twilightforest:")) return com.mrmcclean.tekkitbots.travel.Dimensions.find(com.mrmcclean.tekkitbots.travel.Dimensions.Kind.TWILIGHT);
+        if (id.startsWith("aether_legacy:")) return com.mrmcclean.tekkitbots.travel.Dimensions.find(com.mrmcclean.tekkitbots.travel.Dimensions.Kind.AETHER);
+        if (id.equals("minecraft:ender_dragon")) return 1;
+        return null;
+    }
+
     static String dimName(int d) {
+        if (com.mrmcclean.tekkitbots.travel.Dimensions.kind(d) != com.mrmcclean.tekkitbots.travel.Dimensions.Kind.OTHER) return com.mrmcclean.tekkitbots.travel.Dimensions.displayName(d);
         switch (d) {
             case -1: return "the Nether";
             case 1: return "the End";
@@ -398,13 +456,112 @@ public final class QuestBook {
         }
     }
 
+    // ------------------------------------------------------------------ the quest book screen
+
+    public static String tracked(EntityPlayer p) { return progress().tracked.get(p.getUniqueID()); }
+
+    /** Everything the book screen shows for this player. */
+    public static JsonObject bookJson(EntityPlayer p) {
+        UUID u = p.getUniqueID();
+        JsonObject root = new JsonObject();
+        JsonArray cs = new JsonArray();
+        for (Chapter c : chapters) {
+            JsonObject co = new JsonObject();
+            co.addProperty("id", c.id);
+            co.addProperty("title", c.title);
+            JsonArray qs = new JsonArray();
+            int d = 0, t = 0;
+            for (Quest q : c.quests) {
+                if (!q.usable) continue;
+                t++;
+                boolean dn = done(u, q.id), av = available(u, q);
+                if (dn) d++;
+                JsonObject qo = new JsonObject();
+                qo.addProperty("id", q.id);
+                qo.addProperty("title", q.title);
+                qo.addProperty("text", q.text == null ? "" : q.text);
+                qo.addProperty("state", dn ? "done" : av ? "open" : "locked");
+                qo.addProperty("xp", q.xp);
+                JsonArray req = new JsonArray();
+                for (String r : q.requires) { Quest rq = byId.get(r); if (rq != null) req.add((done(u, r) ? "+" : "-") + rq.title); }
+                qo.add("requires", req);
+                JsonArray ts = new JsonArray();
+                for (QTask tk : q.tasks) {
+                    JsonObject to = new JsonObject();
+                    to.addProperty("text", tk.describe() + progressText(p, tk));
+                    to.addProperty("done", dn || taskDone(p, tk));
+                    ts.add(to);
+                }
+                qo.add("tasks", ts);
+                // who on the team is on it (bots)
+                JsonArray on = new JsonArray();
+                for (Bot b : BotManager.INSTANCE.all()) if (q.id.equals(b.focusQuest) && (Factions.get().sameSide(b.uuid, u) || u.equals(b.leader))) on.add(b.name);
+                qo.add("bots", on);
+                qs.add(qo);
+            }
+            if (t == 0) continue;
+            co.addProperty("done", d);
+            co.addProperty("total", t);
+            co.add("quests", qs);
+            cs.add(co);
+        }
+        root.add("chapters", cs);
+        String tr = tracked(p);
+        if (tr != null) root.addProperty("tracked", tr);
+        Quest n = next(u, null);
+        if (n != null) root.addProperty("next", n.id);
+        int d = 0, t = 0;
+        for (Quest q : byId.values()) if (q.usable) { t++; if (done(u, q.id)) d++; }
+        root.addProperty("done", d);
+        root.addProperty("total", t);
+        root.addProperty("bots", !BotManager.INSTANCE.all().isEmpty());
+        return root;
+    }
+
+    /** The small panel for the tracked quest: its title, then one line per task (empty: nothing tracked). */
+    public static String trackerText(EntityPlayer p) {
+        String id = tracked(p);
+        Quest q = id == null ? null : byId.get(id);
+        if (q == null) return "";
+        StringBuilder s = new StringBuilder(TextFormatting.GOLD + q.title);
+        for (QTask t : q.tasks) s.append('\n').append(taskDone(p, t) ? TextFormatting.GREEN + "+ " : TextFormatting.GRAY + "- ").append(t.describe()).append(progressText(p, t));
+        return s.toString();
+    }
+
+    /** /quests info id */
+    public static List<String> info(EntityPlayer p, String id) {
+        List<String> out = new ArrayList<>();
+        Quest q = byId.get(id);
+        if (q == null) { for (Quest x : byId.values()) if (x.title.equalsIgnoreCase(id)) q = x; }
+        if (q == null || !q.usable) { out.add("No quest called " + id + " (/quests <chapter> lists them)."); return out; }
+        UUID u = p.getUniqueID();
+        out.add(TextFormatting.GOLD + q.title + TextFormatting.GRAY + " [" + q.id + "] " + chapterTitle(q.chapter) + (done(u, q.id) ? TextFormatting.GREEN + " done" : available(u, q) ? TextFormatting.YELLOW + " open" : TextFormatting.DARK_GRAY + " locked"));
+        if (q.text != null && !q.text.isEmpty()) out.add(TextFormatting.ITALIC + q.text);
+        if (!q.requires.isEmpty()) {
+            StringBuilder r = new StringBuilder("Needs: ");
+            for (String x : q.requires) { Quest rq = byId.get(x); if (rq != null) r.append(done(u, x) ? TextFormatting.GREEN : TextFormatting.RED).append(rq.title).append(TextFormatting.RESET).append("  "); }
+            out.add(r.toString());
+        }
+        for (QTask t : q.tasks) out.add("  " + (taskDone(p, t) ? TextFormatting.GREEN + "+ " : TextFormatting.GRAY + "- ") + t.describe() + progressText(p, t));
+        if (q.xp > 0) out.add(TextFormatting.GRAY + "Reward: " + q.xp + " xp");
+        out.add(TextFormatting.GRAY + "/quests track " + q.id + "   /quests help " + q.id);
+        return out;
+    }
+
+    public static Quest find(String idOrTitle) {
+        Quest q = byId.get(idOrTitle);
+        if (q != null) return q;
+        for (Quest x : byId.values()) if (x.title.equalsIgnoreCase(idOrTitle)) return x;
+        return null;
+    }
+
     // ------------------------------------------------------------------ /quests
 
     public static List<String> book(EntityPlayer p, String chapter) {
         List<String> out = new ArrayList<>();
         UUID u = p.getUniqueID();
         if (chapter == null) {
-            out.add(TextFormatting.GOLD + "Quest book" + TextFormatting.RESET + " (/quests <chapter>)");
+            out.add(TextFormatting.GOLD + "Quest book" + TextFormatting.RESET + " (/quests <chapter>, /quests info|track|help <id>; J opens the book if you have the mod)");
             for (Chapter c : chapters) {
                 int d = 0, t = 0;
                 for (Quest q : c.quests) if (q.usable) { t++; if (done(u, q.id)) d++; }
@@ -424,7 +581,7 @@ public final class QuestBook {
             for (Quest q : c.quests) {
                 if (!q.usable) continue;
                 boolean d = done(u, q.id), a = available(u, q);
-                out.add((d ? TextFormatting.GREEN + "✔ " : a ? TextFormatting.YELLOW + "• " : TextFormatting.DARK_GRAY + "• ") + q.title + TextFormatting.RESET
+                out.add((d ? TextFormatting.GREEN + "✔ " : a ? TextFormatting.YELLOW + "• " : TextFormatting.DARK_GRAY + "• ") + q.title + TextFormatting.DARK_GRAY + " [" + q.id + "]" + TextFormatting.RESET
                         + (a ? ": " + describeTasks(p, q) : ""));
             }
             return out;

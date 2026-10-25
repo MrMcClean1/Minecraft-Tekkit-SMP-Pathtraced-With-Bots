@@ -3,6 +3,7 @@ package com.mrmcclean.tekkitbots.act;
 import com.mrmcclean.tekkitbots.Bot;
 import com.mrmcclean.tekkitbots.faction.Protection;
 import com.mrmcclean.tekkitbots.nav.Navigator;
+import com.mrmcclean.tekkitbots.nav.Terrain;
 import com.mrmcclean.tekkitbots.plan.Knowledge;
 import com.mrmcclean.tekkitbots.plan.Want;
 import net.minecraft.block.state.IBlockState;
@@ -58,6 +59,7 @@ public final class Gather extends Task {
         searching++;
         boolean rock = false;
         for (IBlockState s : from) if (s.getMaterial() == net.minecraft.block.material.Material.ROCK) { rock = true; break; }
+        for (IBlockState s : from) if (s.getBlock() == net.minecraft.init.Blocks.OBSIDIAN) return start(new CastObsidian(count));
         if (ore) {
             IBlockState any = from.iterator().next();
             int depth = b.memory.averageDepth(net.minecraft.block.Block.getIdFromBlock(any.getBlock()), Knowledge.oreDepth(any));
@@ -82,6 +84,75 @@ public final class Gather extends Task {
         return null;
     }
     private int fails;
+
+    /**
+     * Makes obsidian the way players do: water poured into a lava pool turns the lava next to it into obsidian, then
+     * the water goes back in the bucket and the obsidian gets mined (diamond pickaxe).
+     */
+    public static final class CastObsidian extends Task {
+        final int want; BlockPos lava, poured; int pours;
+        final java.util.LinkedHashSet<BlockPos> made = new java.util.LinkedHashSet<>();
+        public CastObsidian(int want) { this.want = want; }
+        @Override public String describe() { return "making obsidian from lava"; }
+        @Override protected Status run(Bot b) {
+            net.minecraft.world.World w = b.entity.world;
+            Want obs = Want.of(new net.minecraft.item.ItemStack(net.minecraft.init.Blocks.OBSIDIAN));
+            if (b.body.count(obs) >= want) return Status.DONE;
+            if (age > 20 * 60 * 12) return fail("couldn't make enough obsidian");
+            // what it made: mine it
+            made.removeIf(p -> w.isBlockLoaded(p) && w.getBlockState(p).getBlock() != net.minecraft.init.Blocks.OBSIDIAN);
+            if (!made.isEmpty()) {
+                if (!b.body.canHarvestWithInventory(net.minecraft.init.Blocks.OBSIDIAN.getDefaultState()))
+                    return start(new Obtain(Want.of(Knowledge.toolsFor("pickaxe", 3).isEmpty() ? new net.minecraft.item.ItemStack(net.minecraft.init.Items.DIAMOND_PICKAXE) : Knowledge.toolsFor("pickaxe", 3).get(0)), 1));
+                return start(new Basic.Mine(made.iterator().next()));
+            }
+            if (b.body.count(Want.of(net.minecraft.init.Items.WATER_BUCKET)) == 0) {
+                if (poured != null && w.getBlockState(poured).getMaterial() == net.minecraft.block.material.Material.WATER && b.body.count(Want.of(net.minecraft.init.Items.BUCKET)) > 0 && b.body.canReach(poured)) {
+                    b.body.scoopWater(poured);
+                    poured = null;
+                    return Status.RUNNING;
+                }
+                return start(new Obtain(Want.of(net.minecraft.init.Items.WATER_BUCKET), 1));
+            }
+            if (pours > 10) return fail("the lava ran out");
+            if (lava == null || !lavaSource(w, lava)) {
+                lava = b.scanFor(st -> st.getMaterial() == net.minecraft.block.material.Material.LAVA && st.getBlock() instanceof net.minecraft.block.BlockLiquid
+                        && st.getValue(net.minecraft.block.BlockLiquid.LEVEL) == 0, 24, false);
+                if (lava != null && !(lavaSource(w, lava) && Terrain.floor(w, lava.down()) || lavaSource(w, lava) && lavaSource(w, lava.down()))) lava = null;
+                if (lava == null) {
+                    java.util.Set<IBlockState> l = new HashSet<>();
+                    l.add(net.minecraft.init.Blocks.LAVA.getDefaultState());
+                    return start(new BranchMine(11, l, 900));
+                }
+            }
+            if (!b.body.canReach(lava)) {
+                Navigator.Status s = b.nav.moveNear(lava, true);
+                if (s == Navigator.Status.FAILED) { lava = null; pours++; }
+                return Status.RUNNING;
+            }
+            b.nav.stop();
+            b.body.pourWater(lava);
+            pours++;
+            if (w.getBlockState(lava).getMaterial() == net.minecraft.block.material.Material.WATER) {
+                poured = lava;
+                for (EnumFacing f : EnumFacing.values()) {
+                    BlockPos n = lava.offset(f);
+                    if (w.getBlockState(n).getBlock() == net.minecraft.init.Blocks.OBSIDIAN) made.add(n);
+                }
+                lava = null;
+            }
+            return Status.RUNNING;
+        }
+        private static boolean lavaSource(net.minecraft.world.World w, BlockPos p) {
+            IBlockState s = w.getBlockState(p);
+            return s.getMaterial() == net.minecraft.block.material.Material.LAVA && s.getBlock() instanceof net.minecraft.block.BlockLiquid && s.getValue(net.minecraft.block.BlockLiquid.LEVEL) == 0;
+        }
+        @Override protected Status subFinished(Bot b, Task s, Status st) {
+            if (st == Status.FAILED && s instanceof Basic.Mine) { made.remove(((Basic.Mine) s).at); return null; }
+            if (st == Status.FAILED && s instanceof BranchMine) return fail("couldn't find any lava");
+            return super.subFinished(b, s, st);
+        }
+    }
 
     /**
      * Digs a staircase down to a depth, then a straight tunnel, until it sees something it wants (or time's up).

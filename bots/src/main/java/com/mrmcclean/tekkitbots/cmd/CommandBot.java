@@ -72,7 +72,7 @@ public class CommandBot extends CommandBase {
                 return;
             }
             case "model":
-                msg(s, "Local model: " + (LocalModel.wanted() ? LocalModel.status : "off (localmodel mode in config/tekkitbots.cfg)") + ". Model " + BotConfig.llmModel + " via " + BotConfig.llmApi + " at " + BotConfig.llmUrl);
+                msg(s, "Local model: " + (LocalModel.wanted() ? LocalModel.status : "off (localmodel mode, or servermodel on a dedicated server, in config/tekkitbots.cfg)") + ". Model " + LocalModel.model() + " via " + LocalModel.api() + " at " + LocalModel.url() + (LocalModel.wanted() ? ", " + LocalModel.waiting() + " waiting" : ""));
                 if (admin(server, s) && a.length > 1 && a[1].equalsIgnoreCase("retry")) { LocalModel.start(); msg(s, "Checking again..."); }
                 return;
         }

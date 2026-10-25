@@ -34,7 +34,7 @@ To download it yourself instead: `ollama pull qwen3.5:9b`.
 
 VRAM is shared with the path tracer. A 20 GB card holds both comfortably; on 8–12 GB use a 3–4B model.
 
-A Raspberry Pi 4 can't run a useful model fast enough. Keep `mode=off` there, or point `url` at a PC on your network.
+On a dedicated server, such as a Raspberry Pi, the model has its own settings (`servermodel`), and it's off until you turn it on. There's a small-model setup built for that in [PI-MODEL.md](PI-MODEL.md).
 
 ## LM Studio or llama.cpp
 
@@ -52,7 +52,7 @@ localmodel {
 
 | Setting | Default | |
 |---|---|---|
-| `mode` | `auto` | `auto` (single player on, servers off), `on`, `off` |
+| `mode` | `auto` | `auto` (on in single player; dedicated servers use the `servermodel` settings), `on`, `off` (off everywhere) |
 | `autoPull` | `true` | ask Ollama to download the model if it's missing |
 | `api` | `ollama` | `ollama` or `openai` |
 | `url` | `http://localhost:11434` | the model server |
