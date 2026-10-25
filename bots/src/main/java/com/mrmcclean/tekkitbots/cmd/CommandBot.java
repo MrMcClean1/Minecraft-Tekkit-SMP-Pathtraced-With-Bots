@@ -5,6 +5,7 @@ import com.mrmcclean.tekkitbots.faction.Rollback;
 import com.mrmcclean.tekkitbots.quest.QuestBook;
 import com.mrmcclean.tekkitbots.social.Chat;
 import com.mrmcclean.tekkitbots.social.LocalModel;
+import com.mrmcclean.tekkitbots.social.Talk;
 import com.mrmcclean.tekkitbots.test.BotTest;
 import net.minecraft.command.CommandBase;
 import net.minecraft.command.CommandException;
@@ -45,7 +46,7 @@ public class CommandBot extends CommandBase {
         String sub = a.length == 0 ? "list" : a[0].toLowerCase(Locale.ROOT);
         switch (sub) {
             case "help":
-                msg(s, TextFormatting.GOLD + "/bot list" + TextFormatting.RESET + ", /bot status <name>, /bot order <name> <what to say>");
+                msg(s, TextFormatting.GOLD + "/bot list" + TextFormatting.RESET + ", /bot status <name>, /bot order <name> <what to say>, /bot quests [name] [on|off [role]|pause <minutes>]");
                 msg(s, "Or just talk in chat: \"Ash, follow me\", \"bring me 16 iron\", \"join my team\", \"trade 4 iron for a diamond\", \"what are you doing?\"");
                 msg(s, "Admin: /bot spawn [name], /bot remove <name>, /bot forget <name>, /bot tp <name>, /bot perm <name> <break|place|containers|trade|pvp> <true|false>, /bot rollback <name> <minutes>, /bot model, /bot test");
                 return;
@@ -69,6 +70,26 @@ public class CommandBot extends CommandBase {
                 Bot b = bot(a, 1);
                 if (!(s instanceof EntityPlayerMP)) throw new CommandException("Only a player can give orders.");
                 Chat.hear(b, (EntityPlayerMP) s, buildString(a, 2), true);
+                return;
+            }
+            case "quests": {
+                if (a.length < 2) { for (Bot b : m.all()) msg(s, b.name + ": " + b.questState()); return; }
+                Bot b = bot(a, 1);
+                String how = a.length > 2 ? a[2].toLowerCase(Locale.ROOT) : "";
+                if (!admin(server, s) && !(s instanceof EntityPlayerMP && ((EntityPlayerMP) s).getUniqueID().equals(b.leader))) throw new CommandException("Only an admin or " + b.name + "'s teammate can do that.");
+                switch (how) {
+                    case "on": b.setQuestsOff(0); break;
+                    case "off": b.setQuestsOff(-1); break;
+                    case "pause": b.setQuestsOff(a.length > 3 ? Math.max(1, parseInt(a[3])) : 20); break;
+                    case "": break;
+                    default: throw new CommandException("/bot quests <name> [on|off|pause <minutes>]");
+                }
+                if (a.length > 4 || (how.equals("off") && a.length > 3)) {
+                    com.mrmcclean.tekkitbots.Personality.Role r = Talk.roleIn("be " + a[a.length - 1].toLowerCase(Locale.ROOT));
+                    if (r != null) { b.personality.role = r; b.roleGiven = true; }
+                }
+                if (!how.isEmpty() && !how.equals("on") && b.task != null && b.task.priority == 50) { b.task.stop(b); b.task = null; b.nav.stop(); }
+                msg(s, b.name + " is " + b.questState() + ".");
                 return;
             }
             case "model":

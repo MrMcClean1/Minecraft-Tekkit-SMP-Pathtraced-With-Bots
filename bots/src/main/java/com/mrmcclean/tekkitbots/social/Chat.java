@@ -198,6 +198,22 @@ public final class Chat {
         if (!fromModel) b.talk.heard(from, text);
         v.to = from;
 
+        // quests: off for a while, off for good, back on
+        Integer qo = Talk.questsIn(t);
+        if (qo != null) {
+            b.setQuestsOff(qo);
+            if (qo == 0) v.say(pick(b, "Back to the quests.", "Okay, questing again.", "Right, back on the quest book."));
+            else if (qo < 0) {
+                com.mrmcclean.tekkitbots.Personality.Role r2 = Talk.roleIn(t);
+                if (r2 != null) { b.personality.role = r2; b.roleGiven = true; }
+                String job = b.roleGiven ? "the " + b.personality.role.name().toLowerCase(Locale.ROOT) + " full-time" : "whatever you need";
+                b.talk.diary(from.getName() + " took me off quests");
+                v.say(pick(b, "Okay, no more quests. I'll do " + job + ".", "Quests are off. " + (b.roleGiven ? "Full-time " + b.personality.role.name().toLowerCase(Locale.ROOT) + " it is." : "Just tell me what to do.")));
+            } else v.say(pick(b, "Okay, a " + qo + " minute break from quests.", "Sure, no quests for " + qo + " minutes."));
+            if (qo != 0 && b.task != null && b.task.priority == 50) { b.task.stop(b); b.task = null; b.nav.stop(); }
+            return;
+        }
+        if (has(t, "are you questing", "are you on quests", "quest status", "what are your quests")) { v.say("I'm " + b.questState() + "."); return; }
         if (has(t, "stop", "cancel", "never mind", "nevermind", "do your own thing", "you're free", "youre free", "dismissed", "stop following")) {
             b.orders.clear(); b.stayAt = null;
             if (b.task != null) { b.task.stop(b); b.task = null; }
