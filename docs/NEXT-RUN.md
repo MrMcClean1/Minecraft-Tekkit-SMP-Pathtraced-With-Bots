@@ -116,3 +116,22 @@ The original list of language-model features, kept here in full so nothing gets 
   - Server owners can force it off for everyone.
 - **What stays blocked whatever the settings:** slurs, hate, sexual content, threats or harassment aimed at a real player, and anything harmful. The filter still runs on every line, and only mild casual swearing is let through.
 - **Tests:** a ModelCheck case for each setting, plus a `BotTest` check that a disallowed word never reaches chat.
+
+## 6. A quick menu for bots (no typing)
+
+A menu on a key, so the common orders don't need chat or commands. Build it on the same client-to-server messages the quest book uses (`QuestNet`, `QuestClient`, `GuiQuestBook`). Each button sends the same order the chat parser would make, so permissions, claims and opinion checks apply exactly as they do in chat.
+
+- **Open it:** a key, default **B** (set in Controls). Look at a bot and press it to open that bot's menu. Press it looking at nothing to open a list of your bots to pick from.
+- **A radial wheel for the quick orders** (hold the key, flick the mouse, let go), with a click-to-open window for everything else.
+- **Quick orders:** Follow me, Stay here, Come here, Protect me, Go home, Set home here, Stop, Go to bed, Explore.
+- **Get or bring an item:** pick it from a searchable item list (by name, with icons), set a count with a slider or type it, and choose who it's for (me, a teammate, or put it in a chest).
+- **Jobs:** set the role (miner, lumberjack, builder, explorer, fighter, trader, technician), with "full-time" and "between quests" switches.
+- **Quests:** on, off, or a break for 10, 30 or 60 minutes, plus what the bot is working on now and the next quest.
+- **Group orders:** select several bots (shift-click in the list) and give them one order, or split them, for example "2 on wood, the rest mining".
+- **Info at a glance:** health, food, what it's doing, its inventory (read-only), its role and quest state, how it feels about you, and its last few lines of chat.
+- **Team and trade:** invite to my team, leave team, open a trade with the bot (the existing trade rules).
+- **Admin tab** (operators only): spawn, remove, tp, permissions (break, place, containers, trade, PvP), roll back the last N minutes, model status.
+- **Settings tab:** small talk and swearing for this bot, if the server allows them. Also "quieter", "chattier" and "no swearing around me".
+- **Optional chat feedback:** the bot answers in chat as usual ("On it."). A toggle hides menu-order echoes, to keep chat clean.
+- **Without the mod on the client:** players without it can still use chat and `/bot` as now, so a server keeps working with vanilla clients.
+- **Tests:** a `BotTest` check that every menu action sends the right order and is refused when the permissions say no. Plus one client screenshot check that the menu opens and draws over both the path traced and vanilla views.
