@@ -27,6 +27,8 @@ public final class Navigator {
     private Path path;
     private int index;
     private int stuckTicks, repaths, searchTicks;
+    /** After getting stuck: ticks left backing off sideways before searching again. */
+    private int backOff; private float backStrafe; private BlockPos stuckAt; private int stuckHere;
     private double lastDist = Double.MAX_VALUE;
     private BlockPos breaking;
     private int breakTicks;
@@ -69,7 +71,7 @@ public final class Navigator {
         if (t == null) return Status.FAILED;
         if (!t.equals(target) || r != radius || allowDig != dig || reachMode != searchReach) {
             target = t; radius = r; dig = allowDig; searchReach = reachMode;
-            search = null; path = null; repaths = 0; stuckTicks = 0; lastDist = Double.MAX_VALUE;
+            search = null; path = null; repaths = 0; stuckTicks = 0; lastDist = Double.MAX_VALUE; backOff = 0;
         }
         BlockPos feet = body.feet();
         if (arrived(feet, t, r) && p.onGround | p.isInWater()) { bot.keys.clear(); target = null; return Status.ARRIVED; }
@@ -119,6 +121,16 @@ public final class Navigator {
         BlockPos next = path.points.get(index);
         Path.Move move = path.moves.get(index);
         bot.keys.clear();
+        if (backOff > 0) {
+            // stuck on a corner, a mob or a fence post: step back and to the side for a moment, then go again
+            backOff--;
+            bot.keys.forward = -0.6f; bot.keys.strafe = backStrafe;
+            if (p.collidedHorizontally && p.onGround) bot.keys.jump = true;
+            if (backOff == 0) { path = null; search = null; }
+            return Status.MOVING;
+        }
+        // knocked or fallen off the path: search again now rather than walking into a wall
+        if (Math.abs(next.getX() + 0.5 - p.posX) + Math.abs(next.getZ() + 0.5 - p.posZ) > 4.5 || p.posY < next.getY() - 2.5 && p.onGround) return repath("off the path");
 
         // blocks in the way (a dig step, or the world changed)
         BlockPos block = blocking(feet, next, move);
@@ -179,7 +191,16 @@ public final class Navigator {
         // stuck?
         double d = h + Math.abs(dy);
         if (d < lastDist - 0.05) { lastDist = d; stuckTicks = 0; }
-        else if (++stuckTicks > 60) return repath("stuck");
+        else if (++stuckTicks > 60) {
+            // the same spot again and again: back off before searching, and tell the pathfinder to find another way
+            if (feet.equals(stuckAt)) stuckHere++; else { stuckAt = feet; stuckHere = 1; }
+            backOff = 6 + 4 * Math.min(stuckHere, 4);
+            backStrafe = (bot.rand.nextBoolean() ? 1 : -1) * 0.8f;
+            stuckTicks = 0; lastDist = Double.MAX_VALUE;
+            lastFailure = "stuck";
+            if (++repaths > 8) { backOff = 0; target = null; return Status.FAILED; }
+            return Status.MOVING;
+        }
         if (stuckTicks > 20 && stuckTicks % 10 == 0) bot.keys.jump = true; // wiggle
         return Status.MOVING;
     }

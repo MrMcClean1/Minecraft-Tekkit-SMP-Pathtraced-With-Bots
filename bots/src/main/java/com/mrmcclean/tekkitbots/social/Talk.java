@@ -200,6 +200,32 @@ public final class Talk {
     private static final Pattern ROLE = Pattern.compile("\\b(?:you're|youre|you are|be|become|your job is|you can be|you'll be|youll be)\\s+(?:our|the|a|my|an)?\\s*(miner|lumberjack|woodcutter|builder|explorer|scout|fighter|guard|warrior|trader|merchant|technician|engineer)\\b");
 
     /** A job given in chat; null if the line doesn't give one. */
+    private static final Pattern QUEST_WORD = Pattern.compile("\\bquest(?:s|ing|book| book)?\\b");
+    private static final Pattern FOR_N = Pattern.compile("(\\d+|an?|half an?)\\s*(min|minute|minutes|mins|hour|hours|hr|hrs)\\b");
+    private static final Pattern FULL_TIME = Pattern.compile("\\b(full[- ]?time|permanent(?:ly)?|for good|from now on|forever)\\b");
+
+    /**
+     * Taking it off quests or putting it back: 0 back on, minutes for a break, -1 for good. Null: not about that.
+     * "stop questing", "take a 30 minute break from quests", "you're our miner full-time", "go back to questing".
+     */
+    public static Integer questsIn(String lower) {
+        boolean quest = QUEST_WORD.matcher(lower).find();
+        boolean full = FULL_TIME.matcher(lower).find();
+        if (!quest) return full && ROLE.matcher(lower).find() ? -1 : null;
+        if (lower.matches(".*\\b(back to|resume|start|restart|keep|carry on|continue|again|back on|turn on|on again)\\b.*")
+                && !lower.matches(".*\\b(stop|no more|quit|don't|dont|off|break|pause)\\b.*")) return 0;
+        if (!lower.matches(".*\\b(stop|no more|no|quit|don't|dont|off|break|pause|leave|skip|forget|without|instead of|enough)\\b.*")) return null;
+        java.util.regex.Matcher m = FOR_N.matcher(lower);
+        if (m.find() && !full) {
+            String n = m.group(1);
+            int v = n.startsWith("half") ? 30 : Character.isDigit(n.charAt(0)) ? Integer.parseInt(n) : 1;
+            if (m.group(2).startsWith("h")) v = n.startsWith("half") ? 30 : v * 60;
+            return Math.max(1, Math.min(v, 24 * 60));
+        }
+        if (!full && lower.matches(".*\\b(break|pause|for now|for a bit|for a while|a while)\\b.*")) return 20;
+        return -1;
+    }
+
     public static Personality.Role roleIn(String lower) {
         Matcher m = ROLE.matcher(lower);
         if (!m.find()) return null;

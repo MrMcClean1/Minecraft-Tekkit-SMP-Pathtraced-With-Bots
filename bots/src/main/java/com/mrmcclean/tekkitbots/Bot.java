@@ -86,6 +86,19 @@ public final class Bot {
     public Integer travelling;
     /** Set while something (the bot test, an admin) wants it to leave its quests alone. */
     public boolean questsPaused;
+    /** Players took it off quests: until this time (ms since epoch), Long.MAX_VALUE for good, 0 when it's on them. */
+    public long questsOffUntil;
+    public boolean questsOff() {
+        if (questsOffUntil != 0 && questsOffUntil != Long.MAX_VALUE && System.currentTimeMillis() >= questsOffUntil) { questsOffUntil = 0; say("Break's over, back to the quests."); }
+        return questsOffUntil != 0;
+    }
+    /** Take it off quests for this many minutes (0: back on them, negative: for good). */
+    public void setQuestsOff(int minutes) { questsOffUntil = minutes == 0 ? 0 : minutes < 0 ? Long.MAX_VALUE : System.currentTimeMillis() + minutes * 60000L; }
+    public String questState() {
+        if (!questsOff()) return "on quests";
+        if (questsOffUntil == Long.MAX_VALUE) return "off quests for good" + (roleGiven ? " (full-time " + personality.role.name().toLowerCase(java.util.Locale.ROOT) + ")" : "");
+        return "off quests for " + Math.max(1, (questsOffUntil - System.currentTimeMillis()) / 60000) + " more min";
+    }
     private int lastDim, arrivalCheck = -1, arrivedFrom;
     private long lastExploreFail = -100000, lastExploreLog = -100000;
 
@@ -263,13 +276,14 @@ public final class Bot {
         if (help != null) { setTask(help, 60); return; }
 
         // 55: the job a player gave it, now and then between quests
-        if (task == null && roleGiven && !questsPaused && now - lastRoleJob > 20 * 60 * 4) {
+        boolean off = questsOff();
+        if (task == null && roleGiven && !questsPaused && now - lastRoleJob > (off ? 20 * 20 : 20 * 60 * 4)) {
             Task r = roleJob();
             lastRoleJob = now;
             if (r != null) { setTask(r, 55); return; }
         }
         // 50: quests
-        if (task == null && !questsPaused) {
+        if (task == null && !questsPaused && !off) {
             Task q = QuestBook.nextTaskFor(this);
             if (q != null) { setTask(q, 50); return; }
         }
@@ -701,6 +715,7 @@ public final class Bot {
         t.setTag("experience", experience.write());
         t.setTag("talk", talk.write());
         t.setBoolean("roleGiven", roleGiven);
+        t.setLong("questsOffUntil", questsOffUntil);
         if (leader != null) t.setString("leader", leader.toString());
         NBTTagCompound pm = new NBTTagCompound();
         for (Map.Entry<String, Boolean> e : perms.entrySet()) pm.setBoolean(e.getKey(), e.getValue());
@@ -727,6 +742,7 @@ public final class Bot {
         b.experience.read(t.getCompoundTag("experience"));
         b.talk.read(t.getCompoundTag("talk"));
         b.roleGiven = t.getBoolean("roleGiven");
+        b.questsOffUntil = t.getLong("questsOffUntil");
         if (t.hasKey("leader")) try { b.leader = UUID.fromString(t.getString("leader")); } catch (Exception ignored) {}
         NBTTagCompound pm = t.getCompoundTag("perms");
         for (String k : pm.getKeySet()) b.perms.put(k, pm.getBoolean(k));

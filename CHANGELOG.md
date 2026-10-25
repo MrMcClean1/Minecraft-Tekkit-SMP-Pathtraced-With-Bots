@@ -5,7 +5,9 @@
 
 - Path tracer: entities and tile entities far away or behind the camera are no longer re-drawn for capture every frame (mobs past 96 blocks, tile entities past 48). The Perf log line now shows averages for the interval (send, trace call, mob record time, sync mode, mob uploads) instead of a single frame.
 - Path tracer: mob boxes are only re-uploaded when they change.
-- Work in progress (next version): quest pause/roles controls, bot navigation, the door look in huts.
+- Bots: take a bot off quests and keep it on its job. In chat: "stop questing", "take a 30 minute break from quests", "no quests for an hour", "you're our miner full-time", "go back to questing", "are you on quests". Command: `/bot quests [name] [on|off [role]|pause <minutes>]` (admins, or the bot's teammate). Saved with the bot. Off quests, a bot with a job works it full-time instead of every 4 minutes.
+- Bots: better footing. A bot stuck on a corner, fence post or mob backs off to one side before searching again (longer each time at the same spot), and one knocked or fallen off its path searches again at once instead of walking into a wall.
+- Known: in huts the path tracer draws the bottom half of a door as a solid block (next version).
 
 ## v0.1.0 (October 2026)
 
