@@ -35,7 +35,16 @@ Today the model is mostly used for chat. Next, use it to make the bots smarter i
 
 ## 3. Bots: features listed earlier that aren't built yet
 
-Of the numbered model ideas list, items 1, 2, 3, 7 and 8 were built: conversation memory, worded recipe and quest facts, events in the bot's own words, jobs given in loose words, and the day diary. **Items 4, 5, 6 and 9 weren't built.** MrMcClean: please repaste that list or say what they were, since the notes lost them.
+Of the numbered model ideas list, items 1, 2, 3, 7 and 8 are built: conversation memory, recipe and quest answers, bot-initiated chat, roles and personality from chat, and daily summaries. These four aren't built yet:
+
+| # | Feature | Code | Testing | Share of the work |
+|---|---|---|---|---|
+| 4 | **Multi-step requests**, such as "get iron, make a bucket, bring it to me" | medium | parser and model checks, plus a game run | 10–15% |
+| 5 | **Trade haggling:** the bot counters an offer in its own words, within the rules `Trading` already has | medium | game runs (trades are fiddly) | 10–15% |
+| 6 | **Faction diplomacy:** bots propose and answer ally, enemy and neutral offers, and talk about them | medium–large | several game runs with two factions | 15–25% |
+| 9 | **The model helps pick goals:** it chooses the next quest or task, overlapping with section 2's planning | medium | long game runs, to see whether quest progress improves | 15–25% |
+
+Order: build 4 first (it's what players notice most), then 9 together with section 2, then 5 and 6.
 
 Also still to do:
 
