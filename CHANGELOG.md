@@ -7,7 +7,7 @@
 - Path tracer: mob boxes are only re-uploaded when they change.
 - Bots: take a bot off quests and keep it on its job. In chat: "stop questing", "take a 30 minute break from quests", "no quests for an hour", "you're our miner full-time", "go back to questing", "are you on quests". Command: `/bot quests [name] [on|off [role]|pause <minutes>]` (admins, or the bot's teammate). Saved with the bot. Off quests, a bot with a job works it full-time instead of every 4 minutes.
 - Bots: better footing. A bot stuck on a corner, fence post or mob backs off to one side before searching again (longer each time at the same spot), and one knocked or fallen off its path searches again at once instead of walking into a wall.
-- Known: in huts the path tracer draws the bottom half of a door as a solid block (next version).
+- Path tracer: doors look right. Each half of a door keeps only part of its state, so drawn on its own the bottom half came out as a whole block; doors are now read from the world, like blocks with tile entities.
 
 ## v0.1.0 (October 2026)
 

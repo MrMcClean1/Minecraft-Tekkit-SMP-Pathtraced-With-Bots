@@ -170,7 +170,8 @@ public final class BlockTable {
                     EnumBlockRenderType render;
                     try { render = st.getRenderType(); } catch (Throwable e) { render = EnumBlockRenderType.MODEL; }
                     IBlockState actual = st;
-                    try { actual = st.getActualState(lone, BlockPos.ORIGIN); } catch (Throwable ignored) {}
+                    boolean needsWorld = b instanceof net.minecraft.block.BlockDoor;
+                    try { actual = st.getActualState(lone, BlockPos.ORIGIN); } catch (Throwable e) { needsWorld = true; }
                     IBlockState ext = actual;
                     try { ext = b.getExtendedState(actual, lone, BlockPos.ORIGIN); } catch (Throwable ignored) {}
                     net.minecraft.client.renderer.block.model.IBakedModel model = null;
@@ -216,7 +217,10 @@ public final class BlockTable {
                         // keep their facing there): traced block by block from the world (resolve), this row is the fallback
                         boolean missing = particle == 0 || (cap != null && hasMissing(cap));
                         // ...and a model that can't be read without a world (CodeChicken's models throw), read at each place
-                        if (render == EnumBlockRenderType.MODEL && (hasTe || cap == null || missing)) DYNAMIC[id] = true;
+                        // ...and one whose look depends on the blocks next to it in a way a lone block can't show: a door's two
+                        // halves each keep half of its state (the bottom has facing and open, the top the hinge), so on its own
+                        // the bottom half came out as a whole block
+                        if (render == EnumBlockRenderType.MODEL && (hasTe || cap == null || missing || needsWorld)) DYNAMIC[id] = true;
                         if (cap == null || cap.quads() == 0 || missing) {
                             // no model without its world (or one with Minecraft's missing texture): the item's model
                             BlockCapture.Result item = BlockCapture.captureItem(mc, b, st);
