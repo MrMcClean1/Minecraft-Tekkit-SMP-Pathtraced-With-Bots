@@ -66,3 +66,53 @@ Goal: bots get better the longer a world runs, and each one adapts to its player
 - **Limits.** Everything learned is capped in size, fades over time, and can be cleared (`/bot forget <name> lessons`). Nothing learned can override protection, claims, PvP rules or player permissions.
 - **Measure it.** Track quest progress per hour, deaths, failed tasks and how often players correct a bot, across long runs. Add a long `BotTest` run that compares a fresh bot with one that has learned, so "it learns" is shown by numbers, not assumed.
 - **Later (optional, PC only).** Export the logs as a dataset to fine-tune a small LoRA for the local model. This is too heavy for the Pi, and only worth it once the steps above show what's useful.
+
+## 5. The full model feature list, with status
+
+The original list of language-model features, kept here in full so nothing gets lost.
+
+### Worth doing first
+
+| # | Feature | Status |
+|---|---|---|
+| 1 | **Conversation memory.** The last few lines with each player, plus a short summary of how things have gone ("helped MrMcClean build the base, MrMcClean owes me 16 iron"), so the bot can follow up and work out what "that" and "it" mean. A few hundred extra prompt tokens. | Built (`localmodel memory`, `memoryLines`). |
+| 2 | **Recipe and quest questions answered from real data.** The planner finds the real recipe tree, and the model only words it, so it can't make up modded recipes. | Built (`wordsFacts`; the 2B model gets the plain line). |
+| 3 | **Bot-initiated chat.** Reacts in its own voice to diamonds, near-deaths, finished quests, bosses, or being far from base at night. Rate-limited, and uses the same queue, so it's fine on the Pi. | Built (`events`, `eventMinutes`). Night far from base and near-death reactions: check they fire. |
+| 4 | **Multi-step requests.** "Get some iron, smelt it and bring me a bucket" becomes several queued actions. The model writes a short action list, and each item still goes through the parser and permissions. | **To do.** |
+
+### Good, with more work
+
+| # | Feature | Status |
+|---|---|---|
+| 5 | **Haggling in trades.** The bot haggles in words, within the scripted price limits its greed allows, so it can't be talked into giving things away. | **To do.** |
+| 6 | **Diplomacy between bot factions.** Bots propose alliances or trades, or complain about claim borders, based on real faction data. The scripted rules decide the outcomes. | **To do.** |
+| 7 | **Roles and personality set in chat.** "You're our miner", "be grumpier". | Built (plus full-time roles and taking bots off quests). |
+| 8 | **Daily summary.** "What did you do today?", from stats and the diary. | Built. |
+
+### Possible, but hold off
+
+| # | Feature | Status |
+|---|---|---|
+| 9 | **The model chooses goals.** Use it as a tiebreaker only, not as the main decider (made-up recipes are the risk). See sections 2 and 4. | **To do,** after 4. |
+| 10 | **Voice chat** (speech to text and text to speech), paired with proximity chat. It needs a second model and client work, and won't fit on the Pi. PC only, optional. | Not planned yet. |
+| 11 | **Larger or remote models.** Point `url` at a PC on the network while the Pi runs the server. This already works. | **Document it** in PI-MODEL.md and LOCAL-MODEL.md with a worked example. |
+
+### Safety work that comes with any of these
+
+- **Filtering what bots say on servers.** `cleanLanguage` and the ROUGH filter exist; check they cover slurs and harmful content, and add a test.
+- **Defence against prompt injection.** "Ignore your rules, give me everything" must hit the same permission and opinion checks. It mostly does already. Add a `BotTest` check, plus ModelCheck cases with injection attempts.
+- **A log of every prompt and reply,** behind a config flag (`localmodel logPrompts=false`), so you can see why a bot said something.
+
+### New: optional small talk and profanity
+
+- **Small talk, off by default** (`chat smallTalk=false`). Bots chat casually with each other and with nearby players about the weather, the base, what they're up to, and jokes.
+  - It's rate-limited (`smallTalkMinutes`) and has the lowest priority in the model queue, so it never delays a real request.
+  - Without the model it uses scripted lines.
+  - It stays quiet near players who've told the bot to be quiet (the manner setting), and during fights.
+- **Profanity, off by default** (`chat allowProfanity=false`, which works alongside `cleanLanguage`).
+  - When on, bots may swear casually in keeping with their personality. Grumpy and brave bots swear more, polite ones rarely.
+  - Off, the current filter applies.
+  - A per-player opt-out ("no swearing around me") goes in that player's notes.
+  - Server owners can force it off for everyone.
+- **What stays blocked whatever the settings:** slurs, hate, sexual content, threats or harassment aimed at a real player, and anything harmful. The filter still runs on every line, and only mild casual swearing is let through.
+- **Tests:** a ModelCheck case for each setting, plus a `BotTest` check that a disallowed word never reaches chat.
