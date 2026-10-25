@@ -303,6 +303,36 @@ public final class Body {
         return r;
     }
 
+    /**
+     * Empties a water bucket into a block, the way the bucket itself does it (aiming a bucket at a spot inside a pit
+     * from a few blocks away often hits its rim instead). True if the water went in.
+     */
+    public boolean pourWater(BlockPos pos) {
+        if (!Protection.canBotPlace(bot, pos) || !hold(x -> x.getItem() == net.minecraft.init.Items.WATER_BUCKET)) return false;
+        lookAt(pos);
+        com.mrmcclean.tekkitbots.faction.Rollback.get().record(bot, world(), pos);
+        boolean ok = ((net.minecraft.item.ItemBucket) net.minecraft.init.Items.WATER_BUCKET).tryPlaceContainedLiquid(p(), world(), pos);
+        if (ok) p().setHeldItem(EnumHand.MAIN_HAND, new ItemStack(net.minecraft.init.Items.BUCKET));
+        p().swingArm(EnumHand.MAIN_HAND);
+        return ok;
+    }
+
+    /** Fills an empty bucket from a water source block. */
+    public boolean scoopWater(BlockPos pos) {
+        IBlockState s = world().getBlockState(pos);
+        if (s.getMaterial() != net.minecraft.block.material.Material.WATER || !(s.getBlock() instanceof net.minecraft.block.BlockLiquid) || s.getValue(net.minecraft.block.BlockLiquid.LEVEL) != 0) return false;
+        if (!hold(x -> x.getItem() == net.minecraft.init.Items.BUCKET)) return false;
+        lookAt(pos);
+        world().setBlockToAir(pos);
+        ItemStack held = p().getHeldItemMainhand();
+        held.shrink(1);
+        ItemStack full = new ItemStack(net.minecraft.init.Items.WATER_BUCKET);
+        if (held.isEmpty()) p().setHeldItem(EnumHand.MAIN_HAND, full);
+        else if (!add(full)) drop(full);
+        p().swingArm(EnumHand.MAIN_HAND);
+        return true;
+    }
+
     /** Right-clicks the air with the held item (eat, drink, throw, a bucket on what it looks at). */
     public EnumActionResult useHeld() {
         return p().interactionManager.processRightClick(p(), world(), p().getHeldItemMainhand(), EnumHand.MAIN_HAND);

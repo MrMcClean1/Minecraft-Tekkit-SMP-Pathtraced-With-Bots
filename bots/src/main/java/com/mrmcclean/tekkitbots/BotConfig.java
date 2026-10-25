@@ -57,6 +57,36 @@ public final class BotConfig {
     public static int llmTimeoutMs = 8000;
     public static int llmMaxPerMinute = 20;
 
+    // dimensions
+    public static boolean allowNether = true, allowEnd = true, allowAether = true, allowTwilightForest = true, allowOtherDimensions = true;
+    public static boolean travelOnOwn = true;     // go to other dimensions by themselves (quests, materials)
+    public static boolean buildPortals = true;    // build and light portals when there isn't one
+    public static boolean returnHome = true;      // head back to the Overworld when done somewhere else
+
+    // bosses
+    public static String bossMode = "group";      // never, group, solo
+    public static int bossGroupSize = 2;          // fighters needed for "group" (counting the bot)
+    public static int bossMinArmour = 12;         // armour points before a bot takes on a boss
+    public static float bossRetreatHealth = 8;    // falls back below this, eats, and goes again
+
+    // machines
+    public static boolean useMachines = true;     // IC2 macerator, extractor, compressor... for recipes that need them
+    public static boolean powerMachines = true;   // put a generator next to a machine and fuel it
+
+    // the model on a dedicated server (a Raspberry Pi, say)
+    public static boolean serverLlm = false;
+    public static String serverLlmApi = "ollama";
+    public static String serverLlmUrl = "http://localhost:11434";
+    public static String serverLlmModel = "qwen3.5:2b-q4_K_M";
+    public static int serverLlmTimeoutMs = 45000;
+    public static int serverLlmMaxPerMinute = 8;
+    public static int serverLlmPerPlayerPerMinute = 3;
+    public static int serverLlmQueue = 4;
+    public static int serverLlmThreads = 4;
+    public static int serverLlmContext = 1024;
+    public static boolean serverLlmThinkingNotice = true;
+    public static boolean serverLlmBotToBot = false; // bots asking bots through the model (more load)
+
     // protection
     public static boolean protectClaims = true;
     public static boolean protectPlayerBuilds = true; // bots never break or take from what someone else placed
@@ -107,6 +137,45 @@ public final class BotConfig {
         llmModel = cfg.getString("model", l, llmModel, "The model's name on that server.");
         llmTimeoutMs = cfg.getInt("timeoutMs", l, llmTimeoutMs, 500, 60000, "Longer than this and the bot answers from its script.");
         llmMaxPerMinute = cfg.getInt("maxPerMinute", l, llmMaxPerMinute, 1, 600, "Most model calls a minute (all bots).");
+
+        String d = "dimensions";
+        cfg.setCategoryComment(d, "Where bots may go. A bot following you through a portal only goes if that dimension is allowed here.");
+        allowNether = cfg.getBoolean("allowNether", d, allowNether, "The Nether.");
+        allowEnd = cfg.getBoolean("allowEnd", d, allowEnd, "The End (bots use an End portal someone found; they don't hunt strongholds).");
+        allowAether = cfg.getBoolean("allowAether", d, allowAether, "The Aether.");
+        allowTwilightForest = cfg.getBoolean("allowTwilightForest", d, allowTwilightForest, "The Twilight Forest.");
+        allowOtherDimensions = cfg.getBoolean("allowOtherDimensions", d, allowOtherDimensions, "Anything else (Galacticraft planets...): only behind a player.");
+        travelOnOwn = cfg.getBoolean("travelOnOwn", d, travelOnOwn, "Bots go to allowed dimensions by themselves for quests and materials.");
+        buildPortals = cfg.getBoolean("buildPortals", d, buildPortals, "Bots build and light Nether, Aether and Twilight Forest portals when they need one.");
+        returnHome = cfg.getBoolean("returnHome", d, returnHome, "Bots come back to the Overworld when they're done elsewhere.");
+
+        String bo = "bosses";
+        cfg.setCategoryComment(bo, "Wither, Ender Dragon, Twilight Forest and Aether bosses.");
+        bossMode = cfg.getString("bossMode", bo, bossMode, "never: bots stay away from bosses. group: only with enough fighters together. solo: a geared bot goes alone.", new String[]{"never", "group", "solo"});
+        bossGroupSize = cfg.getInt("bossGroupSize", bo, bossGroupSize, 2, 16, "Fighters (players and bots, counting the bot) a group fight needs.");
+        bossMinArmour = cfg.getInt("bossMinArmour", bo, bossMinArmour, 0, 20, "Armour points a bot needs first (iron is 15, diamond 20).");
+        bossRetreatHealth = cfg.getFloat("bossRetreatHealth", bo, bossRetreatHealth, 1, 19, "Below this health a bot falls back, eats, and goes again.");
+
+        String m = "machines";
+        cfg.setCategoryComment(m, "Machines from IndustrialCraft (Classic or 2): macerator, extractor, compressor.");
+        useMachines = cfg.getBoolean("useMachines", m, useMachines, "Bots use machines when a recipe needs one.");
+        powerMachines = cfg.getBoolean("powerMachines", m, powerMachines, "Bots put a generator next to their machines and keep it fuelled.");
+
+        String sm = "servermodel";
+        cfg.setCategoryComment(sm, "A model for bot chat on a dedicated server, sized for a Raspberry Pi 4 (about 2-2.5 GB of RAM with the default). "
+                + "One request at a time, shared fairly between players; bots fall back to scripted chat when it's busy. See docs/PI-MODEL.md.");
+        serverLlm = cfg.getBoolean("enabled", sm, serverLlm, "Use a model for bot chat on this dedicated server.");
+        serverLlmApi = cfg.getString("api", sm, serverLlmApi, "ollama or openai (llama.cpp's llama-server).");
+        serverLlmUrl = cfg.getString("url", sm, serverLlmUrl, "Where the model server is.");
+        serverLlmModel = cfg.getString("model", sm, serverLlmModel, "qwen3.5:2b-q4_K_M (1.9 GB, best fit for 3.5 GB), qwen3.5:0.8b (1 GB, faster, plainer).");
+        serverLlmTimeoutMs = cfg.getInt("timeoutMs", sm, serverLlmTimeoutMs, 1000, 120000, "A Pi 4 may need 15-40 seconds a reply with the 2B model.");
+        serverLlmMaxPerMinute = cfg.getInt("maxPerMinute", sm, serverLlmMaxPerMinute, 1, 120, "Most model replies a minute, all players together.");
+        serverLlmPerPlayerPerMinute = cfg.getInt("perPlayerPerMinute", sm, serverLlmPerPlayerPerMinute, 1, 60, "Most a minute for one player (so nobody hogs it).");
+        serverLlmQueue = cfg.getInt("queue", sm, serverLlmQueue, 1, 64, "Requests waiting at most; more than that get scripted answers.");
+        serverLlmThreads = cfg.getInt("threads", sm, serverLlmThreads, 1, 64, "CPU threads for the model (a Pi 4 has 4).");
+        serverLlmContext = cfg.getInt("context", sm, serverLlmContext, 512, 32768, "Context window (smaller is less RAM and faster).");
+        serverLlmThinkingNotice = cfg.getBoolean("thinkingNotice", sm, serverLlmThinkingNotice, "A bot says \"hmm\" when a reply will take a while.");
+        serverLlmBotToBot = cfg.getBoolean("botToBot", sm, serverLlmBotToBot, "Bots talking to bots go through the model too (more load).");
 
         protectClaims = cfg.getBoolean("protectClaims", p, protectClaims, "Only a faction (and its allies) builds in its claims.");
         protectPlayerBuilds = cfg.getBoolean("protectPlayerBuilds", p, protectPlayerBuilds, "Bots never break or take from blocks other players placed.");

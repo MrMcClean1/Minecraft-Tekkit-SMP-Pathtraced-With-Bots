@@ -49,6 +49,7 @@ public class TekkitBots {
     public void preInit(FMLPreInitializationEvent e) {
         configDir = e.getModConfigurationDirectory();
         BotConfig.load(new File(configDir, "tekkitbots.cfg"));
+        com.mrmcclean.tekkitbots.quest.QuestNet.init();
     }
 
     @Mod.EventHandler
@@ -153,6 +154,16 @@ public class TekkitBots {
         QuestBook.placed(e.getPlayer(), as);
     }
 
+    /** Portals only take a bot that means to go there, and only where bots are allowed. */
+    @SubscribeEvent
+    public void onTravel(net.minecraftforge.event.entity.EntityTravelToDimensionEvent e) {
+        if (!(e.getEntity() instanceof EntityPlayerMP) || e.getEntity().world.isRemote) return;
+        Bot b = BotManager.INSTANCE.botOf((EntityPlayerMP) e.getEntity());
+        if (b == null) return;
+        int to = e.getDimension();
+        if (!com.mrmcclean.tekkitbots.travel.Dimensions.allowed(to) || b.travelling == null || b.travelling != to) e.setCanceled(true);
+    }
+
     @SubscribeEvent
     public void onDimension(PlayerEvent.PlayerChangedDimensionEvent e) {
         if (!(e.player instanceof EntityPlayerMP)) return;
@@ -161,13 +172,16 @@ public class TekkitBots {
     }
 
     @SubscribeEvent
+    public void onLogout(PlayerEvent.PlayerLoggedOutEvent e) { com.mrmcclean.tekkitbots.quest.QuestNet.loggedOut(e.player); }
+
+    @SubscribeEvent
     public void onLogin(PlayerEvent.PlayerLoggedInEvent e) {
         if (!(e.player instanceof EntityPlayerMP) || BotManager.INSTANCE.isBot(e.player)) return;
         // bots say hello; the player hears how to talk to them
         EntityPlayerMP p = (EntityPlayerMP) e.player;
         if (BotManager.INSTANCE.all().isEmpty()) return;
         p.sendMessage(new net.minecraft.util.text.TextComponentString(net.minecraft.util.text.TextFormatting.GRAY
-                + "Bots on this world: talk to them in chat (\"follow me\", \"bring me 16 iron\", \"join my team\"). /bot help, /quests, /f help."
+                + "Bots on this world: talk to them in chat (\"follow me\", \"bring me 16 iron\", \"join my team\"). /bot help, /quests (or J), /f help."
                 + (LocalModel.wanted() ? " Local model: " + LocalModel.status + "." : "")));
         if (BotConfig.announceJoin) for (Bot b : BotManager.INSTANCE.all()) {
             if (b.entity != null && b.rand.nextInt(100) < 40 + BotConfig.chattiness / 2) b.voice.reply(p, "hi");

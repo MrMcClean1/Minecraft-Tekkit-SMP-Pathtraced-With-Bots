@@ -50,6 +50,9 @@ public abstract class Task {
 
     public void stop(Bot b) { if (sub != null) sub.stop(b); b.nav.stop(); }
 
+    /** Keeps going after the bot changes dimension (it's part of a trip). */
+    public boolean crossesDimensions() { return sub != null && sub.crossesDimensions(); }
+
     /** The deepest task running, for status lines. */
     public Task leaf() { return sub == null ? this : sub.leaf(); }
 }

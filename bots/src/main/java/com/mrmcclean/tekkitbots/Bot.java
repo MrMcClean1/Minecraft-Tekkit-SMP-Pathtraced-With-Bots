@@ -74,6 +74,12 @@ public final class Bot {
     public BlockPos stayAt;
     public String focusQuest;
     private BlockPos unstuck;
+    /** The dimension it's on its way to through a portal (portals refuse bots that aren't). */
+    public Integer travelling;
+    /** Set while something (the bot test, an admin) wants it to leave its quests alone. */
+    public boolean questsPaused;
+    private int lastDim, arrivalCheck = -1, arrivedFrom;
+    private long lastExploreFail = -100000, lastExploreLog = -100000;
 
     public Bot(String name, UUID uuid) { this.name = name; this.uuid = uuid; this.rand = new Random(uuid.getLeastSignificantBits()); }
 
@@ -91,7 +97,7 @@ public final class Bot {
         }
     }
 
-    public void attach(EntityPlayerMP p) { entity = p; }
+    public void attach(EntityPlayerMP p) { entity = p; if (lastDim == 0) lastDim = p.dimension; }
     public int dim() { return entity.world.provider.getDimension(); }
     public boolean perm(String what) { return perms.getOrDefault(what, true) && !(what.equals("pvp") && !BotConfig.pvp); }
 
@@ -102,8 +108,11 @@ public final class Bot {
         if (entity.isPlayerSleeping()) { applyKeys(); return; }
         if (task != null) {
             Task.Status s;
+            long t0 = System.nanoTime();
             try { s = task.tick(this); }
             catch (Throwable e) { error("task " + task.describe(), e); s = Task.Status.FAILED; task.failure = e.toString(); }
+            Task leaf = task == null ? null : task.leaf();
+            if (leaf != null) BotManager.INSTANCE.timeSpent.merge(leaf.getClass().getSimpleName(), System.nanoTime() - t0, Long::sum);
             if (s != Task.Status.RUNNING) taskEnded(task, s);
         }
         applyKeys();
@@ -121,7 +130,11 @@ public final class Bot {
         task = null;
         if (s == Task.Status.FAILED) {
             lastProblem = t.failure;
-            TekkitBots.LOG.info("{} gave up {}: {}", name, t.describe(), t.failure);
+            if (t instanceof Explore) lastExploreFail = entity.world.getTotalWorldTime();
+            if (!(t instanceof Explore) || entity.world.getTotalWorldTime() - lastExploreLog > 1200) {
+                if (t instanceof Explore) lastExploreLog = entity.world.getTotalWorldTime();
+                TekkitBots.LOG.info("{} gave up {}: {}", name, t.describe(), t.failure);
+            }
             Order o = orders.peek();
             if (o != null && t instanceof OrderTask && ((OrderTask) t).order == o) {
                 orders.poll();
@@ -152,6 +165,7 @@ public final class Bot {
         if (now - lastScan >= BotConfig.scanInterval) { lastScan = now; look(); }
         body.wearBestArmour();
         voice.tick(now);
+        if (arrivalCheck >= 0 && arrivalCheck-- % 10 == 0) noteArrivalPortal();
 
         // 100: stuck in a block (sand or gravel fell on it): dig its head free
         if (entity.isEntityInsideOpaqueBlock()) {
@@ -161,6 +175,27 @@ public final class Bot {
         }
         // 100: get out of lava, fire, deep water
         if (entity.isInLava() || entity.isBurning() && !entity.isInWater()) { if (!(task instanceof Escape)) setTask(new Escape(), 100); return; }
+
+        // 92-95: a boss close by: fight it if the server allows and there are enough of us, else keep away
+        EntityLivingBase boss = Boss.near(this, 24);
+        if (boss != null) {
+            Task leaf = task == null ? null : task.leaf();
+            if (Boss.mayFight(this)) {
+                if (!(leaf instanceof Boss.Fight) && !(leaf != null && task.priority >= 92)) {
+                    setTask(new Boss.Fight(boss), 92);
+                    voice.event("boss", boss.getName());
+                }
+                return;
+            }
+            boolean coming = boss instanceof net.minecraft.entity.EntityLiving && ((net.minecraft.entity.EntityLiving) boss).getAttackTarget() == entity;
+            if (coming || boss.getDistance(entity) < 20) {
+                if (!(task instanceof Combat.Flee)) {
+                    setTask(new Combat.Flee(boss), 95);
+                    voice.event("bossAvoid", boss.getName());
+                }
+                return;
+            }
+        }
 
         // 90: fights
         Entity threat = threat();
@@ -218,7 +253,7 @@ public final class Bot {
         if (help != null) { setTask(help, 60); return; }
 
         // 50: quests
-        if (task == null) {
+        if (task == null && !questsPaused) {
             Task q = QuestBook.nextTaskFor(this);
             if (q != null) { setTask(q, 50); return; }
         }
@@ -242,7 +277,13 @@ public final class Bot {
                 EntityPlayer l = w.getPlayerEntityByUUID(leader);
                 if (l != null) { setTask(new Basic.Follow(leader, 3, 400), 20); return; }
             }
-            if (rand.nextFloat() < 0.3f + personality.exploring * 0.4f) setTask(new Explore(64), 20);
+            // somewhere else with nothing left to do there: back to the Overworld
+            if (dim() != 0 && (BotConfig.returnHome || !com.mrmcclean.tekkitbots.travel.Dimensions.allowed(dim())) && (leader == null || w.getPlayerEntityByUUID(leader) == null)) {
+                setTask(new Travel(0, "going home"), 20);
+                return;
+            }
+            boolean exploreFailed = w.getTotalWorldTime() - lastExploreFail < 20 * 60;
+            if (!exploreFailed && rand.nextFloat() < 0.3f + personality.exploring * 0.4f) setTask(new Explore(64), 20);
             else setTask(new Basic.Wait(100 + rand.nextInt(100), "taking a break"), 10);
         }
     }
@@ -335,9 +376,16 @@ public final class Bot {
         double bd = Double.MAX_VALUE;
         List<EntityLivingBase> near = w.getEntitiesWithinAABB(EntityLivingBase.class, entity.getEntityBoundingBox().grow(12, 6, 12), e -> e != null && e != entity && e.isEntityAlive());
         for (EntityLivingBase e : near) {
+            if (Boss.isBoss(e)) continue; // handled on their own
             double d = e.getDistanceSq(entity);
             boolean hostile = false;
-            if (e instanceof IMob && !(e instanceof EntityEnderman && ((net.minecraft.entity.monster.EntityMob) e).getAttackTarget() != entity)) {
+            // neutral ones (endermen, zombie pigmen) only once they're after us or ours
+            boolean neutral = e instanceof EntityEnderman || e instanceof net.minecraft.entity.monster.EntityPigZombie;
+            if (neutral) {
+                Entity tgt = ((net.minecraft.entity.EntityLiving) e).getAttackTarget();
+                if (tgt != entity && !(tgt instanceof EntityPlayer && (Factions.get().sameSide(tgt.getUniqueID(), uuid) || tgt.getUniqueID().equals(leader)))) continue;
+            }
+            if (e instanceof IMob) {
                 // a monster targeting us or anyone on our side, or one very close
                 Entity tgt = e instanceof net.minecraft.entity.EntityLiving ? ((net.minecraft.entity.EntityLiving) e).getAttackTarget() : null;
                 hostile = tgt == entity || d < 25 || tgt instanceof EntityPlayer && Factions.get().sameSide(tgt.getUniqueID(), uuid) || tgt instanceof EntityPlayer && tgt.getUniqueID().equals(leader);
@@ -396,6 +444,16 @@ public final class Bot {
                 IBlockState s = w.getBlockState(p);
                 Block b = s.getBlock();
                 if (b == Blocks.AIR || b == Blocks.STONE || b == Blocks.DIRT || b == Blocks.GRASS) continue;
+                Integer leads = com.mrmcclean.tekkitbots.travel.Dimensions.portalLeadsTo(s, d);
+                if (leads != null) {
+                    BlockPos was = memory.place("portal>" + leads, d);
+                    if (was == null || was.distanceSq(at) > p.distanceSq(at) + 64) {
+                        BlockPos q = p.toImmutable();
+                        while (q.getY() > 1 && com.mrmcclean.tekkitbots.travel.Dimensions.portalLeadsTo(w.getBlockState(q.down()), d) != null) q = q.down();
+                        memory.place("portal>" + leads, d, q);
+                    }
+                    continue;
+                }
                 boolean useful = b instanceof BlockWorkbench || b instanceof BlockFurnace || b instanceof BlockChest || b instanceof BlockBed;
                 boolean wanted = !useful && Knowledge.natural.contains(s) && (Knowledge.isOre(s) || Knowledge.isLog(s) || b == Blocks.SAND || b == Blocks.GRAVEL || b == Blocks.CLAY || b == Blocks.OBSIDIAN || b == Blocks.REEDS || b instanceof net.minecraft.block.BlockLeaves && rand.nextInt(8) == 0);
                 if (!useful && !wanted) continue;
@@ -547,7 +605,32 @@ public final class Bot {
         task = null; nav.stop(); stats.merge("deaths", 1, Integer::sum);
         voice.event("respawn", "");
     }
-    public void onDimensionChange() { task = null; nav.stop(); }
+    public void onDimensionChange() {
+        nav.stop();
+        arrivedFrom = lastDim;
+        lastDim = dim();
+        arrivalCheck = 60;
+        if (travelling != null && travelling == dim()) travelling = null;
+        if (task != null && !task.crossesDimensions()) task = null;
+        if (!com.mrmcclean.tekkitbots.travel.Dimensions.allowed(dim())) say("I'm not supposed to be in " + com.mrmcclean.tekkitbots.travel.Dimensions.displayName(dim()) + ". Heading back.");
+    }
+
+    /** Just came through a portal: the one it's standing by leads back. */
+    private void noteArrivalPortal() {
+        BlockPos at = body.feet();
+        int d = dim();
+        for (int r = 0; r <= 3; r++)
+            for (BlockPos p : BlockPos.getAllInBoxMutable(at.add(-r, -2, -r), at.add(r, 3, r))) {
+                Integer to = com.mrmcclean.tekkitbots.travel.Dimensions.portalLeadsTo(entity.world.getBlockState(p), d);
+                if (to != null && to == arrivedFrom) {
+                    BlockPos q = p.toImmutable();
+                    while (q.getY() > 1 && com.mrmcclean.tekkitbots.travel.Dimensions.portalLeadsTo(entity.world.getBlockState(q.down()), d) != null) q = q.down();
+                    memory.place("portal>" + arrivedFrom, d, q);
+                    arrivalCheck = -1;
+                    return;
+                }
+            }
+    }
 
     public void error(String where, Throwable e) {
         if (errors++ < 20) TekkitBots.LOG.warn("Bot {} ran into a problem ({}): {}", name, where, e.toString(), e);

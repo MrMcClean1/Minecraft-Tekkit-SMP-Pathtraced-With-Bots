@@ -364,6 +364,12 @@ public final class BlockTable {
     private int resolveRow(net.minecraft.world.World w, BlockPos pos, IBlockState st, int packed) {
         Minecraft mc = Minecraft.getMinecraft();
         Block b = st.getBlock();
+        // only a tile entity that already exists: asking the world for one would make it (some mods' blocks can't be
+        // made on the client and print an error every time, e.g. Project Red machines)
+        if (b.hasTileEntity(st)) {
+            net.minecraft.world.chunk.Chunk ch = w.getChunkProvider().getLoadedChunk(pos.getX() >> 4, pos.getZ() >> 4);
+            if (ch == null || ch.getTileEntity(pos, net.minecraft.world.chunk.Chunk.EnumCreateEntityType.CHECK) == null) return packed;
+        }
         IBlockState actual = st.getActualState(w, pos);
         IBlockState ext = b.getExtendedState(actual, w, pos);
         net.minecraft.client.renderer.block.model.IBakedModel model = mc.getBlockRendererDispatcher().getBlockModelShapes().getModelForState(actual);

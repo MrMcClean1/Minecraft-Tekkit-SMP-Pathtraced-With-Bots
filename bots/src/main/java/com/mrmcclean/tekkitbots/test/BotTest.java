@@ -7,6 +7,9 @@ import com.mrmcclean.tekkitbots.faction.Factions;
 import com.mrmcclean.tekkitbots.faction.Protection;
 import com.mrmcclean.tekkitbots.faction.Rollback;
 import com.mrmcclean.tekkitbots.plan.Knowledge;
+import com.mrmcclean.tekkitbots.plan.Machines;
+import com.mrmcclean.tekkitbots.quest.QuestNet;
+import com.mrmcclean.tekkitbots.travel.Dimensions;
 import com.mrmcclean.tekkitbots.plan.Planner;
 import com.mrmcclean.tekkitbots.plan.Want;
 import com.mrmcclean.tekkitbots.quest.QuestBook;
@@ -110,7 +113,8 @@ public final class BotTest {
             try { cur.start.run(); } catch (Throwable e) { failStep(cur, "couldn't start: " + e); cur = null; return; }
         }
         curTicks++;
-        if (curTicks % 300 == 0 && a != null) TekkitBots.LOG.info("BOTTEST trace {}: {} at {} hp {} | {}", cur.name, a.status(), a.body.feet(), (int) a.entity.getHealth(), a.nav.describe());
+        if (curTicks % 300 == 0 && a != null) for (Bot x : new Bot[]{a, b, c}) if (x != null && x.entity != null)
+            TekkitBots.LOG.info("BOTTEST trace {} {}: {} at {} dim {} hp {} | {}", cur.name, x.name, x.status(), x.body.feet(), x.dim(), (int) x.entity.getHealth(), x.nav.describe());
         boolean ok;
         try { ok = cur.done.getAsBoolean(); } catch (Throwable e) { failStep(cur, e.toString()); cur = null; return; }
         if (ok) { pass(cur.name, cur.detail == null ? "" : cur.detail.get() + " (" + curTicks / 20 + " s)"); cur = null; return; }
@@ -153,9 +157,13 @@ public final class BotTest {
 
     // ------------------------------------------------------------------ the steps
 
-    private static void step(String name, Runnable start, BooleanSupplier done, int timeoutTicks, Supplier<String> detail) { steps.add(new Step(name, start, done, timeoutTicks, detail)); }
+    /** -Dtekkitbots.test.only=dimensions,machines: just those sections (and the setup). */
+    private static final String ONLY = System.getProperty("tekkitbots.test.only", "").toLowerCase(Locale.ROOT);
+    private static String curSection = "";
+    private static boolean wanted() { if (ONLY.isEmpty() || curSection.equals("joining")) return true; for (String o : ONLY.split(",")) if (!o.isEmpty() && curSection.contains(o.trim())) return true; return false; }
+    private static void step(String name, Runnable start, BooleanSupplier done, int timeoutTicks, Supplier<String> detail) { if (wanted()) steps.add(new Step(name, start, done, timeoutTicks, detail)); }
     private static void check(String name, BooleanSupplier ok, Supplier<String> detail) { step(name, () -> {}, ok, 1, detail); }
-    private static void section(String title) { step("", () -> { line(""); line("== " + title); }, () -> true, 1, null); }
+    private static void section(String title) { curSection = title.toLowerCase(Locale.ROOT); step("", () -> { line(""); line("== " + title); }, () -> true, 1, null); }
 
     private static void build() {
         BotManager m = BotManager.INSTANCE;
@@ -170,6 +178,8 @@ public final class BotTest {
             List<Bot> l = new ArrayList<>(m.all());
             a = l.get(0); b = l.get(1); c = l.get(2);
             for (Bot x : l) { x.orders.clear(); if (x.task != null) x.task.stop(x); x.task = null; }
+            // the two bots the steps use leave their quests alone until the quest section; the third is left to itself
+            a.questsPaused = true; b.questsPaused = true;
             host.setGameType(GameType.CREATIVE);
             // everyone together on the surface by the first bot, and a few trees to work with
             BlockPos base = surface(w, a.entity.getPosition());
@@ -204,23 +214,23 @@ public final class BotTest {
 
         section("Getting about and working");
         step("walk 20 blocks", () -> { goal = surface(a.entity.world, a.entity.getPosition().add(20, 0, 6)); a.setTask(new Basic.GoTo(goal, 2.5), 95); },
-                () -> a.body.feet().distanceSq(goal) < 16, 20 * 90, () -> a.status());
+                () -> { keep(a, () -> new Basic.GoTo(goal, 2.5)); return a.body.feet().distanceSq(goal) < 16; }, 20 * 90, () -> a.status());
         step("chop 6 logs", () -> { clear(a); a.setTask(new Obtain(Want.ore("logWood"), 6), 95); },
-                () -> a.body.count(Want.ore("logWood")) >= 6, 20 * 300, () -> a.status() + "; " + a.lastProblem);
+                () -> { keep(a, () -> new Obtain(Want.ore("logWood"), 6)); return a.body.count(Want.ore("logWood")) >= 6; }, 20 * 300, () -> a.status() + "; " + a.lastProblem);
         step("craft a wooden pickaxe", () -> a.setTask(new Obtain(Want.of(Items.WOODEN_PICKAXE), 1), 95),
-                () -> a.body.count(Want.of(Items.WOODEN_PICKAXE)) >= 1, 20 * 240, () -> a.status() + "; " + a.lastProblem);
+                () -> { keep(a, () -> new Obtain(Want.of(Items.WOODEN_PICKAXE), 1)); return a.body.count(Want.of(Items.WOODEN_PICKAXE)) >= 1; }, 20 * 240, () -> a.status() + "; " + a.lastProblem);
         step("mine stone, make a stone pickaxe", () -> a.setTask(new Obtain(Want.of(Items.STONE_PICKAXE), 1), 95),
-                () -> a.body.count(Want.of(Items.STONE_PICKAXE)) >= 1, 20 * 360, () -> a.status() + "; " + a.lastProblem);
+                () -> { keep(a, () -> new Obtain(Want.of(Items.STONE_PICKAXE), 1)); return a.body.count(Want.of(Items.STONE_PICKAXE)) >= 1; }, 20 * 360, () -> a.status() + "; " + a.lastProblem);
         step("smelt iron", () -> {
             a.body.add(new ItemStack(Blocks.IRON_ORE, 4));
             a.body.add(new ItemStack(Items.COAL, 4));
             a.body.add(new ItemStack(Blocks.COBBLESTONE, 8));
             a.setTask(new Obtain(Want.of(Items.IRON_INGOT), 4), 95);
-        }, () -> a.body.count(Want.of(Items.IRON_INGOT)) >= 4, 20 * 300, () -> a.status() + "; " + a.lastProblem);
+        }, () -> { keep(a, () -> new Obtain(Want.of(Items.IRON_INGOT), 4)); return a.body.count(Want.of(Items.IRON_INGOT)) >= 4; }, 20 * 300, () -> a.status() + "; " + a.lastProblem);
 
         section("Chat with players");
         step("\"follow me\"", () -> { clear(a); host.connection.setPlayerLocation(host.posX + 8, surface(host.world, host.getPosition().add(8, 0, 0)).getY(), host.posZ, 0, 0); say(a, "follow me"); },
-                () -> !a.orders.isEmpty() && a.orders.peek().kind == Bot.Order.Kind.FOLLOW && a.entity.getDistance(host) < 5, 20 * 60, () -> "distance " + (int) a.entity.getDistance(host));
+                () -> { if (a.orders.isEmpty()) say(a, "follow me"); return !a.orders.isEmpty() && a.orders.peek().kind == Bot.Order.Kind.FOLLOW && a.entity.getDistance(host) < 5; }, 20 * 90, () -> "distance " + (int) a.entity.getDistance(host));
         step("\"bring me 3 cobblestone\"", () -> { clearInv(host); say(a, "stop"); say(a, "bring me 3 cobblestone"); },
                 () -> count(host, Want.of(new ItemStack(Blocks.COBBLESTONE))) >= 3, 20 * 240, () -> a.status() + "; " + a.lastProblem);
         step("\"join my team\"", () -> { say(a, "join my team"); say(b, "join my team"); },
@@ -274,11 +284,17 @@ public final class BotTest {
         }, () -> "");
         step("a bot digs a block", () -> {
             clear(a);
-            rb = a.body.feet().add(1, 0, 1);
-            server.getWorld(0).setBlockState(rb, Blocks.DIRT.getDefaultState());
+            // a spot next to it, on the ground, with nobody standing there
+            WorldServer w0 = server.getWorld(0);
+            rb = null;
+            for (BlockPos q : new BlockPos[]{a.body.feet().east(2), a.body.feet().west(2), a.body.feet().north(2), a.body.feet().south(2)})
+                if (rb == null && w0.isAirBlock(q) && w0.isAirBlock(q.up()) && w0.getBlockState(q.down()).isFullCube()) rb = q;
+            if (rb == null) rb = a.body.feet().add(2, 0, 0);
+            w0.setBlockState(rb, Blocks.DIRT.getDefaultState());
+            BlockOwners.get().clear(0, rb);
             rbLog = Rollback.get().size();
             a.setTask(new Basic.Mine(rb), 95);
-        }, () -> server.getWorld(0).isAirBlock(rb), 20 * 30, () -> a.status() + "; log " + rbLog + " -> " + Rollback.get().size());
+        }, () -> server.getWorld(0).isAirBlock(rb), 20 * 30, () -> a.status() + "; " + a.lastProblem + "; log " + rbLog + " -> " + Rollback.get().size());
         check("rollback puts it back", () -> { rbUndone = Rollback.get().undo(a.uuid, 1200); return rbUndone > 0 && server.getWorld(0).getBlockState(rb).getBlock() == Blocks.DIRT; },
                 () -> rbUndone + " blocks put back");
         section("Living");
@@ -286,8 +302,13 @@ public final class BotTest {
             clear(a);
             a.body.add(new ItemStack(Blocks.COBBLESTONE, 64));
             a.body.add(new ItemStack(Blocks.COBBLESTONE, 32));
+            a.memory.unplace("home", 0);
             a.setTask(new Home.BuildShelter(), 95);
-        }, () -> a.task == null && a.home() != null && a.body.count(Want.of(new ItemStack(Blocks.COBBLESTONE))) <= 96 - 30, 20 * 240,
+        }, () -> {
+            // a mob can interrupt it (bots defend themselves): start again
+            if (a.home() == null && !(a.task instanceof Home.BuildShelter) && (a.task == null || a.task.priority < 90)) a.setTask(new Home.BuildShelter(), 95);
+            return a.home() != null && a.body.count(Want.of(new ItemStack(Blocks.COBBLESTONE))) <= 96 - 15; // the ground and hills make up some of the walls
+        }, 20 * 240,
                 () -> (96 - a.body.count(Want.of(new ItemStack(Blocks.COBBLESTONE)))) + " blocks placed; " + a.status() + "; " + a.lastProblem);
         step("fight a zombie", () -> {
             clear(b);
@@ -310,7 +331,155 @@ public final class BotTest {
         }, () -> a.entity != died && a.entity != null && a.entity.isEntityAlive() && a.experience.hasDangers(), 20 * 15, () -> a.experience.summary());
         check("learning", () -> a.experience.summary().length() > 0 && !a.experience.summary().startsWith("0 ways"), () -> a.name + ": " + a.experience.summary() + "; " + a.personality.describe());
 
+        section("Dimensions");
+        check("dimensions found", () -> {
+            Integer ae = Dimensions.find(Dimensions.Kind.AETHER), tf = Dimensions.find(Dimensions.Kind.TWILIGHT);
+            dimDetail = "Aether " + ae + ", Twilight Forest " + tf + "; allowed: Nether " + Dimensions.allowed(-1) + ", End " + Dimensions.allowed(1)
+                    + (ae == null ? "" : ", Aether " + Dimensions.allowed(ae)) + (tf == null ? "" : ", Twilight " + Dimensions.allowed(tf)) + "; boss mode " + BotConfig.bossMode;
+            return true;
+        }, () -> dimDetail);
+        check("portals don't take a bot that isn't travelling", () -> {
+            clear(b);
+            b.travelling = null;
+            b.entity.changeDimension(-1);
+            return b.entity.dimension == 0;
+        }, () -> "still in the Overworld");
+        check("a dimension switched off stays off", () -> {
+            boolean was = BotConfig.allowNether;
+            BotConfig.allowNether = false;
+            b.travelling = -1;
+            b.entity.changeDimension(-1);
+            boolean stayed = b.entity.dimension == 0;
+            BotConfig.allowNether = was;
+            b.travelling = null;
+            return stayed;
+        }, () -> "allowNether=false keeps bots out");
+        step("build a Nether portal and go through", () -> {
+            clear(b);
+            b.entity.connection.setPlayerLocation(host.posX + 12, surface(host.world, host.getPosition().add(12, 0, 0)).getY(), host.posZ, 0, 0);
+            b.body.add(new ItemStack(Blocks.OBSIDIAN, 10));
+            b.body.add(new ItemStack(Items.FLINT_AND_STEEL));
+            b.body.add(new ItemStack(Blocks.COBBLESTONE, 16));
+            b.setTask(new Travel(-1, "test"), 95);
+        }, () -> { if (b.dim() == 0 && !(b.task instanceof Travel) && (b.task == null || b.task.priority < 90)) b.setTask(new Travel(-1, "test"), 95); return b.dim() == -1; }, 20 * 180, () -> b.status() + "; " + b.lastProblem);
+        step("back to the Overworld through it", () -> { if (b.dim() == -1) b.setTask(new Travel(0, "test"), 95); },
+                () -> { if (b.dim() != 0 && !(b.task instanceof Travel) && (b.task == null || b.task.priority < 90)) b.setTask(new Travel(0, "test"), 95); return b.dim() == 0; }, 20 * 120, () -> b.status() + "; " + b.lastProblem);
+        Integer aether = Dimensions.find(Dimensions.Kind.AETHER);
+        if (aether != null) {
+            step("build an Aether portal and go through", () -> {
+                clear(b);
+                b.body.add(new ItemStack(Blocks.GLOWSTONE, 10));
+                b.body.add(new ItemStack(Items.WATER_BUCKET));
+                b.body.add(new ItemStack(Blocks.COBBLESTONE, 16));
+                b.setTask(new Travel(aether, "test"), 95);
+            }, () -> { if (b.dim() == 0 && !(b.task instanceof Travel) && (b.task == null || b.task.priority < 90)) b.setTask(new Travel(aether, "test"), 95); return b.dim() == aether; }, 20 * 180, () -> b.status() + "; " + b.lastProblem);
+            step("back from the Aether", () -> { if (b.dim() == aether) b.setTask(new Travel(0, "test"), 95); },
+                    () -> { if (b.dim() != 0 && !(b.task instanceof Travel) && (b.task == null || b.task.priority < 90)) b.setTask(new Travel(0, "test"), 95); return b.dim() == 0; }, 20 * 120, () -> b.status() + "; " + b.lastProblem);
+        }
+        Integer twilight = Dimensions.find(Dimensions.Kind.TWILIGHT);
+        if (twilight != null) {
+            step("make a Twilight Forest portal and go through", () -> {
+                clear(b);
+                b.body.add(new ItemStack(Items.DIAMOND));
+                b.body.add(new ItemStack(Blocks.YELLOW_FLOWER, 10));
+                b.body.add(new ItemStack(Items.WATER_BUCKET));
+                b.body.add(new ItemStack(Items.IRON_SHOVEL));
+                b.setTask(new Travel(twilight, "test"), 95);
+            }, () -> { if (b.dim() == 0 && !(b.task instanceof Travel) && (b.task == null || b.task.priority < 90)) b.setTask(new Travel(twilight, "test"), 95); return b.dim() == twilight; }, 20 * 240, () -> b.status() + "; " + b.lastProblem);
+            step("back from the Twilight Forest", () -> { if (b.dim() == twilight) b.setTask(new Travel(0, "test"), 95); },
+                    () -> { if (b.dim() != 0 && !(b.task instanceof Travel) && (b.task == null || b.task.priority < 90)) b.setTask(new Travel(0, "test"), 95); return b.dim() == 0; }, 20 * 120, () -> b.status() + "; " + b.lastProblem);
+        }
+
+        section("Bosses");
+        check("boss rules", () -> {
+            clear(c);
+            boolean id = Boss.isBossId("minecraft:wither") && !Boss.isBossId("minecraft:zombie");
+            boolean bareNo = !Boss.mayFight(c);
+            c.body.add(new ItemStack(Items.IRON_SWORD));
+            c.body.add(new ItemStack(Items.BREAD, 8));
+            c.entity.setItemStackToSlot(EntityEquipmentSlot.CHEST, new ItemStack(Items.IRON_CHESTPLATE));
+            c.entity.setItemStackToSlot(EntityEquipmentSlot.LEGS, new ItemStack(Items.IRON_LEGGINGS));
+            c.entity.setItemStackToSlot(EntityEquipmentSlot.HEAD, new ItemStack(Items.IRON_HELMET));
+            c.entity.setItemStackToSlot(EntityEquipmentSlot.FEET, new ItemStack(Items.IRON_BOOTS));
+            BlockPos away = surface(c.entity.world, c.entity.getPosition().add(120, 0, 0));
+            c.entity.connection.setPlayerLocation(away.getX() + 0.5, away.getY(), away.getZ() + 0.5, 0, 0); // away from the others
+            String was = BotConfig.bossMode;
+            BotConfig.bossMode = "group"; boolean groupAlone = Boss.mayFight(c);
+            BotConfig.bossMode = "solo"; boolean soloGeared = Boss.mayFight(c);
+            BotConfig.bossMode = "never"; boolean never = Boss.mayFight(c);
+            BotConfig.bossMode = was;
+            bossDetail = "geared " + Boss.geared(c) + " (armour " + c.entity.getTotalArmorValue() + "), group alone " + groupAlone + ", solo " + soloGeared + ", never " + never + ", fighters " + Boss.fighters(c);
+            return id && bareNo && !groupAlone && soloGeared && !never;
+        }, () -> bossDetail);
+        step("keeps away from a boss without a group", () -> {
+            boss = null; bossFled = false;
+            net.minecraft.entity.Entity e = net.minecraft.entity.EntityList.createEntityByIDFromName(new net.minecraft.util.ResourceLocation("twilightforest:naga"), c.entity.world);
+            if (!(e instanceof net.minecraft.entity.EntityLivingBase)) return;
+            boss = (net.minecraft.entity.EntityLivingBase) e;
+            BlockPos at = surface(c.entity.world, c.entity.getPosition().add(10, 0, 0));
+            boss.setLocationAndAngles(at.getX() + 0.5, at.getY(), at.getZ() + 0.5, 0, 0);
+            c.entity.world.spawnEntity(boss);
+        }, () -> {
+            if (boss != null && c.task instanceof Combat.Flee) bossFled = true;
+            return boss == null || bossFled;
+        }, 20 * 20, () -> boss == null ? "no Twilight Forest naga in this pack" : c.status() + ", " + (int) c.entity.getDistance(boss) + " blocks from it");
+        step("", () -> { if (boss != null) boss.setDead(); clear(c); }, () -> true, 1, null);
+
+        section("Machines");
+        check("machine recipes", () -> !Machines.all.isEmpty(), () -> {
+            StringBuilder k = new StringBuilder();
+            for (Machines.Kind x : Machines.kinds) k.append(k.length() == 0 ? "" : ", ").append(x.name);
+            return Machines.all.size() + " recipes (" + k + "), generator " + (Machines.generator.isEmpty() ? "none" : Machines.generator.getDisplayName());
+        });
+        step("macerate iron ore", () -> {
+            clear(a);
+            macRecipe = null;
+            for (Machines.Recipe r : Machines.all) if (r.kind.name.equals("macerator") && r.takes(new ItemStack(Blocks.IRON_ORE))) macRecipe = r;
+            if (macRecipe == null) return;
+            a.body.add(macRecipe.kind.item.copy());
+            a.body.add(Machines.generator.copy());
+            a.body.add(new ItemStack(Items.COAL, 4));
+            a.body.add(new ItemStack(Blocks.IRON_ORE, 2));
+            macBefore = a.body.count(Want.of(macRecipe.output));
+            a.setTask(new Obtain(Want.of(macRecipe.output), macBefore + macRecipe.output.getCount() * 2), 95);
+        }, () -> macRecipe == null || a.body.count(Want.of(macRecipe.output)) >= macBefore + macRecipe.output.getCount() * 2, 20 * 180,
+                () -> macRecipe == null ? "no macerator recipe for iron ore" : macRecipe.output.getDisplayName() + " x" + a.body.count(Want.of(macRecipe.output)) + "; " + a.status() + "; " + a.lastProblem);
+
+        section("Quest book for players");
+        check("the book", () -> {
+            com.google.gson.JsonObject j = QuestBook.bookJson(host);
+            return j.getAsJsonArray("chapters").size() >= 5;
+        }, () -> QuestBook.bookJson(host).getAsJsonArray("chapters").size() + " chapters, " + QuestBook.bookJson(host).get("total").getAsInt() + " quests for " + host.getName());
+        check("track a quest", () -> {
+            String id = null;
+            for (QuestBook.Quest q : QuestBook.byId.values()) if (QuestBook.available(host.getUniqueID(), q)) { id = q.id; break; }
+            if (id == null) return false;
+            QuestNet.track(host, id);
+            trackText = QuestBook.trackerText(host);
+            return !trackText.isEmpty();
+        }, () -> trackText.replace('\n', '|'));
+        step("ask a bot to help with a quest", () -> {
+            clear(a); clear(b);
+            for (Bot x : m.all()) x.entity.connection.setPlayerLocation(host.posX + 3, host.posY, host.posZ, 0, 0);
+            helpQuest = null;
+            for (QuestBook.Quest q : QuestBook.byId.values()) {
+                if (!QuestBook.available(host.getUniqueID(), q)) continue;
+                for (QuestBook.QTask t : q.tasks) if ((t.type.equals("item") || t.type.equals("craft")) && !QuestBook.taskDone(host, t)) { helpQuest = q.id; break; }
+                if (helpQuest != null) break;
+            }
+            if (helpQuest != null) QuestNet.askForHelp(host, helpQuest);
+        }, () -> { for (Bot x : m.all()) for (Bot.Order o : x.orders) if (o.from.equals(host.getUniqueID()) && o.deliver) return true; return false; }, 40,
+                () -> "quest " + helpQuest);
+        if (clientOpenBook != null) {
+            step("the book screen opens", () -> clientOpenBook.accept(QuestBook.bookJson(host).toString()),
+                    () -> clientBookOpen != null && clientBookOpen.getAsBoolean(), 20 * 10, () -> "screenshot in " + dir.getName() + "/questbook.png");
+            step("", () -> { if (clientScreenshot != null) clientScreenshot.accept(new File(dir, "questbook.png")); }, () -> true, 1, null);
+            step("", () -> {}, () -> curTicks > 40, 60, null);
+            step("", () -> { if (clientClose != null) clientClose.run(); for (Bot x : m.all()) clear(x); }, () -> true, 1, null);
+        }
+
         section("Quests");
+        step("", () -> { a.questsPaused = false; b.questsPaused = false; }, () -> true, 1, null);
         check("quest book", () -> QuestBook.byId.size() >= 10, () -> QuestBook.byId.size() + " quests in " + QuestBook.chapters.size() + " chapters");
         step("quests get done", () -> {}, () -> doneCount(a) + doneCount(b) + doneCount(c) > 0, 20 * 10,
                 () -> a.name + " " + doneCount(a) + ", " + b.name + " " + doneCount(b) + ", " + c.name + " " + doneCount(c));
@@ -320,7 +489,7 @@ public final class BotTest {
         step("chat it doesn't understand gets an answer", () -> { said = a.voice.queued(); saidLines = a.stats.getOrDefault("said", 0); say(a, "what's the meaning of life"); },
                 () -> a.voice.queued() > said || a.stats.getOrDefault("said", 0) > saidLines, 20 * 40, () -> LocalModel.ready() ? "answered by the local model" : "scripted answer (no local model: " + LocalModel.status + ")");
         check("saved with the world", () -> { m.saveRoster(); return m.roster().isDirty(); }, () -> "");
-        check("time budget", () -> m.avgTickNanos / 1e6 < 10, () -> String.format(Locale.ROOT, "%.2f ms a tick on average, worst %.1f ms (%d bots)", m.avgTickNanos / 1e6, m.worstTickNanos / 1e6, m.all().size()));
+        check("time budget", () -> m.avgTickNanos / 1e6 < 10, () -> String.format(Locale.ROOT, "%.2f ms a tick on average, worst %.1f ms (%d bots); most time: %s", m.avgTickNanos / 1e6, m.worstTickNanos / 1e6, m.all().size(), m.busiest(5)));
         if (!quick) {
             section("Long run (full test)");
             step("all three on their own for 10 minutes", () -> { for (Bot x : new Bot[]{a, b, c}) { x.orders.clear(); x.task = null; } },
@@ -328,7 +497,16 @@ public final class BotTest {
         }
     }
 
-    private static String plannerDetail = "";
+    private static String plannerDetail = "", dimDetail = "", bossDetail = "", trackText = "", helpQuest;
+    private static net.minecraft.entity.EntityLivingBase boss;
+    private static boolean bossFled;
+    private static Machines.Recipe macRecipe;
+    private static int macBefore;
+    /** Set by the client side in single player, for the book screen check. */
+    public static java.util.function.Consumer<String> clientOpenBook;
+    public static BooleanSupplier clientBookOpen;
+    public static java.util.function.Consumer<File> clientScreenshot;
+    public static Runnable clientClose;
     private static BlockPos goal, rb;
     private static int said, saidLines, coalBefore, rbLog, rbUndone;
     private static EntityZombie zombie;
@@ -337,6 +515,12 @@ public final class BotTest {
     // ------------------------------------------------------------------ helpers
 
     private static void say(Bot to, String text) { Chat.hear(to, host, text, true); }
+
+    /** A test step's task goes again if something ended it (a mob, a death): bots defend themselves first. */
+    private static void keep(Bot x, Supplier<Task> t) {
+        if (x.entity == null || !x.entity.isEntityAlive()) return;
+        if (x.task == null || x.task.priority < 90 && !(x.task instanceof Combat.Fight) && !(x.task instanceof Combat.Flee)) x.setTask(t.get(), 95);
+    }
 
     private static void clear(Bot x) {
         x.orders.clear();

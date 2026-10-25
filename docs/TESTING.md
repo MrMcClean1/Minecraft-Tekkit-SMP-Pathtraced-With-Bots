@@ -27,6 +27,7 @@ How to start it:
 - `/bot test [quick|full]` in a world (runs there, around you).
 - Or a file `.minecraft/tekkitbots-test/run`.
 - Or the JVM argument `-Dtekkitbots.test=quick|full`. This makes a fresh survival world `TekkitBotsTest`.
+- Add `-Dtekkitbots.test.only=dimensions,machines` (any section names) to run just those sections after the setup.
 
 It checks:
 
@@ -37,6 +38,10 @@ It checks:
 - **Trading:** 4 iron for 8 coal.
 - **Protection:** player-placed blocks are off limits, other factions' claims too, and rollback puts a bot's digging back.
 - **Living:** building a shelter, fighting a zombie, eating when hungry, dying, respawning and remembering the spot.
+- **Dimensions:** portals refuse a bot that isn't travelling, and a dimension switched off stays off; a bot builds a Nether portal, an Aether portal and a Twilight Forest pool, goes through each and comes back.
+- **Bosses:** the never, group and solo rules, and a bot without a group keeping away from a Naga.
+- **Machines:** IC2's recipes are read, and a bot macerates iron ore with a machine and generator it puts down itself.
+- **Your quest book:** the book for the host, tracking a quest, asking a bot to help, and the book screen opening (saved as `questbook.png`).
 - **Quests:** the book loads and quests get done; one bot is left to itself for the whole test and its progress is reported.
 - **Other:**
   - chat it doesn't understand gets an answer (from the local model if it's running)

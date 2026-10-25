@@ -41,6 +41,16 @@ public final class BotManager {
     public long ticks;
     /** Time spent in bots per server tick (nanoseconds, a running average) and the worst seen, for the test. */
     public double avgTickNanos;
+    private long excludedNanos;
+    /** Time each kind of task has taken (for the test report and /bot status). */
+    public final Map<String, Long> timeSpent = new HashMap<>();
+    public String busiest(int n) {
+        List<Map.Entry<String, Long>> l = new ArrayList<>(timeSpent.entrySet());
+        l.sort((x, y) -> Long.compare(y.getValue(), x.getValue()));
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < Math.min(n, l.size()); i++) sb.append(i == 0 ? "" : ", ").append(l.get(i).getKey()).append(' ').append(l.get(i).getValue() / 1_000_000).append(" ms");
+        return sb.toString();
+    }
     public long worstTickNanos;
 
     public MinecraftServer server() { return server; }
@@ -75,7 +85,8 @@ public final class BotManager {
                 TekkitBots.LOG.error("A bot could not join", e);
             }
         }
-        int want = Math.min(BotConfig.autoSpawn, BotConfig.maxBots);
+        // the path tracer's test world is a creative gallery, not somewhere to live
+        int want = s.getFolderName().startsWith("TekkitPTTest") ? 0 : Math.min(BotConfig.autoSpawn, BotConfig.maxBots);
         while (bots.size() < want) {
             if (spawn(null, null) == null) break;
         }
@@ -163,9 +174,11 @@ public final class BotManager {
     public void tick() {
         if (server == null || bots.isEmpty()) return;
         long t0 = System.nanoTime();
+        excludedNanos = 0;
         try { tickInner(); }
         finally {
-            long dt = System.nanoTime() - t0;
+            // a trip to another dimension loads (or makes) that world: the game's work, not the bots'
+            long dt = Math.max(0, System.nanoTime() - t0 - excludedNanos);
             avgTickNanos = avgTickNanos * 0.99 + dt * 0.01;
             if (ticks > 200) worstTickNanos = Math.max(worstTickNanos, dt);
         }
@@ -190,7 +203,10 @@ public final class BotManager {
             if (BotConfig.idleWhenAlone && !realPlayerIn(p.world)) continue;
             try {
                 b.control();   // movement keys for this tick (the brain's current action)
+                int d0 = p.dimension;
+                long u0 = System.nanoTime();
                 p.onUpdateEntity();
+                if (p.dimension != d0 || entity(b) != p) excludedNanos += System.nanoTime() - u0;
             } catch (Throwable e) {
                 b.error("tick", e);
             }
@@ -216,6 +232,7 @@ public final class BotManager {
         EntityPlayerMP fresh = server.getPlayerList().recreatePlayerEntity(p, 0, false);
         nh.player = fresh;
         fresh.setGameType(GameType.SURVIVAL);
+        fresh.clearInvulnerableDimensionChange();
         b.attach(fresh);
         b.onRespawn();
         releaseTicket(b.uuid);
@@ -261,6 +278,10 @@ public final class BotManager {
             for (Bot.Order o : b.orders) if (o.kind == Bot.Order.Kind.FOLLOW || o.kind == Bot.Order.Kind.HELP) following = true;
             if (!following && !(b.task instanceof com.mrmcclean.tekkitbots.act.Basic.Follow)) continue;
             if (was != null && (int) was[0] == from && e.getDistanceSq(was[1], was[2], was[3]) > 24 * 24) continue;
+            if (!com.mrmcclean.tekkitbots.travel.Dimensions.allowed(to)) {
+                b.say("I can't follow you into " + com.mrmcclean.tekkitbots.travel.Dimensions.displayName(to) + ", bots aren't allowed there. I'll wait here.");
+                continue;
+            }
             final double x = p.posX, y = p.posY, z = p.posZ;
             server.getPlayerList().transferPlayerToDimension(e, to, new net.minecraftforge.common.util.ITeleporter() {
                 @Override public void placeEntity(World world, net.minecraft.entity.Entity entity, float yaw) {
@@ -277,6 +298,9 @@ public final class BotManager {
     public void dimensionChanged(EntityPlayerMP p) {
         Bot b = bots.get(p.getUniqueID());
         if (b == null) return;
+        // a real client clears this when it confirms where it landed; bots have no client, and while it's set a
+        // player can't be hurt and portals never cool down
+        p.clearInvulnerableDimensionChange();
         b.attach(p);
         releaseTicket(b.uuid);
         loadChunksFor(b, p);

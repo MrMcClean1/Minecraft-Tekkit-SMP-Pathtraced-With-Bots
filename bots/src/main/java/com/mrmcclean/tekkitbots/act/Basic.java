@@ -38,7 +38,7 @@ public final class Basic {
 
     /** Stay near someone (a player or another bot) until told otherwise. */
     public static final class Follow extends Task {
-        public final UUID who; final double dist; final int forTicks;
+        public final UUID who; final double dist; final int forTicks; int stuck;
         public Follow(UUID who, double dist, int forTicks) { this.who = who; this.dist = dist; this.forTicks = forTicks; }
         @Override public String describe() { return "following " + b2name(who); }
         @Override protected Status run(Bot b) {
@@ -50,7 +50,8 @@ public final class Basic {
                 // too far to walk: a player would ask for a teleport; bots only walk, so go as far as the path goes
             }
             if (d <= dist) { b.nav.stop(); b.body.lookAt(t); return Status.RUNNING; }
-            b.nav.moveToEntity(t, dist - 0.5, false);
+            // no walking way to them: dig and build a way (they're up a tree, down a hole)
+            if (b.nav.moveToEntity(t, dist - 0.5, stuck > 1) == com.mrmcclean.tekkitbots.nav.Navigator.Status.FAILED) stuck++;
             return Status.RUNNING;
         }
     }
@@ -64,7 +65,7 @@ public final class Basic {
 
     /** Break one block from where it can be reached (walking there first), then pick up what drops. */
     public static final class Mine extends Task {
-        final BlockPos at; int breaking = -1; int after;
+        public final BlockPos at; int breaking = -1; int after;
         public Mine(BlockPos at) { this.at = at; }
         @Override public String describe() { return "mining " + Bot.blockName(at) + " at " + at.getX() + " " + at.getY() + " " + at.getZ(); }
         @Override protected Status run(Bot b) {

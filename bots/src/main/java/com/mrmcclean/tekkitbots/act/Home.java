@@ -67,10 +67,8 @@ public final class Home {
             BlockPos door = origin.offset(doorSide, 2);
             if (b.body.count(Want.of(Items.OAK_DOOR)) > 0 && b.entity.world.isAirBlock(door) && b.entity.world.isAirBlock(door.up())) {
                 b.body.place(door, Want.of(Items.OAK_DOOR));
-            } else if (b.entity.world.isAirBlock(door)) {
-                // no door: block the gap at night, and dig it out in the morning (a player's trick)
-                b.body.place(door.up(), Body::throwaway);
             }
+            // no door: the gap stays open (a block in its top half would leave the bot shut in)
             b.setHome(origin);
             return Status.DONE;
         }
@@ -154,8 +152,10 @@ public final class Home {
             if (p == null) return age > 600 ? fail("they're not here") : Status.RUNNING;
             if (b.entity.getDistance(p) > 3) {
                 Navigator.Status s = b.nav.moveToEntity(p, 2, true);
-                if (s == Navigator.Status.FAILED && age > 400) return fail("can't get to them");
-                return Status.RUNNING;
+                if (s == Navigator.Status.FAILED && age > 400) {
+                    // no way up to them (a ledge, a tree), but in sight and close: toss it over
+                    if (b.entity.getDistance(p) > 8 || !b.canSee(p)) return fail("can't get to them");
+                } else return Status.RUNNING;
             }
             b.nav.stop();
             b.body.lookAt(p);

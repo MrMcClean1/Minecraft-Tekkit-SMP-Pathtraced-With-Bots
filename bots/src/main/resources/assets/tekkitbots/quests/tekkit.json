@@ -1,4 +1,5 @@
 {
+ "version": 2,
  "comment": "The Tekkit Bots quest book. Players and bots share it. Edit config/tekkitbots/quests.json to change it (delete that file to get this one back). Task types: item (have it), craft, smelt, place, kill, visit (dim), depth (y). Items: mod:item, mod:item:meta or ore:dictionaryName. Quests whose items aren't installed are left out.",
  "chapters": [
   {
@@ -1316,7 +1317,8 @@
      "tasks": [
       {
        "type": "visit",
-       "dim": 7
+       "dim": 7,
+       "dimension": "twilight"
       }
      ],
      "xp": 50
@@ -1330,7 +1332,8 @@
      "tasks": [
       {
        "type": "visit",
-       "dim": 4
+       "dim": 4,
+       "dimension": "aether"
       }
      ],
      "xp": 50
@@ -1348,6 +1351,156 @@
       }
      ],
      "xp": 100
+    }
+   ]
+  },
+  {
+   "id": "bosses",
+   "title": "Bosses",
+   "quests": [
+    {
+     "id": "boss_naga",
+     "title": "The Naga",
+     "text": "Find the Naga's courtyard in the Twilight Forest and defeat it. Bring friends.",
+     "requires": [
+      "twilight"
+     ],
+     "tasks": [
+      {
+       "type": "kill",
+       "entity": "twilightforest:naga",
+       "count": 1
+      }
+     ],
+     "xp": 200
+    },
+    {
+     "id": "boss_lich",
+     "title": "The Lich",
+     "text": "Climb the Lich tower and defeat the Lich.",
+     "requires": [
+      "boss_naga"
+     ],
+     "tasks": [
+      {
+       "type": "kill",
+       "entity": "twilightforest:lich",
+       "count": 1
+      }
+     ],
+     "xp": 300
+    },
+    {
+     "id": "boss_minoshroom",
+     "title": "The Minoshroom",
+     "text": "Deep in the labyrinth of the swamp, the Minoshroom waits.",
+     "requires": [
+      "boss_lich"
+     ],
+     "tasks": [
+      {
+       "type": "kill",
+       "entity": "twilightforest:minoshroom",
+       "count": 1
+      }
+     ],
+     "xp": 300
+    },
+    {
+     "id": "boss_hydra",
+     "title": "The Hydra",
+     "text": "The fire swamp's three-headed Hydra.",
+     "requires": [
+      "boss_minoshroom"
+     ],
+     "tasks": [
+      {
+       "type": "kill",
+       "entity": "twilightforest:hydra",
+       "count": 1
+      }
+     ],
+     "xp": 500
+    },
+    {
+     "id": "boss_slider",
+     "title": "The Slider",
+     "text": "Beat the Slider in an Aether bronze dungeon.",
+     "requires": [
+      "aether"
+     ],
+     "tasks": [
+      {
+       "type": "kill",
+       "entity": "aether_legacy:slider",
+       "count": 1
+      }
+     ],
+     "xp": 200
+    },
+    {
+     "id": "boss_valkyrie",
+     "title": "The Valkyrie Queen",
+     "text": "Win the silver dungeon's duel.",
+     "requires": [
+      "boss_slider"
+     ],
+     "tasks": [
+      {
+       "type": "kill",
+       "entity": "aether_legacy:valkyrie_queen",
+       "count": 1
+      }
+     ],
+     "xp": 300
+    },
+    {
+     "id": "boss_sun",
+     "title": "The Sun Spirit",
+     "text": "The gold dungeon's Sun Spirit.",
+     "requires": [
+      "boss_valkyrie"
+     ],
+     "tasks": [
+      {
+       "type": "kill",
+       "entity": "aether_legacy:sun_spirit",
+       "count": 1
+      }
+     ],
+     "xp": 500
+    },
+    {
+     "id": "boss_wither",
+     "title": "The Wither",
+     "text": "Three wither skeleton skulls, four soul sand. Somewhere far from home.",
+     "requires": [
+      "nether"
+     ],
+     "tasks": [
+      {
+       "type": "kill",
+       "entity": "minecraft:wither",
+       "count": 1
+      }
+     ],
+     "xp": 500
+    },
+    {
+     "id": "boss_dragon",
+     "title": "The Ender Dragon",
+     "text": "End it.",
+     "requires": [
+      "end"
+     ],
+     "tasks": [
+      {
+       "type": "kill",
+       "entity": "minecraft:ender_dragon",
+       "count": 1
+      }
+     ],
+     "xp": 1000
     }
    ]
   }

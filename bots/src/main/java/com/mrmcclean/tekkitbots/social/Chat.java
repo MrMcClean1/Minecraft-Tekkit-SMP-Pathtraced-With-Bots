@@ -1,5 +1,7 @@
 package com.mrmcclean.tekkitbots.social;
 
+import com.mrmcclean.tekkitbots.act.Boss;
+
 import com.mrmcclean.tekkitbots.*;
 import com.mrmcclean.tekkitbots.act.Basic;
 import com.mrmcclean.tekkitbots.act.Home;
@@ -429,6 +431,11 @@ public final class Chat {
             if (o.kind == Bot.Order.Kind.OBTAIN && o.want != null) Chat.ask(b, o.want, o.count);
         }
 
+        /** A filler while the server's model is busy with someone else. */
+        public void thinking(EntityPlayer to) {
+            if (cooled("thinking", 1200)) say(pick(b, "Hmm, one sec.", "Let me think...", "Hang on, " + to.getName() + "."));
+        }
+
         public void event(String key, String what) {
             if (b.personality.chatty < 0.15f && !key.equals("respawn")) return;
             switch (key) {
@@ -439,6 +446,8 @@ public final class Chat {
                 case "hurtByPlayer": if (cooled("hurt", 200)) say(pick(b, "Hey! Stop that, " + what + ".", "Ow! What was that for?", what + ", quit it.")); break;
                 case "quest": if (cooled("quest", 200)) say(pick(b, "Done: " + what + ".", "Finished \"" + what + "\".", "Another one done: " + what + ".")); break;
                 case "found": if (cooled("found" + what, 2400)) say(pick(b, "Found " + what + "!", "Oh nice, " + what + ".")); break;
+                case "boss": if (cooled("boss", 1200)) say(pick(b, "It's the " + what + "! Everyone on it!", "Boss fight! " + what + "!", "Here comes the " + what + ". Stay together.")); break;
+                case "bossAvoid": if (cooled("bossAvoid", 1200)) say(pick(b, "That's the " + what + ". I'm not taking that on " + (Boss.never() ? "at all" : Boss.solo() ? "without better gear" : "without a group") + ".", "Nope, " + what + ". Backing off.")); break;
                 case "smelting": if (cooled("smelting", 2400)) say(pick(b, "Waiting on the furnace.", "Smelting stuff. Exciting.")); break;
                 default: break;
             }
