@@ -135,3 +135,30 @@ A menu on a key, so the common orders don't need chat or commands. Build it on t
 - **Optional chat feedback:** the bot answers in chat as usual ("On it."). A toggle hides menu-order echoes, to keep chat clean.
 - **Without the mod on the client:** players without it can still use chat and `/bot` as now, so a server keeps working with vanilla clients.
 - **Tests:** a `BotTest` check that every menu action sends the right order and is refused when the permissions say no. Plus one client screenshot check that the menu opens and draws over both the path traced and vanilla views.
+
+## 7. Learning each player's way of talking
+
+Bots should get better at understanding a particular player the more that player talks to them: their slang, shorthand, nicknames and habits. MrMcClean, for example. This is section 4's learning applied to chat, kept per player and shared with that player's teammates' bots.
+
+- **Learned shorthand and slang.** When a message isn't understood and the player then rephrases it, or picks an option from "did you mean...?", the bot saves the pair (the original words, then what they meant). Examples: "grab me some cobble", "ingots pls", "go chop".
+  - Next time those words parse straight away, without the model.
+  - These are kept as a small per-player dictionary that the parser checks before its own patterns.
+- **Item and place nicknames.** "The reactor", "my base", "the big chest", "the farm", "iron" meaning ingots, not ore. These are tied to the real item, block or spot the first time it's clear from what happens next, and stored in that player's notes.
+- **Asking when unsure, and learning from the answer.**
+  - When it can't tell what was meant, the bot asks one short question, or shows two or three likely meanings to click in the quick menu (section 6).
+  - The answer becomes a learned rule.
+  - It asks less as it learns.
+- **Learning from corrections.** "No, I meant...", "not that one", "wrong chest" and undoing an order count as negative examples, so the wrong meaning isn't picked again for those words.
+- **Matching the player's style.** Reply length, tone, how much detail, and whether the player likes jokes or straight answers are learned from how they write and what they ignore or react to. It stays within the bot's own personality and the server's language settings (section 5).
+- **Usual requests.** What the player asks for often, and when ("always wants iron after a mining trip", "asks for food at night"). The bot can offer before being asked. This builds on `Experience.favourite`.
+- **Model prompts.** The player's top learned phrases and nicknames go into the prompt as a short glossary, a few dozen tokens at most, so the model reads them the way that player means them. This stays within the Pi's budget.
+- **Without the model.** The phrase dictionary and nicknames still work with scripted chat only. The model just makes the first guess better.
+- **Control and privacy.**
+  - `/bot forget <name> chat` or "forget how I talk" clears what's been learned for that player.
+  - A config switch turns it off (`chat learnPlayers=true`).
+  - Only the player's own messages to bots are learned from.
+  - Learned entries are capped, and fade if unused.
+  - Nothing learned can change permissions or protection. A learned phrase is still just an ordinary order.
+- **Tests.**
+  - A ModelCheck and parser test with a scripted conversation: unknown shorthand, a correction, then the same shorthand understood.
+  - A `BotTest` check that a learned phrase gives the right order, and that "forget how I talk" clears it.
