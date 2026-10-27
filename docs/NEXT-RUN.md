@@ -2,6 +2,12 @@
 
 Notes for the next work session, in priority order.
 
+## Top priorities for the next run
+
+1. **Put as much as possible on the language model, so the bots are as intelligent and adaptable as possible.** The model should plan, understand orders, recover from failures, choose between approaches, learn from what happens and from each player, and run chores (sections 2, 3, 4, 5, 7 and 8). The scripted code becomes the hands and the safety checks: it carries out the model's choices, checks every one against permissions, claims and the real game data (recipes, inventories, positions), and takes over when the model is off, slow or wrong. On the Pi, keep the `servermodel` limits, and make the PC model (`url` to a PC on the network) the recommended setup for the smartest bots.
+2. **Fix the path tracer performance problems** (section 1). Perf lines from MrMcClean's PC before and after every change. It isn't done until frame rate actually goes up in play.
+3. **Add a death chest mod, and make getting their things back a top priority for bots when they die** (section 9).
+
 ## 1. Path tracer performance (not fixed yet)
 
 The 0.1.2/0.1.3 changes didn't improve frame rate in play. What the logs show (Ryzen 9 7900X, RX 7900 XT, 2560x1417, 228 mods, about 140 mobs):
@@ -202,3 +208,44 @@ Bots should pick up the jobs a player keeps doing or asking for and start doing 
   - the test accepts;
   - the bot does the next haul itself, into the right chest;
   - it then stops when told, and doesn't touch a chest it isn't allowed to open.
+
+## 9. Death chests, and bots getting their things back
+
+**The mod.** Add a death chest mod to the pack. Pick one that runs on 1.12.2 Forge, works on dedicated servers, and only lets the owner (and their faction, if set) open it: Corail Tombstone, or another that stores items in a block at the death spot, with a timer and a protection setting.
+
+- Check it doesn't clash with the bots' own item pickup, with claims and `Protection`, or with the path tracer (draw the grave block correctly, PackTest `fragile()` safe).
+- Add it to the pack's mod list, the INSTALL notes, the release zip and the server's mods.
+
+**Bots getting their things back, as a priority.**
+
+- **Remember the death.** When a bot dies, it records:
+  - where (the dimension and position);
+  - what it had;
+  - what killed it (lava, a fall, a mob, a boss, drowning, another player);
+  - the time.
+
+  The record goes in its memory, its diary ("died to a creeper at the mine, need my diamond pick back"), the outcome log (section 4) and a danger mark on that spot.
+- **Make it its top job.** After respawning, getting its items back comes before quests, roles and chores (priority about 90, just under survival). It only waits for:
+  - staying alive (eating, healing, fleeing);
+  - a direct order from a player, who can say "leave it" or "go get your stuff".
+- **Go back smartly, not straight into the same death:**
+  - **Gear up first.** Grab a spare weapon, armour, food and blocks from the base chests it's allowed to use. Most of its kit is gone, so if there's no spare it makes a quick stone set. Bring torches if it died in the dark.
+  - **Plan for what killed it.**
+    - Lava: carry a water bucket, go another way, block off the lava.
+    - A fall: take the stairs, or pillar down.
+    - Drowning: go another way, or place blocks for air.
+    - Mobs: wait for daylight, or bring a teammate.
+    - A boss or a player: don't go alone; ask teammates (Boss and group rules); wait until the area is clear.
+  - **Path with the danger mark,** so it doesn't walk into the same lava pool. Once it's sure the danger is gone, it can clear the mark.
+  - **Cross dimensions if needed.** It uses `Travel` and the portal it remembers to get back to a Nether or Twilight Forest death.
+  - **Watch the timers.** It knows how long the death chest (or dropped items, if there's no chest) lasts, and goes sooner when time is short. It tells the team if it can't make it in time ("my stuff in the Nether is despawning in 3 minutes, can someone grab it?").
+  - **Get it all.** Open the death chest (or pick up the items), put its gear back on, and check against what it had. Anything still missing goes on its list: get it again or ask for it.
+  - **Learn from it.** The model writes a lesson ("the ravine west of base has a lava lake at the bottom, carry water"), kept by the section 4 rules. Teammates get the danger mark too.
+- **Teammates help.** If a player or a teammate bot dies, nearby bots can offer to guard the spot or fetch the items. A bot never opens someone else's death chest unless the mod's protection lets it, and the owner asked.
+- **Use the model.** It plans the trip back (gear, route, timing, whether to ask for help) as a choice from real options, and tells the team in its own words. The scripted side runs the trip, so it still works with the model off.
+- **Tests.** Add a `BotTest` "Death" section:
+  1. kill a bot in lava, with a pickaxe and ores;
+  2. check it gears up, avoids the lava on the way back, gets everything from the death chest and re-equips;
+  3. check a timer case;
+  4. check a dimension case;
+  5. check a "leave it" order cancels the trip.
