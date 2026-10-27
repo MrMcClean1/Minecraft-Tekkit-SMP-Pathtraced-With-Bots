@@ -249,3 +249,21 @@ Bots should pick up the jobs a player keeps doing or asking for and start doing 
   3. check a timer case;
   4. check a dimension case;
   5. check a "leave it" order cancels the trip.
+
+## 10. Can the model drive movement, navigation, priorities and chat too?
+
+Yes for most of it, at the right level. A reply takes 1–3 s on the PC's GPU and 15–40 s on the Pi, while a bot moves 20 times a second, so the model decides **what and where**, and the scripted code does **how, tick by tick**.
+
+| Area | What the model does | What stays scripted (and why) |
+|---|---|---|
+| **Movement** | Picks the style: careful or fast, sneaking, keeping distance from a creeper, staying in torchlight, hanging back in a fight, following loosely or closely. | Steering, jumping, swimming, block placement and dodging. These need a decision every tick; the model is 20 to 800 ticks too slow. |
+| **Navigation** | Chooses where to go and which way: "go round the ravine", "take the tunnel, not the surface at night", "use the old portal". It names waypoints from the bot's memory (home, the mine, portals, death spots, learned dangers) and sets path costs (avoid water, avoid other players' land). It also decides what to do when stuck: dig through, pillar, or try another way. | The A* pathfinder, stuck recovery and safety checks (lava, falls, claims). They're fast and exact, and the model can't see blocks well enough to path. |
+| **Priorities** | Ranks what to do next from a list of real options, with a short reason: quests, roles, chores, orders, getting its things back, helping a teammate, resting. It reorders as things change, with sections 2 and 4 (learned outcomes) feeding in. | Survival overrides (lava, drowning, low health, fleeing), direct player orders, and the death-chest trip's floor (section 9). These act within a tick and never wait for the model. When the model is slow or off, the current fixed priorities are the fallback. |
+| **Chat** | All of it: understanding, replies, small talk, its own reactions, haggling, diplomacy, and adapting to each player (sections 5 and 7). | Only the checks: permissions, the language filter, rate limits, and turning orders into real tasks. |
+
+How to build it:
+
+- **One planning call** every so often (on events, or every 10–30 s on a PC, less on the Pi). It returns a short structured plan: priority order, current goal, route choice with waypoints, movement style, anything to say. The scripted side checks each part and carries it out until the next plan.
+- **What the model sees:** a compact state of the bot (health, food, gear), what's nearby (mobs, players, danger marks), the remembered places, its current task and progress, recent failures, and the player's latest words. It stays within a few hundred tokens.
+- **Fast reflexes stay local.** Anything that has to happen within a second never waits for the model.
+- **Tests:** ModelCheck cases for route and priority choices, plus a `BotTest` comparison of model-planned and scripted runs on the same course: time to goal, deaths and stuck time.
