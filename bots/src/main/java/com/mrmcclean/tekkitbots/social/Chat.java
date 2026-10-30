@@ -45,6 +45,8 @@ public final class Chat {
     /** As above; replyTo (the player it's answering) hears it however far away they are. */
     public static void say(Bot b, String msg, boolean hearable, EntityPlayer replyTo) {
         if (b.entity == null || msg == null || msg.isEmpty()) return;
+        msg = LocalModel.tame(msg, b);
+        if (msg == null) return;
         ITextComponent line = new TextComponentTranslation("chat.type.text", b.entity.getDisplayName(), msg);
         net.minecraft.server.MinecraftServer s = BotManager.INSTANCE.server();
         if (s == null) return;
@@ -190,7 +192,53 @@ public final class Chat {
         try { hearInner(b, from, text, addressed); } finally { b.voice.to = was; }
     }
 
+    /** Set when a message falls through to "didn't get that" (for learning how players talk). */
+    private static boolean fellThrough;
+
     private static void hearInner(Bot b, EntityPlayerMP from, String text, boolean addressed) {
+        // how this player talks: "no, I meant ...", words learned from earlier rephrasings, "forget how I talk"
+        String lowerRaw = text.toLowerCase(Locale.ROOT);
+        if (!fromModel && lowerRaw.matches(".*\\b(forget how i talk|forget my words|forget what i taught you)\\b.*")) {
+            Talk.forgetPlayer(from.getUniqueID()); b.voice.to = from; b.voice.say("Okay, I've forgotten your shorthand."); return;
+        }
+        if (!fromModel) {
+            String corrected = Talk.correction(from.getUniqueID(), lowerRaw);
+            if (corrected != null) text = corrected;
+            else { String meant = Talk.meaning(from.getUniqueID(), text); if (meant != null) text = meant; }
+        }
+        fellThrough = false;
+        // several things at once: "get some iron, then make a bucket and bring it to me" -> each in turn
+        java.util.List<String> parts = steps(text);
+        if (parts.size() > 1 && !fromModel) {
+            for (String part : parts) hearParsed(b, from, part, addressed);
+            if (!fromModel && addressed) Talk.afterHeard(from.getUniqueID(), text, !fellThrough);
+            return;
+        }
+        hearParsed(b, from, text, addressed);
+        if (!fromModel && addressed) Talk.afterHeard(from.getUniqueID(), text, !fellThrough);
+    }
+
+    private static final java.util.regex.Pattern STEP_SPLIT = java.util.regex.Pattern.compile("\\s*(?:,\\s*and then|,\\s*then|\\band then\\b|\\bthen\\b|;|\\bafter that\\b)\\s*", java.util.regex.Pattern.CASE_INSENSITIVE);
+    private static final java.util.regex.Pattern AND_VERB = java.util.regex.Pattern.compile("\\s*(?:,\\s*|\\s+)and\\s+(?=(?:bring|get|go|come|follow|stay|make|craft|smelt|build|mine|chop|farm|give|explore|protect|guard|set|put|store|sleep)\\b)", java.util.regex.Pattern.CASE_INSENSITIVE);
+    private static final java.util.regex.Pattern IT = java.util.regex.Pattern.compile("\\b(it|them|that|those)\\b");
+
+    /** A request in steps, split where it says "then", ";" or "and" before a new verb; "it" in a step means the last thing named. */
+    static java.util.List<String> steps(String text) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        String lastThing = null;
+        for (String a : STEP_SPLIT.split(text.trim()))
+            for (String p : AND_VERB.split(a)) {
+                p = p.trim();
+                if (p.isEmpty()) continue;
+                Want w = ItemNames.find(p.replaceAll("^(bring me|bring|get me|get|make me|make|craft|go get|give me|smelt|mine|chop)\\s+", "").replaceAll("^(some|a|an|the|\\d+)\\s+", ""));
+                if (w != null) lastThing = w.name();
+                else if (lastThing != null && IT.matcher(p.toLowerCase(Locale.ROOT)).find()) p = IT.matcher(p).replaceFirst(lastThing);
+                out.add(p);
+            }
+        return out;
+    }
+
+    private static void hearParsed(Bot b, EntityPlayerMP from, String text, boolean addressed) {
         String t = " " + text.toLowerCase(Locale.ROOT).replaceAll("[?!.,]", " ").replaceAll("\\s+", " ") + " ";
         UUID who = from.getUniqueID();
         Voice v = b.voice;
@@ -214,6 +262,30 @@ public final class Chat {
             return;
         }
         if (has(t, "are you questing", "are you on quests", "quest status", "what are your quests")) { v.say("I'm " + b.questState() + "."); return; }
+        if (has(t, "no swearing", "don't swear", "dont swear", "stop swearing", "no cursing", "watch your language")) { Talk.noSwearing.add(who); v.say(pick(b, "Sorry, I'll keep it clean.", "Okay, no swearing around you.")); return; }
+        if (has(t, "you can swear", "swearing is fine", "i don't mind swearing", "i dont mind swearing")) { Talk.noSwearing.remove(who); v.say(pick(b, "Ha, alright.", "Noted.")); return; }
+        if (has(t, "leave it", "forget your stuff", "forget your things", "leave your stuff", "don't go back", "dont go back")) {
+            if (b.lastDeath != null || b.task instanceof com.mrmcclean.tekkitbots.act.Recover) {
+                b.lastDeath = null;
+                if (b.task instanceof com.mrmcclean.tekkitbots.act.Recover) { b.task.stop(b); b.task = null; }
+                v.say(pick(b, "Okay, I'll leave it.", "Fine, it's gone.")); return;
+            }
+        }
+        if (has(t, "go get your stuff", "get your stuff", "get your things", "go get your things", "get your gear back")) {
+            v.say(b.lastDeath != null ? pick(b, "On it.", "Going now.") : "I've got everything already."); return;
+        }
+        if (has(t, "get unstuck", "you're stuck", "youre stuck", "unstuck", "are you stuck", "you are stuck")) {
+            if (b.task != null) b.task.stop(b);
+            b.setTask(new com.mrmcclean.tekkitbots.act.Unstuck(), 96);
+            v.say(pick(b, "Trying to get out.", "Hang on, working my way out.")); return;
+        }
+        if (has(t, "skip that", "skip this", "skip it", "cancel that", "cancel this", "cancel your task", "drop that", "drop it and", "do something else", "forget that quest", "skip that quest", "skip this quest")) {
+            String q = b.focusQuest;
+            if (b.task != null) { b.task.stop(b); b.task = null; }
+            b.nav.stop();
+            if (q != null) com.mrmcclean.tekkitbots.quest.QuestBook.skip(b, q, 15);
+            v.say(pick(b, "Okay, dropping that.", "Fine, something else then.", "Skipping it for now.")); return;
+        }
         if (has(t, "stop", "cancel", "never mind", "nevermind", "do your own thing", "you're free", "youre free", "dismissed", "stop following")) {
             b.orders.clear(); b.stayAt = null;
             if (b.task != null) { b.task.stop(b); b.task = null; }
@@ -342,9 +414,19 @@ public final class Chat {
         }
 
         // anything else: the local model if there is one, else a short scripted answer when spoken to directly
+        fellThrough = true;
         if (LocalModel.ready() && !fromModel) { ModelChat.reply(b, from, text, addressed); return; }
         if (fromModel) return;
         if (addressed) v.reply(from, "unknown");
+    }
+
+    /** A casual line to someone nearby: the model's words when there is one, else a scripted one. */
+    public static void smallTalk(Bot b, EntityPlayer to) {
+        boolean night = !b.entity.world.isDaytime();
+        String doing = b.task == null ? "taking it easy" : b.task.describe();
+        String plain = pick(b, night ? "Long night, huh?" : "Nice day for it.", "I've been " + doing + ".", "How's it going, " + to.getName() + "?",
+                b.entity.world.isRaining() ? "This rain, honestly." : "Seen anything good lately?", "Don't fall in any lava.");
+        if (!ModelChat.narrate(b, "you're making small talk with " + to.getName() + " (you've been " + doing + (night ? ", it's night" : "") + "). Say one short casual line to them.", plain)) say(b, plain);
     }
 
     private static void teamUp(Bot b, EntityPlayerMP from, int op) {
@@ -581,6 +663,7 @@ public final class Chat {
             String w = what.toLowerCase();
             switch (key) {
                 case "fight": if (cooled("fight", 400)) line = pick(b, "A " + w + "! Get it!", "Watch out, " + w + ".", "I'll handle this " + w + "."); break;
+                case "recover": if (cooled("recover", 600)) line = pick(b, "I'm going back for my things.", "Right, my stuff. Back to where I died.", "Off to get my gear back."); break;
                 case "flee": if (cooled("flee", 400)) line = pick(b, "Nope, I'm out of here!", "Too hurt, falling back!", "Run!"); break;
                 case "shelter": if (cooled("shelter", 6000)) { line = pick(b, "Getting dark. Building a shelter.", "Night's coming, I'm putting up a hut."); desc = "night is coming and you're building a hut to sleep in"; } break;
                 case "respawn": line = pick(b, "Ouch. I'll go get my stuff.", "Well, that went badly.", "Back again."); desc = "you just died and came back at spawn" + (what.isEmpty() ? "" : " (" + what + ")"); break;

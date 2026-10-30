@@ -1,0 +1,9 @@
+[{
+  "modid": "packmusic",
+  "name": "Pack Music",
+  "description": "A music player: play, pause, skip, volume, and which tracks play on each screen and in each dimension. Classic Minecraft and Aether music in the mix.",
+  "version": "${mod_version}",
+  "mcversion": "1.12.2",
+  "authorList": ["MrMcClean"],
+  "dependencies": []
+}]

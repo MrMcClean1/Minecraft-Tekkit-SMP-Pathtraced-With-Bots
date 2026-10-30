@@ -6,7 +6,8 @@ On a dedicated server, the bots' language model is off unless you turn it on. Th
 
 | Model | RAM in use (about) | Replies on a Pi 4 (estimate) | Notes |
 |---|---|---|---|
-| `qwen3.5:2b-q4_K_M` (default) | 2–2.5 GB | 15–40 s | The best quality that fits. It mostly follows the chat format; the mod drops any action your words don't point at. |
+| `granite4.2:3b` (default) | 2–2.5 GB | 15–40 s | The best quality that fits. It mostly follows the chat format; the mod drops any action your words don't point at. |
+| `qwen3.5:2b-q4_K_M` | 2–2.5 GB | 15–40 s | The old default: 6/9 in tests. |
 | `qwen3.5:0.8b` | 1–1.3 GB | 5–15 s | Faster and plainer. It often leaves out the action line, so bots stick to their scripted orders. |
 | `qwen3.5:4b-q4_K_M` | 3.3 GB plus context | too slow | Doesn't leave room for anything else in 3.5 GB. |
 
@@ -18,7 +19,7 @@ On the Pi (64-bit Raspberry Pi OS or another 64-bit OS):
 
 ```
 curl -fsSL https://ollama.com/install.sh | sh
-ollama pull qwen3.5:2b-q4_K_M
+ollama pull granite4.2:3b
 ```
 
 Keep Ollama to one model and one request at a time, so it stays inside the RAM budget. Add these to its service (`sudo systemctl edit ollama`):
@@ -37,7 +38,7 @@ In the server's `config/tekkitbots.cfg`:
 ```
 servermodel {
     B:enabled=true
-    S:model=qwen3.5:2b-q4_K_M
+    S:model=granite4.2:3b
     S:url=http://localhost:11434
 }
 ```

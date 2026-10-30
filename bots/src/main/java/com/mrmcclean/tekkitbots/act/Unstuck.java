@@ -1,0 +1,77 @@
+package com.mrmcclean.tekkitbots.act;
+
+import com.mrmcclean.tekkitbots.Bot;
+import com.mrmcclean.tekkitbots.BotConfig;
+import com.mrmcclean.tekkitbots.faction.Protection;
+import com.mrmcclean.tekkitbots.nav.Navigator;
+import com.mrmcclean.tekkitbots.nav.Terrain;
+import net.minecraft.util.math.BlockPos;
+
+/**
+ * Gets a bot moving again: walks to a free spot near it, digs its head clear or a step up out of a hole, and as a
+ * last resort (unstuckTeleport) moves it to the nearest safe spot, the way /bot tp would.
+ */
+public final class Unstuck extends Task {
+    int tries, dug; BlockPos spot, start;
+
+    @Override public String describe() { return "getting unstuck"; }
+
+    @Override protected Status run(Bot b) {
+        if (start == null) start = b.body.feet();
+        if (b.body.feet().distanceSq(start) > 4 * 4 && b.entity.onGround) return Status.DONE;
+        if (age > 20 * 25) {
+            if (!BotConfig.unstuckTeleport) return fail("I'm properly stuck, can someone dig me out?");
+            BlockPos safe = safeSpot(b, 16);
+            if (safe == null) return fail("I'm stuck and there's nowhere safe nearby");
+            b.entity.connection.setPlayerLocation(safe.getX() + 0.5, safe.getY(), safe.getZ() + 0.5, b.entity.rotationYaw, 0);
+            return Status.DONE;
+        }
+        // head in a block (sand, gravel, a door): clear it
+        BlockPos head = b.body.feet().up();
+        if (!Terrain.passable(b.entity.world, head) && dug < 3 && Protection.canBotBreak(b, head)) {
+            if (age % 20 == 1) { b.body.startBreaking(head); dug++; }
+            return Status.RUNNING;
+        }
+        if (spot == null || age % 100 == 0) {
+            spot = freeSpot(b, 2 + tries * 2);
+            tries++;
+            b.keys.clear();
+        }
+        if (spot == null) { // nowhere to walk: try to climb out
+            b.keys.jump = true;
+            b.keys.forward = 1;
+            BlockPos up = b.body.feet().up(2);
+            if (!Terrain.passable(b.entity.world, up) && Protection.canBotBreak(b, up) && age % 20 == 1) b.body.startBreaking(up);
+            return Status.RUNNING;
+        }
+        Navigator.Status s = b.nav.moveTo(spot, 0.8, true);
+        if (s == Navigator.Status.ARRIVED) return Status.DONE;
+        if (s == Navigator.Status.FAILED) spot = null;
+        return Status.RUNNING;
+    }
+
+    /** A standable spot r blocks or so away, other than where it is. */
+    static BlockPos freeSpot(Bot b, int r) {
+        BlockPos f = b.body.feet();
+        for (int d = Math.max(2, r - 1); d <= r + 1; d++)
+            for (int i = 0; i < 16; i++) {
+                double a = (i + b.rand.nextDouble()) * Math.PI / 8;
+                BlockPos c = f.add(Math.round(Math.cos(a) * d), 0, Math.round(Math.sin(a) * d));
+                for (int dy = -2; dy <= 2; dy++) if (Terrain.standable(b.entity.world, c.up(dy))) return c.up(dy);
+            }
+        return null;
+    }
+
+    /** The nearest place with ground under it, room to stand and no lava, out to r. */
+    static BlockPos safeSpot(Bot b, int r) {
+        BlockPos f = b.body.feet();
+        BlockPos best = null; double bd = Double.MAX_VALUE;
+        for (BlockPos p : BlockPos.getAllInBox(f.add(-r, -4, -r), f.add(r, 8, r))) {
+            if (!Terrain.standable(b.entity.world, p) || b.entity.world.getBlockState(p.down()).getMaterial().isLiquid()) continue;
+            if (!b.entity.world.canSeeSky(p) && p.getY() < f.getY()) continue;
+            double dd = p.distanceSq(f);
+            if (dd > 2 && dd < bd) { bd = dd; best = p.toImmutable(); }
+        }
+        return best;
+    }
+}

@@ -67,6 +67,23 @@ public final class LocalModel {
 
     public static boolean ready() { return wanted() && available; }
 
+    /**
+     * Swap the model (any Ollama or OpenAI-style server, any model) while the game runs, and save it to the config:
+     * the server profile on a dedicated server, the local one otherwise. url and api stay as they were when null.
+     */
+    public static void use(String model, String url, String api) {
+        String cat = onServer() ? "servermodel" : "localmodel";
+        if (onServer()) { BotConfig.serverLlmModel = model; if (url != null) BotConfig.serverLlmUrl = url; if (api != null) BotConfig.serverLlmApi = api; }
+        else { BotConfig.llmModel = model; if (url != null) BotConfig.llmUrl = url; if (api != null) BotConfig.llmApi = api; }
+        if (BotConfig.cfg != null) {
+            BotConfig.cfg.get(cat, "model", model).set(model);
+            if (url != null) BotConfig.cfg.get(cat, "url", url).set(url);
+            if (api != null) BotConfig.cfg.get(cat, "api", api).set(api);
+            BotConfig.cfg.save();
+        }
+        start();
+    }
+
     /** Requests waiting (and the one being answered). */
     public static int waiting() { return queue.size() + (busy ? 1 : 0); }
 
@@ -173,9 +190,22 @@ public final class LocalModel {
             String out = null;
             try { out = chat(j.system, j.user, j.maxTokens, (int) left); } catch (Throwable ignored) {}
             busy = false;
-            String a = clean(out);
+            // JSON answers (the planner's) come back as they are; chat lines are cleaned for saying
+            boolean json = j.system.contains("JSON only");
+            String a = json ? (out == null ? null : out.replaceAll("(?s)<think>.*?</think>", "").trim()) : clean(out);
+            if (BotConfig.logPrompts) logPrompt(j.system, j.user, out);
             if (a == null || a.isEmpty()) j.onFail.run(); else j.onAnswer.accept(a);
         }
+    }
+
+    private static synchronized void logPrompt(String system, String user, String reply) {
+        try {
+            java.io.File f = new java.io.File("logs/tekkitbots-prompts.log");
+            f.getParentFile().mkdirs();
+            try (java.io.Writer w = new java.io.OutputStreamWriter(new java.io.FileOutputStream(f, true), java.nio.charset.StandardCharsets.UTF_8)) {
+                w.write("=== " + new java.util.Date() + " " + model() + "\nSYSTEM: " + system + "\nUSER: " + user + "\nREPLY: " + reply + "\n\n");
+            }
+        } catch (Exception ignored) {}
     }
 
     static String chat(String system, String user, int maxTokens) throws Exception { return chat(system, user, maxTokens, timeout()); }
@@ -214,7 +244,33 @@ public final class LocalModel {
         return o.getAsJsonObject("message").get("content").getAsString();
     }
 
-    private static final java.util.regex.Pattern ROUGH = java.util.regex.Pattern.compile("\\b(shit\\w*|fuck\\w*|bitch\\w*|bastard|asshole|dick|cunt|piss\\w*|slut|whore|retard\\w*|nigg\\w*|fag\\w*)\\b", java.util.regex.Pattern.CASE_INSENSITIVE);
+    /** Mild swearing: allowed only when the server turns allowProfanity on. */
+    private static final java.util.regex.Pattern ROUGH = java.util.regex.Pattern.compile("\\b(shit\\w*|fuck\\w*|bitch\\w*|bastard|asshole|dick|piss\\w*|damn\\w*|crap\\w*|hell)\\b", java.util.regex.Pattern.CASE_INSENSITIVE);
+    /** Never said, whatever the settings: slurs, sexual words, threats and self-harm talk. */
+    private static final java.util.regex.Pattern NEVER = java.util.regex.Pattern.compile("\\b(nigg\\w*|fag\\w*|retard\\w*|tranny\\w*|kike\\w*|spic\\w*|chink\\w*|cunt\\w*|slut\\w*|whore\\w*|rape\\w*|kill yourself|kys|suicide|porn\\w*|sex\\w*|nude\\w*)\\b", java.util.regex.Pattern.CASE_INSENSITIVE);
+
+    /**
+     * Last check on anything a bot says: never the NEVER words; swearing only if the server allows it and nobody
+     * near who asked for no swearing (then it's starred out).
+     */
+    public static String tame(String msg, com.mrmcclean.tekkitbots.Bot b) {
+        if (NEVER.matcher(msg).find()) return null;
+        if (!ROUGH.matcher(msg).find()) return msg;
+        boolean ok = BotConfig.allowProfanity;
+        if (ok && b != null && b.entity != null)
+            for (net.minecraft.entity.player.EntityPlayer p : b.entity.world.playerEntities)
+                if (Talk.noSwearing.contains(p.getUniqueID()) && p.getDistanceSq(b.entity) < 48 * 48) { ok = false; break; }
+        return ok ? msg : ROUGH.matcher(msg).replaceAll("***");
+    }
+
+    /** May this line be said here? (the swearing rules, a player's "no swearing around me") */
+    public static boolean sayable(String s, java.util.UUID near) {
+        if (s == null) return false;
+        if (NEVER.matcher(s).find()) return false;
+        if (!ROUGH.matcher(s).find()) return true;
+        if (!BotConfig.allowProfanity || BotConfig.cleanLanguage && !BotConfig.allowProfanity) return false;
+        return near == null || !Talk.noSwearing.contains(near);
+    }
 
     /** A model of a few billion parameters or less (the Pi's): it words chat, but facts are said plainly. */
     public static boolean small() {
@@ -234,7 +290,8 @@ public final class LocalModel {
     /** One line of chat: no thinking tags, quotes, markdown, or a name in front. Null if it's unfit to say. */
     public static String clean(String s) {
         if (s == null) return null;
-        if (BotConfig.cleanLanguage && ROUGH.matcher(s).find()) return null; // a scripted line instead
+        if (NEVER.matcher(s).find()) return null; // never, whatever the settings
+        if (ROUGH.matcher(s).find() && (BotConfig.cleanLanguage && !BotConfig.allowProfanity)) return null; // a scripted line instead
         s = s.replaceAll("(?s)<think>.*?</think>", "").trim();
         s = s.replace("*", "").replace("\"", "").trim();
         // Minecraft's font has no emoji: keep letters, digits, punctuation and spaces

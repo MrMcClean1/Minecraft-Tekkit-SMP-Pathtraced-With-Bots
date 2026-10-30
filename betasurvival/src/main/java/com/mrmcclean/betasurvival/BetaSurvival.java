@@ -25,7 +25,7 @@ import org.apache.logging.log4j.Logger;
  * config/betasurvival.cfg (or Mods > Beta Survival > Config). On a server the server's settings decide; install the
  * mod on clients too so the food bar is hidden and sprinting doesn't flicker.
  */
-@Mod(modid = BetaSurvival.MOD_ID, name = "Beta Survival", version = "1.0.0", acceptableRemoteVersions = "*")
+@Mod(modid = BetaSurvival.MOD_ID, name = "Beta Survival", version = "1.1.0", acceptableRemoteVersions = "*")
 public class BetaSurvival {
     public static final String MOD_ID = "betasurvival";
     public static final Logger LOG = LogManager.getLogger("Beta Survival");
@@ -54,6 +54,7 @@ public class BetaSurvival {
     public void preInit(FMLPreInitializationEvent e) {
         MinecraftForge.EVENT_BUS.register(this);
         MinecraftForge.EVENT_BUS.register(new Rules());
+        MinecraftForge.EVENT_BUS.register(new Combat());
         Rules.network();
         LOG.info("Beta survival rules: sprint {}, hunger {}, food heals {}, instant eating {}, natural healing {}",
                 Settings.noSprinting ? "off" : "on", Settings.noHunger ? "off" : "on", Settings.foodHeals ? "on" : "off",

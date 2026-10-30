@@ -21,16 +21,16 @@ A language model running **on your own computer** can make their chat feel like 
 ## Setting it up
 
 1. Install [Ollama](https://ollama.com) and leave it running. On Windows with an AMD Radeon RX 7000 card, Ollama uses the GPU through ROCm.
-2. Start the game. In single player, `localmodel mode=auto` turns the model on. The first time, the mod asks Ollama to download `qwen3.5:9b` (about 6.6 GB). Bots use scripted chat until it's ready.
+2. Start the game. In single player, `localmodel mode=auto` turns the model on. The first time, the mod asks Ollama to download `bonsai-2:9b` (about 3.2 GB). Bots use scripted chat until it's ready.
 3. Check it with `/bot model`.
 
-To download it yourself instead: `ollama pull qwen3.5:9b`.
+To download it yourself instead: `ollama pull bonsai-2:9b`.
 
 ## Which model
 
 | Model | Size | Notes |
 |---|---|---|
-| `qwen3.5:9b` (default) | ~6.6 GB | Good instruction following. Run with thinking off (the mod sends `think: false`), so replies come in 1–3 s on a recent GPU. |
+| `bonsai-2:9b` (default) | 3.2 GB | Good instruction following. Run with thinking off (the mod sends `think: false`), so replies come in 1–3 s on a recent GPU. |
 | `qwen3.5:4b` | ~3.4 GB | Faster, for smaller cards, or to leave more VRAM to the path tracer. |
 | `llama3.2:3b` | ~2 GB | Fastest of these, and good at following the ACTION format. |
 | `gemma4:e4b` | ~10 GB download | Gemma 4's small model. |
@@ -59,7 +59,7 @@ localmodel {
 | `autoPull` | `true` | ask Ollama to download the model if it's missing |
 | `api` | `ollama` | `ollama` or `openai` |
 | `url` | `http://localhost:11434` | the model server |
-| `model` | `qwen3.5:9b` | the model's name on that server |
+| `model` | `bonsai-2:9b` | the model's name on that server |
 | `timeoutMs` | `8000` | slower than this and the bot answers from its script |
 | `maxPerMinute` | `20` | most model calls a minute (all bots together) |
 | `memory` | `true` | give the model the last lines with each player and what the bot remembers of them |
@@ -74,3 +74,8 @@ localmodel {
 They were picked from 2026 rankings of models that run locally through Ollama ([MorphLLM's Ollama model list](https://www.morphllm.com/best-ollama-models), [LocalAIMaster's small-model guide](https://localaimaster.com/blog/small-language-models-guide-2026)). The aim was short chat replies that follow a fixed output format, at a size that fits next to a path-traced game.
 
 Qwen 3.x models think before answering by default, which is slow and can break structured output when thinking is switched off through some endpoints ([ollama/ollama#14645](https://github.com/ollama/ollama/issues/14645)). So the mod asks for plain text with an `ACTION:` line and reads it itself, rather than relying on a JSON format.
+
+
+## Swapping models
+
+Any Ollama or OpenAI-style model works. In game, an admin types `/bot model use <model> [url] [ollama|openai]`; it switches at once and is saved to `config/tekkitbots.cfg`. Tested defaults (out of game, 9 checks): bonsai-2:9b 8/9, qwen3.5:4b 7/9, granite4.2:3b 7/9, bonsai-2:4b 7/9, bonsai-2:2b 7/9, qwen3.5:2b 6/9. Only bonsai-2:4b, bonsai-2:9b and qwen3.5:4b picked the sensible option in the planning check, which the model-driven bots now use. granite4.2:8b and gemma4:12b weren't tested (too big for the test machine).

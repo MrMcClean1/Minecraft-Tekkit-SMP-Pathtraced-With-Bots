@@ -20,12 +20,16 @@ public final class QuestClient {
     static volatile String[] tracker = new String[0];
     static boolean hudHidden;
     static KeyBinding hudKey;
+    public static KeyBinding botKey;
 
     public static void install() {
         key = new KeyBinding("Quest book", Keyboard.KEY_J, "Tekkit Bots");
         hudKey = new KeyBinding("Hide/show tracked quest", Keyboard.KEY_NONE, "Tekkit Bots");
         ClientRegistry.registerKeyBinding(key);
         ClientRegistry.registerKeyBinding(hudKey);
+        botKey = new KeyBinding("Bot menu", Keyboard.KEY_B, "Tekkit Bots");
+        ClientRegistry.registerKeyBinding(botKey);
+        QuestNet.onBots = GuiBotMenu::received;
         MinecraftForge.EVENT_BUS.register(INSTANCE);
         QuestNet.onBook = json -> Minecraft.getMinecraft().addScheduledTask(() -> GuiQuestBook.show(json));
         QuestNet.onTracker = text -> tracker = text.isEmpty() ? new String[0] : text.split("\n");
@@ -38,6 +42,7 @@ public final class QuestClient {
         if (mc.world == null || mc.player == null) { tracker = new String[0]; return; }
         while (key.isPressed()) if (mc.currentScreen == null) QuestNet.NET.sendToServer(new QuestNet.Request(0, ""));
         while (hudKey.isPressed()) hudHidden = !hudHidden;
+        while (botKey.isPressed()) if (mc.currentScreen == null) GuiBotMenu.open();
     }
 
     /** Joined a world: tell the server this game has the mod (so the tracker comes). */
