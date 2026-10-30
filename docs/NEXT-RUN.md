@@ -1,5 +1,10 @@
 # Next run
 
+## First thing next run (MrMcClean, 10/30)
+
+- Look at MrMcClean's newest screenshots first and fix what they show.
+- Build one full test suite that's quick but covers everything: the bots, Beta Survival and Beta combat, Pack Music, the path tracer (on MrMcClean's GPU), Distant Horizons with the tracer, machine chunk loading in a real save (the Nether pump to quarry chain), the bot menu, /craft and the model check. One way to start it, one summary at the end, and as short a run as possible (the 0.2.1 run took 8 minutes for the bots plus Beta Survival, with no tracer, music or DH checks).
+
 ## Picked up next session (MrMcClean, 10/29 night)
 
 - Done in 0.2.1: machine chunk loading for IC2 and Forestry too (switchable per mod, own chunk by default, radius only for pumps, quarries, farms and the like, shared chunks, a total cap). Not done: skipping idle or unfuelled machines (each mod reports that differently).
