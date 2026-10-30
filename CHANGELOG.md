@@ -23,6 +23,7 @@ Bots
 
 Path tracer
 - The hand-light probe and the exposure were read back from the GPU every frame with a plain read, which made the CPU wait for the whole GPU queue (the Vulkan frame included). They're now read from a ring of three buffers with fences, newest finished first, never waiting.
+- The CPU-wait hand-off (picked on MrMcClean's PC: 27 ms a frame against 38 with semaphores) waited with glFinish for all of OpenGL's work before each Vulkan frame. It now waits only for a fence set right after the tracer's last read of Vulkan's pictures, so the rest of OpenGL's frame (mobs, hand, HUD) runs on while Vulkan traces.
 - Distant Horizons: DH's far terrain is drawn first, then the traced world over it (everything the rays hit, and the sky only where DH drew nothing), with Minecraft's lightmap on. Drawn after the tracer, DH's terrain landed in front of near blocks as dark streaks. The path tracer draws the render distance and DH's far terrain fills in behind it (betapt.dhMode far, default; off). Tracing DH's terrain (trace) isn't built yet.
 
 Beta Survival 1.1.0

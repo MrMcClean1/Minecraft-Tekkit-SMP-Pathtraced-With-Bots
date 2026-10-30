@@ -78,6 +78,7 @@ public final class PathTracer {
     public boolean handLightValid;
     private int probeBuffer;
     private float lastTickDelta;
+    private org.lwjgl.opengl.GLSync readFence;
     // The probe and exposure results are read back without waiting for the GPU: each frame writes into one of three
     // buffers with a fence, and the newest one the GPU has finished is read. A plain read of last frame's buffer made
     // the CPU wait for the whole GPU queue (the Vulkan frame included) every frame.
@@ -784,6 +785,12 @@ public final class PathTracer {
 
         if (pathView() && !legacyFrame) {
             present();
+            // a fence right after the last read of Vulkan's pictures: next frame Vulkan waits for this, not glFinish
+            if (vkActive) {
+                if (readFence != null) org.lwjgl.opengl.GL32.glDeleteSync(readFence);
+                readFence = org.lwjgl.opengl.GL32.glFenceSync(org.lwjgl.opengl.GL32.GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+                VkBridge.readFence = readFence.getPointer();
+            }
         } else {
             // Debug views: copy the image and clear depth, so Beta's entities draw on top of everything.
             GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, fbo);

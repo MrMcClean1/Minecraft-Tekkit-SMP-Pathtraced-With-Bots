@@ -114,7 +114,9 @@ public final class VkBridge {
     // ---- which hand-off between OpenGL and Vulkan is faster on this PC: tried both, the faster kept ----
     /** betapt.vk.sync: auto (try both), gpu (semaphores) or cpu (the CPU waits). */
     private static final String SYNC = System.getProperty("betapt.vk.sync", "auto").toLowerCase(java.util.Locale.ROOT);
-    private static Method mSetCpuSync, mCanSem;
+    private static Method mSetCpuSync, mCanSem, mSetReadFence;
+    /** PathTracer's fence after its last read of the Vulkan pictures (GLSync pointer), for the CPU-wait hand-off. */
+    public static long readFence;
     private static int syncPhase, syncFrames;
     private static long lastFrameNs;
     private static final double[] syncSamples = new double[240];
@@ -219,6 +221,7 @@ public final class VkBridge {
                     mSetBlockTable = c.getMethod("setBlockTable", int[].class, float[].class, int[].class);
                     mSetCpuSync = c.getMethod("setCpuSync", boolean.class);
                     mCanSem = c.getMethod("canSemaphores");
+                    try { mSetReadFence = c.getMethod("setReadFence", long.class); } catch (NoSuchMethodException e) { mSetReadFence = null; }
                     syncPhase = 0; syncChoice = ""; lastFrameNs = 0;
                     BlockTable bt0 = BlockTable.current;
                     sentTable = bt0 != null ? bt0.version : 0;
@@ -288,6 +291,8 @@ public final class VkBridge {
                 int[][] tiles = AnimatedTiles.poll(mc); // water, lava, portals: keep Vulkan's copy of the atlas moving
                 if (tiles != null) mSetTiles.invoke(live, tiles[0], tiles[1]);
                 syncTrial();
+                if (mSetReadFence != null) mSetReadFence.invoke(live, readFence);
+                readFence = 0;
                 long tt = System.nanoTime();
                 liveGpuMs = (Double) mTrace.invoke(live, params, iparams, lights);
                 liveTraceCallMs = (System.nanoTime() - tt) / 1e6;
