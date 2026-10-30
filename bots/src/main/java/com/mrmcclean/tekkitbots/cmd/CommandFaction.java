@@ -34,7 +34,7 @@ public class CommandFaction extends CommandBase {
         String sub = a.length == 0 ? "info" : a[0].toLowerCase(Locale.ROOT);
         switch (sub) {
             case "help":
-                msg(s, TextFormatting.GOLD + "/f create <name>, join <name>, invite <player>, leave, kick <player>, claim, unclaim, info [name], list, ally <f>, enemy <f>, neutral <f>, open, board");
+                msg(s, TextFormatting.GOLD + "/f create <name>, join <name>, invite <player>, leave, kick <player>, claim, unclaim, claimbase [radius] (mark an older base as yours), info [name], list, ally <f>, enemy <f>, neutral <f>, open, board");
                 msg(s, "Bots join your faction when you ask them in chat (\"join my team\"). Claims: only your faction (and allies) build or open things there; " + BotConfig.claimsPerMember + " chunks per member.");
                 return;
             case "create": {
@@ -80,6 +80,22 @@ public class CommandFaction extends CommandBase {
                 com.mrmcclean.tekkitbots.Bot b = BotManager.INSTANCE.get(who);
                 if (b != null) b.leader = null;
                 msg(s, "Removed " + a[1] + ".");
+                return;
+            }
+            case "claimbase": {
+                // blocks built before the mod was there have no owner: mark everything not natural around you as yours
+                if (!(s instanceof EntityPlayerMP)) throw new CommandException("Only a player.");
+                EntityPlayerMP pl = (EntityPlayerMP) s;
+                int r = a.length > 1 ? Math.max(4, Math.min(48, parseInt(a[1]))) : 24;
+                int n = 0;
+                com.mrmcclean.tekkitbots.faction.BlockOwners bo = com.mrmcclean.tekkitbots.faction.BlockOwners.get();
+                for (net.minecraft.util.math.BlockPos q : net.minecraft.util.math.BlockPos.getAllInBox(pl.getPosition().add(-r, -r, -r), pl.getPosition().add(r, r, r))) {
+                    net.minecraft.block.state.IBlockState st = pl.world.getBlockState(q);
+                    if (st.getMaterial() == net.minecraft.block.material.Material.AIR || st.getMaterial().isLiquid() || com.mrmcclean.tekkitbots.plan.Knowledge.isNatural(st)) continue;
+                    if (bo.owner(pl.dimension, q) != null) continue;
+                    bo.set(pl.dimension, q.toImmutable(), pl.getUniqueID()); n++;
+                }
+                msg(s, n + " built blocks within " + r + " blocks are now marked as yours: bots outside your team won't break or take from them.");
                 return;
             }
             case "claim": case "unclaim": {
@@ -140,7 +156,7 @@ public class CommandFaction extends CommandBase {
 
     @Override
     public List<String> getTabCompletions(MinecraftServer server, ICommandSender sender, String[] a, BlockPos pos) {
-        if (a.length == 1) return getListOfStringsMatchingLastWord(a, "help", "create", "join", "invite", "leave", "kick", "claim", "unclaim", "info", "list", "ally", "enemy", "neutral", "open", "board");
+        if (a.length == 1) return getListOfStringsMatchingLastWord(a, "help", "create", "join", "invite", "leave", "kick", "claim", "claimbase", "unclaim", "info", "list", "ally", "enemy", "neutral", "open", "board");
         return Collections.emptyList();
     }
 }

@@ -2,12 +2,32 @@
 
 
 
+## 0.2.1
+
+Bots
+- Machine chunk loading covers more mods, each switchable in tekkitbots.cfg (section machines: keepMachinesLoaded, buildcraft, ic2, forestry, extraMachines, chunkRadius, maxMachines, maxChunks). Only the machine's own chunk is loaded by default; pumps, fillers, builders, IC2 miners and pumps and Forestry farms get 1 chunk around them, BuildCraft quarries 2. Cables, pipes and fences don't count. Machines next to each other share chunks, every machine gets its own chunk before any radius, and the total stays under maxChunks (96). extraMachines takes your own lines, like `railcraft:*=0` or `!ic2:*generator*`; the first rule that matches wins. /bot machines shows the count and the budget.
+- Trader and technician jobs: the trader walks up to players every so often with an offer; the technician runs machine recipes (macerating ore and the like) and gathers what they need.
+- Haggling: "how about 2", "3 then" counter-offers, up to three rounds; how far a bot comes down depends on its greed and what it thinks of you.
+- Chores on request: "haul ore home", "keep mining", "keep chopping", "stop the chores". Saved with the bot.
+- Factions: bots propose alliances to factions they like and warn ones they don't; "accept alliance". /f claimbase [radius] claims the blocks of a base you built before claims existed.
+- A bot that isn't allowed to break something says why (whose claim, or who placed it).
+- Bases: "set up a base" / "set up a workshop" (also a button in the bot menu): a shelter if it has no home, then a chest, crafting table and furnace (crafted if it has none), a bed, and every machine it carries put down at home. A technician makes a macerator first. Bots already craft and run IC2 machines with a generator they put down; they now also use a machine of the right kind that's already within 24 blocks (theirs, the base's, a teammate's) instead of putting down another.
+- Permissions and grief (tekkitbots.cfg, protection): othersChests and othersMachines (never, team or anyone; default team: only their faction's and allies' things), protectPlayerBuilds (on), playerGriefProtection (off: when on, players can't break what someone outside their faction placed, even outside claims), allowGrief (off: when on, nothing outside claims is protected). Claims always hold. Per-bot switches stay in /bot perm.
+- Fixes: a bot that couldn't get back to where it died tried again forever, which kept it from everything else (portals, machines, orders) and cost the most time per tick; it now gives up once. No recovery trip for deaths in the void, lava or fire (the things are gone). "I left something alone" only explains what stopped the task it was on.
+- Fleeing runs toward a teammate first, then home if that isn't toward the threat, and pillars up when it can't get away.
+
+Beta Survival
+- The self test checks Beta combat too (gamerule, no cooldown, no crits, the cooldown back with it off), puts the world's gamerules back afterwards, and only stops the server on a dedicated server.
+
+Testing
+- One full quick run: `-Dtekkitbots.test=quick -Dbetasurvival.selftest=true`, then `python tools/test-summary.py <latest.log>` (docs/TESTING.md).
+
 ## 0.2.0
 
 New mods in the pack: Corail Tombstone 4.7.6 (death chests; 4.8.0 is packaged without its access transformer and crashes Forge on world load), Distant Horizons 3.3.3, Modern Beta 1.10.3 and Release Plus 1.10.0.1 (updated), MixinBooter 11.18 (Distant Horizons needs 11.8 or newer), and Pack Music 1.0.0 (new, ours).
 
 Bots
-- Machines keep working with nobody near: BuildCraft pumps, quarries, mining wells and flood gates keep their chunks (3 x 3 around each) loaded in any dimension, single player and servers, on by default (tekkitbots.cfg machines: keepMachinesLoaded, machines, chunkRadius, maxMachines). /bot machines lists them. Tested: a pump's chunk is held and let go when the pump is removed.
+- Machines keep working with nobody near: BuildCraft pumps, quarries, mining wells and flood gates keep their chunks loaded in any dimension, single player and servers, on by default (more mods and a chunk budget in 0.2.1). /bot machines lists them. Tested: a pump's chunk is held and let go when the pump is removed.
 - After dying, a bot goes back for its things before anything but staying alive and players' orders: it gears up a little, waits for daylight if mobs killed it at night, brings teammates if a boss or player did, crosses dimensions, and opens its grave or picks its things up. "leave it" cancels; "go get your stuff". Saved with the bot. Config: recoverDeaths.
 - "skip that" / "cancel that" (or /bot cancel <name>) drops the task and leaves that quest for 15 minutes. "get unstuck" (or /bot unstuck <name>), and bots notice by themselves when they haven't moved for a minute while going somewhere (autoUnstuck; unstuckTeleport as a last resort).
 - /craft [count] <item> (and /craft ? <item>): multi-level crafting from your inventory, the parts first; 3 x 3 recipes need a crafting table close by (playerAutoCraft).

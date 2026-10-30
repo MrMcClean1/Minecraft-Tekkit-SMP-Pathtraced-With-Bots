@@ -48,7 +48,7 @@ public final class Recover extends Task {
         long now = b.entity.world.getTotalWorldTime();
         // dropped items last five minutes; a grave lasts
         if (!graves() && now - d.when > 20 * 60 * 5) return done(b, "my things will have despawned by now");
-        if (age > 20 * 60 * 12) return fail("couldn't get my things back");
+        if (age > 20 * 60 * 12) return giveUp(b, "couldn't get my things back");
         if (b.dim() != d.dim) return start(new Travel(d.dim, "to get my things back"));
         if (startCount < 0) startCount = b.body.count(s -> true);
         // a pickaxe to dig a way back, a sword for whatever killed it
@@ -80,7 +80,7 @@ public final class Recover extends Task {
         }
         if (dist2 > 5 * 5) {
             Navigator.Status s = b.nav.moveNear(d.at, true);
-            if (s == Navigator.Status.FAILED && ++navFails > 8) return fail("I can't get back to where I died");
+            if (s == Navigator.Status.FAILED && ++navFails > 8) return giveUp(b, "I can't get back to where I died");
             return Status.RUNNING;
         }
         nearTicks++;
@@ -112,6 +112,9 @@ public final class Recover extends Task {
         return Status.RUNNING;
     }
 
+    /** Failing for good: forget the death, or the bot would start over at once and never do anything else. */
+    private Status giveUp(Bot b, String why) { b.lastDeath = null; return fail(why); }
+
     private Status done(Bot b, String why) {
         b.body.wearBestArmour();
         b.body.holdBestWeapon();
@@ -123,7 +126,7 @@ public final class Recover extends Task {
     }
 
     @Override protected Status subFinished(Bot b, Task s, Status st) {
-        if (s instanceof Travel && st == Status.FAILED) return fail(s.failure);
+        if (s instanceof Travel && st == Status.FAILED) return giveUp(b, s.failure);
         return null; // gear up failing is fine: go anyway
     }
 }

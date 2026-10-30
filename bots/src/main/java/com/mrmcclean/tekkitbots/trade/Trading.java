@@ -28,7 +28,14 @@ import java.util.regex.Pattern;
 public final class Trading {
     private Trading() {}
 
-    private static final class Offer { UUID player; Want give, get; int giveN, getN; long until; }
+    private static final class Offer { UUID player; Want give, get; int giveN, getN, rounds; long until; }
+    private static final Pattern HAGGLE = Pattern.compile("\\b(?:how about|what about|i'll give you|ill give you|i'll do|ill do|make it|i can do)\\s+(\\d+)|\\b(\\d+)\\s+then\\b|\\b(\\d+)\\s+and no more\\b");
+
+    /** Is this player in the middle of a deal with this bot (so "how about 5" goes here)? */
+    public static boolean haggling(Bot b, UUID player) { Offer o = pending.get(b.uuid); return o != null && o.player.equals(player) && b.entity != null && b.entity.world.getTotalWorldTime() < o.until; }
+
+    /** What it can spare, as one line (the trader's pitch). */
+    public static String offerLine(Bot b, EntityPlayer p) { return catalogue(b, p); }
     private static final Map<UUID, Offer> pending = new HashMap<>(); // bot -> offer to one player
 
     private static final Pattern TRADE = Pattern.compile("trade\\s+(\\d+|a|an|one)?\\s*(.+?)\\s+for\\s+(\\d+|a|an|one)?\\s*(.+)");
@@ -42,6 +49,22 @@ public final class Trading {
             Offer o = pending.get(b.uuid);
             if (o != null && o.player.equals(p.getUniqueID()) && b.entity.world.getTotalWorldTime() < o.until) { execute(b, p, o); return true; }
             return false;
+        }
+        // haggling over a counter-offer: "how about 5", "5 then", "I'll give you 6"
+        Matcher hm = HAGGLE.matcher(s);
+        Offer po = pending.get(b.uuid);
+        if (hm.find() && po != null && po.player.equals(p.getUniqueID()) && b.entity.world.getTotalWorldTime() < po.until) {
+            int offer = n(hm.group(1) != null ? hm.group(1) : hm.group(2) != null ? hm.group(2) : hm.group(3));
+            double mine = value(po.get.example) * po.getN * margin(b, p), each = Math.max(1e-6, value(po.give.example));
+            // how far it will come down: greedier bots less, friends more, and less each round
+            double floor = mine * (1.0 - 0.25 * (1 - b.personality.greed)) * (b.opinion.getOrDefault(p.getUniqueID(), 0) > 30 ? 0.9 : 1.0);
+            po.rounds++;
+            if (offer * each + 1e-6 >= floor) { po.giveN = offer; execute(b, p, po); return true; }
+            if (po.rounds > 3) { pending.remove(b.uuid); b.voice.say(Chat.pick(b, "No, that's my last word. Maybe another time.", "We're too far apart. Forget it.")); return true; }
+            int meet = Math.max(offer + 1, (int) Math.ceil((po.giveN + Math.ceil(floor / each)) / 2.0));
+            po.giveN = meet; po.until = b.entity.world.getTotalWorldTime() + 20 * 60;
+            b.voice.say(Chat.pick(b, "Meet me halfway: " + meet + " " + po.give.name() + ".", meet + " " + po.give.name() + " and it's yours.", "I can do " + meet + ", no lower.") + " Say \"deal\".");
+            return true;
         }
         Matcher m = TRADE.matcher(s);
         if (m.find()) {

@@ -63,9 +63,11 @@ public final class BotConfig {
     public static boolean buildPortals = true;
     public static boolean recoverDeaths = true;
     public static boolean keepMachinesLoaded = true;   // BuildCraft pumps, quarries... keep their chunks loaded
-    public static String[] loadedMachines = {"buildcraftfactory:pump", "buildcraftbuilders:quarry", "buildcraftfactory:mining_well", "buildcraftfactory:flood_gate"};
-    public static int machineChunkRadius = 1;
-    public static int maxLoadedMachines = 32;
+    public static String[] loadedMachines = {};
+    public static boolean loadBuildCraft = true, loadIC2 = true, loadForestry = true;
+    public static int machineChunkRadius = 0;
+    public static int maxLoadedMachines = 64;
+    public static int maxLoadedChunks = 96;
     public static boolean useDistantHorizons = true; // read Distant Horizons' far terrain to plan exploring and long trips
     public static boolean modelPlanning = true;     // the model picks what to do next (single player / PC model)
     public static boolean serverModelPlanning = true; // ...and on a dedicated server (low priority in the queue)
@@ -116,6 +118,9 @@ public final class BotConfig {
     // protection
     public static boolean protectClaims = true;
     public static boolean protectPlayerBuilds = true; // bots never break or take from what someone else placed
+    public static boolean allowGrief = false;          // true: nothing outside claims is protected (bots and players)
+    public static boolean playerGriefProtection = false; // true: players can't break blocks a non-teammate placed, even outside claims
+    public static String othersChests = "team", othersMachines = "team"; // never | team | anyone: bots using chests and machines other players placed
     public static int rollbackEntries = 50000;
     public static int claimsPerMember = 16;
 
@@ -167,9 +172,13 @@ public final class BotConfig {
         String mc = "machines";
         cfg.setCategoryComment(mc, "Machines that keep working when nobody is near them (single player and servers): their chunks stay loaded, in any dimension. BuildCraft's own chunk loading only covers the quarry.");
         keepMachinesLoaded = cfg.getBoolean("keepMachinesLoaded", mc, keepMachinesLoaded, "Keep the chunks of the machines below loaded, so a Nether lava pump keeps pumping while you're in the Overworld.");
-        loadedMachines = cfg.getStringList("machines", mc, loadedMachines, "Tile entity ids to keep loaded (F3 + looking at the block, or /bot machines to see what's found).");
-        machineChunkRadius = cfg.getInt("chunkRadius", mc, machineChunkRadius, 0, 3, "Chunks around each machine kept loaded too (1: a 3 x 3 square, for a pump reaching across a lava lake).");
-        maxLoadedMachines = cfg.getInt("maxMachines", mc, maxLoadedMachines, 1, 512, "Most machines kept loaded (each one is up to (2 x radius + 1)^2 chunks).");
+        loadBuildCraft = cfg.getBoolean("buildcraft", mc, loadBuildCraft, "BuildCraft pumps (3 x 3 chunks, they reach across lava lakes), quarries (5 x 5), mining wells, flood gates, fillers, builders.");
+        loadIC2 = cfg.getBoolean("ic2", mc, loadIC2, "IndustrialCraft machines and generators (their own chunk; miners and pumps 3 x 3). Cables don't count.");
+        loadForestry = cfg.getBoolean("forestry", mc, loadForestry, "Forestry engines, farms (3 x 3), apiaries and alvearies.");
+        loadedMachines = cfg.getStringList("extraMachines", mc, loadedMachines, "More tile entity ids to keep loaded, as id=radius (radius in chunks, 0 = its own chunk), * wildcards allowed, ! in front to leave one out, e.g. railcraft:*boiler*=0 or !ic2:luminator. Checked before the lists above. /bot machines shows what's kept.");
+        machineChunkRadius = cfg.getInt("chunkRadius", mc, machineChunkRadius, 0, 3, "Radius for extraMachines entries without one.");
+        maxLoadedMachines = cfg.getInt("maxMachines", mc, maxLoadedMachines, 1, 1024, "Most machines remembered.");
+        maxLoadedChunks = cfg.getInt("maxChunks", mc, maxLoadedChunks, 1, 4096, "Most chunks kept loaded for machines, all dimensions together: every machine's own chunk first, then the squares around pumps and quarries. Chunks shared by several machines count once.");
         String d = "dimensions";
         cfg.setCategoryComment(d, "Where bots may go. A bot following you through a portal only goes if that dimension is allowed here.");
         allowNether = cfg.getBoolean("allowNether", d, allowNether, "The Nether.");
@@ -232,6 +241,10 @@ public final class BotConfig {
 
         protectClaims = cfg.getBoolean("protectClaims", p, protectClaims, "Only a faction (and its allies) builds in its claims.");
         protectPlayerBuilds = cfg.getBoolean("protectPlayerBuilds", p, protectPlayerBuilds, "Bots never break or take from blocks other players placed.");
+        allowGrief = cfg.getBoolean("allowGrief", p, allowGrief, "Grief allowed: outside claims, bots may break and take what other players placed (protectPlayerBuilds and playerGriefProtection are ignored). Claims still hold.");
+        playerGriefProtection = cfg.getBoolean("playerGriefProtection", p, playerGriefProtection, "Players can't break blocks someone outside their faction placed, even outside claims (operators in creative can).");
+        othersChests = cfg.getString("othersChests", p, othersChests, "Bots open chests other players placed: never, team (their faction and allies' placements) or anyone.", new String[]{"never", "team", "anyone"});
+        othersMachines = cfg.getString("othersMachines", p, othersMachines, "Bots use furnaces and machines other players placed: never, team or anyone.", new String[]{"never", "team", "anyone"});
         rollbackEntries = cfg.getInt("rollbackEntries", p, rollbackEntries, 1000, 1000000, "Bot block changes kept for /bot rollback.");
         claimsPerMember = cfg.getInt("claimsPerMember", p, claimsPerMember, 1, 1000, "Chunks a faction may claim per member.");
         if (cfg.hasChanged()) cfg.save();

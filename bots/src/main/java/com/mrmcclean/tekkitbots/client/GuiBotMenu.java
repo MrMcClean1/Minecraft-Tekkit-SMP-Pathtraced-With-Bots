@@ -89,7 +89,7 @@ public class GuiBotMenu extends GuiScreen {
             b.add(new String[]{"Follow me", "follow me"}); b.add(new String[]{"Stay here", "stay here"}); b.add(new String[]{"Come here", "come here"});
             b.add(new String[]{"Protect me", "protect me"}); b.add(new String[]{"Go home", "go home"}); b.add(new String[]{"Set home here", "set home here"});
             b.add(new String[]{"Stop", "stop"}); b.add(new String[]{"Skip that", "skip that"}); b.add(new String[]{"Get unstuck", "get unstuck"});
-            b.add(new String[]{"Go to bed", "go to bed"}); b.add(new String[]{"Explore", "go exploring"}); b.add(new String[]{"Build a house", "build a house"});
+            b.add(new String[]{"Go to bed", "go to bed"}); b.add(new String[]{"Explore", "go exploring"}); b.add(new String[]{"Build a house", "build a house"}); b.add(new String[]{"Set up a base", "set up a base"});
             b.add(new String[]{"Go mining", "go mining"}); b.add(new String[]{"Farm wood", "farm wood"}); b.add(new String[]{"What are you doing?", "what are you doing"});
         } else if (tab == 1) {
             b.add(new String[]{"Role: " + ROLES[role], "#role"}); b.add(new String[]{fullTime ? "Full-time: ON" : "Full-time: OFF", "#full"}); b.add(new String[]{"Give the job", "#give"});

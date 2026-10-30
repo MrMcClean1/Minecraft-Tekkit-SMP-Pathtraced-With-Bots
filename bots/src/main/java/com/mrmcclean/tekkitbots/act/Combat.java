@@ -53,7 +53,7 @@ public final class Combat {
 
     /** Get away from something: a point well away, out of its reach. */
     public static final class Flee extends Task {
-        final Entity from; BlockPos to;
+        final Entity from; BlockPos to; int fails, pillared;
         public Flee(Entity from) { this.from = from; }
         @Override public String describe() { return "running from " + from.getName(); }
         @Override protected Status run(Bot b) {
@@ -63,14 +63,30 @@ public final class Combat {
                 if (away.lengthSquared() < 0.01) away = new Vec3d(1, 0, 0);
                 away = away.normalize().scale(16);
                 BlockPos t = new BlockPos(b.entity.getPositionVector().add(away));
-                // home is safer, if it's that way
+                // a teammate close by is safest, then home, then just away (never toward what it's running from)
                 BlockPos home = b.home();
-                if (home != null && home.distanceSq(b.body.feet()) < 64 * 64) t = home;
+                net.minecraft.entity.player.EntityPlayer mate = null; double md = 48 * 48;
+                for (net.minecraft.entity.player.EntityPlayer p : b.entity.world.playerEntities) {
+                    if (p == b.entity || p.isDead) continue;
+                    if (!com.mrmcclean.tekkitbots.faction.Factions.get().sameSide(p.getUniqueID(), b.uuid) && !p.getUniqueID().equals(b.leader)) continue;
+                    double d = p.getDistanceSq(b.entity);
+                    if (d < md && p.getDistanceSq(from) > d) { md = d; mate = p; }
+                }
+                if (mate != null) t = mate.getPosition();
+                else if (home != null && home.distanceSq(b.body.feet()) < 96 * 96 && home.distanceSq(from.getPosition()) > home.distanceSq(b.body.feet())) t = home;
                 to = new BlockPos(t.getX(), b.surfaceY(t.getX(), t.getZ()), t.getZ());
+            }
+            // cornered (nowhere to run twice): pillar up out of reach
+            if (fails >= 2 && b.body.throwawayCount() > 0 && pillared < 3) {
+                b.nav.stop();
+                b.body.lookAt(b.entity.posX, b.entity.posY - 1, b.entity.posZ);
+                if (b.entity.onGround) b.keys.jump = true;
+                else if (b.entity.posY - Math.floor(b.entity.posY) > 0.4 && b.body.place(b.body.feet().down(), com.mrmcclean.tekkitbots.Body::throwaway)) pillared++;
+                return Status.RUNNING;
             }
             Navigator.Status s = b.nav.moveTo(to, 2, false);
             if (s == Navigator.Status.ARRIVED) return Status.DONE;
-            if (s == Navigator.Status.FAILED) to = null;
+            if (s == Navigator.Status.FAILED) { to = null; fails++; }
             return Status.RUNNING;
         }
     }

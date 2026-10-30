@@ -2,6 +2,8 @@ package com.mrmcclean.tekkitbots.act;
 
 import com.mrmcclean.tekkitbots.Body;
 import com.mrmcclean.tekkitbots.Bot;
+import com.mrmcclean.tekkitbots.BotConfig;
+import com.mrmcclean.tekkitbots.plan.Machines;
 import com.mrmcclean.tekkitbots.faction.Protection;
 import com.mrmcclean.tekkitbots.nav.Navigator;
 import com.mrmcclean.tekkitbots.nav.Terrain;
@@ -192,5 +194,66 @@ public final class Home {
             return Status.DONE;
         }
         @Override protected Status subFinished(Bot b, Task s, Status st) { return null; }
+    }
+
+    /**
+     * A working base: a shelter if it has no home, then a bed, chest, crafting table and furnace, then every machine
+     * it carries put down at home (remembered, so Process uses them there and doesn't put down new ones). A technician
+     * also makes a macerator first when the pack has one and it has none. "build a base", "set up a workshop".
+     */
+    public static final class Base extends Task {
+        int step; final java.util.List<String> said = new java.util.ArrayList<>();
+        @Override public String describe() { return step == 0 ? "building a shelter for the base" : step == 1 ? "getting things for the base" : step == 2 ? "furnishing the base" : "setting up machines at the base"; }
+        @Override protected Status run(Bot b) {
+            switch (step) {
+                case 0:
+                    step = 1;
+                    if (b.home() == null) {
+                        if (b.body.throwawayCount() < BuildShelter.blocksNeeded()) { step = 0; return start(new Obtain(Want.of(new ItemStack(Blocks.COBBLESTONE)), BuildShelter.blocksNeeded())); }
+                        return start(new BuildShelter());
+                    }
+                    return Status.RUNNING;
+                case 1: {
+                    if (b.home() == null) return fail("no home for a base");
+                    // one missing thing at a time; Obtain crafts it from what's around
+                    String[] names = {"chest", "table", "furnace"};
+                    for (String n : names) {
+                        if (b.memory.place(n, b.dim()) != null || said.contains(n)) continue;
+                        said.add(n);
+                        Want w = n.equals("chest") ? Want.of(new ItemStack(Blocks.CHEST)) : n.equals("table") ? Want.of(new ItemStack(Blocks.CRAFTING_TABLE)) : Want.of(new ItemStack(Blocks.FURNACE));
+                        if (b.body.count(w) == 0) return start(new Obtain(w, 1));
+                    }
+                    if (BotConfig.useMachines && b.personality.role == com.mrmcclean.tekkitbots.Personality.Role.TECHNICIAN && !said.contains("machine")) {
+                        said.add("machine");
+                        for (Machines.Kind k : Machines.kinds)
+                            if (k.name.toLowerCase(java.util.Locale.ROOT).contains("macerator") && b.memory.place("machine:" + k.name, b.dim()) == null && b.body.count(Want.of(k.item)) == 0)
+                                return start(new Obtain(Want.of(k.item), 1));
+                    }
+                    step = 2;
+                    return start(new Furnish());
+                }
+                case 2: {
+                    BlockPos home = b.home();
+                    if (home == null) return Status.DONE;
+                    for (Machines.Kind k : Machines.kinds) {
+                        String key = "machine:" + k.name;
+                        BlockPos had = b.memory.place(key, b.dim());
+                        if (had != null && had.distanceSq(home) < 16 * 16 || said.contains(key)) continue;
+                        if (b.body.count(Want.of(k.item)) == 0) continue;
+                        if (b.body.feet().distanceSq(home) > 9) {
+                            Navigator.Status s = b.nav.moveTo(home, 2, true);
+                            if (s == Navigator.Status.FAILED) return fail("can't get home");
+                            return Status.RUNNING;
+                        }
+                        said.add(key);
+                        return start(new Make.PlaceNear(Want.of(k.item), key));
+                    }
+                    if (!said.contains("done")) { said.add("done"); b.talk.diary("set up a base at home"); }
+                    return Status.DONE;
+                }
+            }
+            return Status.DONE;
+        }
+        @Override protected Status subFinished(Bot b, Task s, Status st) { return null; } // a missing part is fine: carry on
     }
 }
