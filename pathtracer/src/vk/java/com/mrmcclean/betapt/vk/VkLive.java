@@ -9,6 +9,7 @@ import org.lwjgl.opengl.EXTSemaphoreFD;
 import org.lwjgl.opengl.EXTSemaphoreWin32;
 import org.lwjgl.opengl.GL;
 import org.lwjgl.opengl.GL11C;
+import org.lwjgl.opengl.GL32C;
 import org.lwjgl.opengl.GL30C;
 import org.lwjgl.opengl.GLCapabilities;
 import org.lwjgl.system.MemoryStack;
@@ -840,7 +841,15 @@ public final class VkLive extends VkBase {
         waitFrame(); // last frame's Vulkan work is done: its buffers can be rewritten
         freeRetired(); // chunk trees replaced last frame: their last user is done now
         boolean sem = glDone != 0 && !cpuSync;
-        if (!sem) GL11C.glFinish(); // no semaphores: OpenGL must be done reading last frame's images
+        if (!sem) {
+            // OpenGL must be done reading last frame's pictures. A fence set right after the tracer's last read of
+            // them (PathTracer.present) is enough: the rest of OpenGL's frame (mobs, the hand, the HUD) keeps going on
+            // the GPU while Vulkan traces, where glFinish made the CPU wait for all of it first.
+            long rf = readFence;
+            readFence = 0;
+            int r = rf == 0 ? GL32C.GL_WAIT_FAILED : GL32C.glClientWaitSync(rf, GL32C.GL_SYNC_FLUSH_COMMANDS_BIT, 2_000_000_000L);
+            if (r != GL32C.GL_ALREADY_SIGNALED && r != GL32C.GL_CONDITION_SATISFIED) GL11C.glFinish();
+        }
         try (MemoryStack stack = MemoryStack.stackPush()) {
             // new and changed chunks: their trees are built at the start of this frame's own commands (no CPU wait)
             VkCommandBuffer cb = beginOneShot();
@@ -955,6 +964,9 @@ public final class VkLive extends VkBase {
     private double lastGpuMs;
     /** Hand frames over with the CPU waiting even though semaphores work: on some drivers that's faster. */
     private boolean cpuSync;
+    private long readFence;
+    /** The OpenGL fence after the tracer last read Vulkan's pictures (0: none, glFinish instead). */
+    public void setReadFence(long f) { readFence = f; }
     public void setCpuSync(boolean on) {
         cpuSync = on;
         out.put("sync", glDone != 0 && !cpuSync ? "GPU semaphores" : "CPU wait");
