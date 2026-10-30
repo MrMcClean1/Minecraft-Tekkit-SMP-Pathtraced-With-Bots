@@ -84,6 +84,7 @@ public class TekkitBots {
     @Mod.EventHandler
     public void serverStopping(FMLServerStoppingEvent e) {
         BotManager.INSTANCE.serverStopping();
+        MachineLoader.INSTANCE.forget();
     }
 
     // ------------------------------------------------------------------ events
@@ -92,6 +93,7 @@ public class TekkitBots {
     public void onServerTick(TickEvent.ServerTickEvent e) {
         if (e.phase != TickEvent.Phase.END) return;
         BotManager.INSTANCE.tick();
+        if (BotManager.INSTANCE.server() != null) MachineLoader.INSTANCE.tick(BotManager.INSTANCE.server());
         QuestBook.tick(BotManager.INSTANCE.ticks);
         BotTest.tick();
     }

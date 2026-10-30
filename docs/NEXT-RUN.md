@@ -1,5 +1,11 @@
 # Next run
 
+## Picked up next session (MrMcClean, 10/29 night)
+
+- Machine chunk loading for other mods too (IC2 Classic machines and generators, Forestry, Railcraft and so on), each mod switchable in the config, plus efficiency: load only the machine's own chunk by default, a bigger radius only for pumps; skip machines that are idle or out of fuel; share chunks between machines; cap total chunks.
+- Overworld power: test whether EU reaches the Forestry Electrical Engine (BatBox in between); add ender pearls as Worldspike fuel if wanted.
+- Path tracer: two frames in flight (Vulkan traces frame N while OpenGL shows N-1), after measuring the read-fence change.
+
 ## Status after 0.2.0 (what's done, what isn't)
 
 Done in 0.2.0: death chests and bot recovery (section 9), cancel and unstuck, multi-level /craft, Beta combat, the model planner (sections 2 and 10, first version: picks the next thing to do and how to move; routes and waypoints by the model aren't done), player shorthand learning (section 7), lessons from deaths (section 4, part), multi-step requests (#4), safety items (filter, injection test, prompt log), small talk and swearing options, the bot menu (section 6, a window; the radial wheel isn't done), model swapping and new defaults, Distant Horizons (tracer near, DH far; bots read far terrain), the music player, the GPU readback stall fix in the tracer.
