@@ -28,7 +28,23 @@ public final class DistantHorizonsBridge {
         return present && !failed && !"off".equalsIgnoreCase(mode);
     }
 
-    /** DH's part of renderBlockLayer for this layer, with the tracer's picture and depth already drawn. */
+    /**
+     * DH's far terrain, drawn into the cleared depth before the tracer's picture goes on top (PathTracer.present).
+     * Minecraft's lightmap is on while it draws, as it is inside renderBlockLayer (unlit, DH's terrain came out black).
+     */
+    public static void renderBehind(float partial) {
+        net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getMinecraft();
+        if (mc.renderGlobal == null || mc.getRenderViewEntity() == null) return;
+        mc.entityRenderer.enableLightmap();
+        try {
+            render(mc.renderGlobal, BlockRenderLayer.SOLID, partial, 2, mc.getRenderViewEntity());
+            render(mc.renderGlobal, BlockRenderLayer.TRANSLUCENT, partial, 2, mc.getRenderViewEntity());
+        } finally {
+            mc.entityRenderer.disableLightmap();
+        }
+    }
+
+    /** DH's part of renderBlockLayer for this layer. */
     public static void render(RenderGlobal rg, BlockRenderLayer layer, double partial, int pass, Entity view) {
         try {
             if (head == null && tail == null) {
