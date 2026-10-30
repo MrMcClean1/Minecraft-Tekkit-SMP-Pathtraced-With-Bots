@@ -23,7 +23,7 @@ Bots
 
 Path tracer
 - The hand-light probe and the exposure were read back from the GPU every frame with a plain read, which made the CPU wait for the whole GPU queue (the Vulkan frame included). They're now read from a ring of three buffers with fences, newest finished first, never waiting.
-- Distant Horizons: the path tracer draws the render distance and DH's far terrain fills in behind it (betapt.dhMode far, default; off). Tracing DH's terrain (trace) isn't built yet.
+- Distant Horizons: DH's far terrain is drawn first, then the traced world over it (everything the rays hit, and the sky only where DH drew nothing), with Minecraft's lightmap on. Drawn after the tracer, DH's terrain landed in front of near blocks as dark streaks. The path tracer draws the render distance and DH's far terrain fills in behind it (betapt.dhMode far, default; off). Tracing DH's terrain (trace) isn't built yet.
 
 Beta Survival 1.1.0
 - Beta combat, on by default, per world (gamerule betaCombat): no attack cooldown, no sweeps, no critical hits, Beta knockback, each its own setting (config/betasurvival_combat.cfg). The Create World button cycles Beta rules ALL / SURVIVAL / COMBAT / OFF.

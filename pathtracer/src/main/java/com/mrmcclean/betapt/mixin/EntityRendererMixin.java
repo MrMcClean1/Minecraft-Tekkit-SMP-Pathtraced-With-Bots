@@ -52,8 +52,7 @@ public abstract class EntityRendererMixin {
     @Redirect(method = "renderWorldPass", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/RenderGlobal;renderBlockLayer(Lnet/minecraft/util/BlockRenderLayer;DILnet/minecraft/entity/Entity;)I"))
     private int tekkitpt$terrain(RenderGlobal rg, BlockRenderLayer layer, double partialTicks, int pass, Entity entity) {
         if (!PtHooks.active()) return rg.renderBlockLayer(layer, partialTicks, pass, entity);
-        // Distant Horizons' far terrain behind the traced world (its own hooks, without Minecraft's terrain)
-        if (com.mrmcclean.betapt.compat.DistantHorizonsBridge.active()) com.mrmcclean.betapt.compat.DistantHorizonsBridge.render(rg, layer, partialTicks, pass, entity);
+        // Distant Horizons' far terrain is drawn by the tracer, under its picture (DistantHorizonsBridge.renderBehind)
         return 0;
     }
 

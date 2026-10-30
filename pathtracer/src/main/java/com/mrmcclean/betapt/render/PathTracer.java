@@ -77,6 +77,7 @@ public final class PathTracer {
     public final float[] handLight = {1f, 1f, 1f};
     public boolean handLightValid;
     private int probeBuffer;
+    private float lastTickDelta;
     // The probe and exposure results are read back without waiting for the GPU: each frame writes into one of three
     // buffers with a fence, and the newest one the GPU has finished is read. A plain read of last frame's buffer made
     // the CPU wait for the whole GPU queue (the Vulkan frame included) every frame.
@@ -670,6 +671,7 @@ public final class PathTracer {
         lightCut = lightingJumped(mc, tickDelta) || resumed;
         resumed = false;
 
+        lastTickDelta = tickDelta;
         timer.begin();
         // M8: FSR needs the camera nudged by a different fraction of a pixel every frame
         boolean useFsr = upscaler == UPSCALER_FSR && fsrInputsProgram != 0 && !fsr.failed() && pathView() && !legacyFrame;
@@ -824,7 +826,35 @@ public final class PathTracer {
         GL11.glBindTexture(GL11.GL_TEXTURE_2D, presentTex);
         GL42.glBindImageTexture(0, depthTex, 0, false, 0, GL15.GL_READ_ONLY, GL30.GL_R32F);
         GL30.glBindVertexArray(presentVao);
-        GL11.glDrawArrays(GL11.GL_TRIANGLES, 0, 3);
+        if (com.mrmcclean.betapt.compat.DistantHorizonsBridge.active()) {
+            // Distant Horizons' far terrain first, then the traced world over it: everything the rays hit, then the
+            // sky only where DH drew nothing (its depth is still the cleared 1.0). DH's own depth doesn't match the
+            // tracer's, so drawn after the tracer its terrain landed in front of near blocks.
+            GL11.glClear(GL11.GL_DEPTH_BUFFER_BIT);
+            GL30.glBindVertexArray(0);
+            GL20.glUseProgram(0);
+            GL11.glPopAttrib();
+            com.mrmcclean.betapt.compat.DistantHorizonsBridge.renderBehind(lastTickDelta);
+            GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
+            GL11.glDisable(GL11.GL_BLEND); GL11.glDisable(GL11.GL_ALPHA_TEST); GL11.glDisable(GL11.GL_CULL_FACE); GL11.glDisable(GL11.GL_FOG);
+            GL11.glEnable(GL11.GL_DEPTH_TEST); GL11.glDepthMask(true); GL11.glColorMask(true, true, true, true);
+            GL11.glViewport(0, 0, outW, outH);
+            GL20.glUseProgram(presentProgram);
+            GL13.glActiveTexture(GL13.GL_TEXTURE0);
+            GL11.glBindTexture(GL11.GL_TEXTURE_2D, presentTex);
+            GL42.glBindImageTexture(0, depthTex, 0, false, 0, GL15.GL_READ_ONLY, GL30.GL_R32F);
+            GL30.glBindVertexArray(presentVao);
+            GL11.glDepthFunc(GL11.GL_ALWAYS);
+            GL20.glUniform1i(loc(presentProgram, "uMode"), 1);
+            GL11.glDrawArrays(GL11.GL_TRIANGLES, 0, 3);
+            GL11.glDepthFunc(GL11.GL_LEQUAL);
+            GL20.glUniform1i(loc(presentProgram, "uMode"), 2);
+            GL11.glDrawArrays(GL11.GL_TRIANGLES, 0, 3);
+            GL20.glUniform1i(loc(presentProgram, "uMode"), 0);
+        } else {
+            GL20.glUniform1i(loc(presentProgram, "uMode"), 0);
+            GL11.glDrawArrays(GL11.GL_TRIANGLES, 0, 3);
+        }
         GL30.glBindVertexArray(0);
         GL42.glBindImageTexture(0, 0, 0, false, 0, GL15.GL_READ_ONLY, GL11.GL_RGBA8);
         GL20.glUseProgram(0);
