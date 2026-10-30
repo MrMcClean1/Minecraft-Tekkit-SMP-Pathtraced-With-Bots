@@ -1,5 +1,13 @@
 # Next run
 
+## Status after 0.2.0 (what's done, what isn't)
+
+Done in 0.2.0: death chests and bot recovery (section 9), cancel and unstuck, multi-level /craft, Beta combat, the model planner (sections 2 and 10, first version: picks the next thing to do and how to move; routes and waypoints by the model aren't done), player shorthand learning (section 7), lessons from deaths (section 4, part), multi-step requests (#4), safety items (filter, injection test, prompt log), small talk and swearing options, the bot menu (section 6, a window; the radial wheel isn't done), model swapping and new defaults, Distant Horizons (tracer near, DH far; bots read far terrain), the music player, the GPU readback stall fix in the tracer.
+
+Not done yet: tracing DH's terrain (dhMode trace), two frames in flight in the tracer (only if the readback fix isn't enough: measure first), learned chores (section 8), learned choices / outcome bandit and shared team knowledge (section 4), haggling (#5), faction diplomacy (#6), trader and technician jobs, smarter fleeing, protection explanations, claiming older bases, modded ores in every Modern Beta world type plus the Beta pack's world amount settings (check, then add), the radial menu, and the docs for remote models (#11).
+
+Needs MrMcClean's PC: path tracer frame rate (Perf lines), Distant Horizons with the tracer and with Nothirium, the music list (the test machine has no Minecraft music files).
+
 Notes for the next work session, in priority order.
 
 ## Top priorities for the next run

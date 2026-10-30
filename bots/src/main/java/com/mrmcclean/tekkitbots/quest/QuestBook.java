@@ -348,6 +348,22 @@ public final class QuestBook {
     }
 
     /** The next task towards a quest, or null if there's nothing it can work on. */
+    /** A player told the bot to drop what it's on: leave this quest alone for a while. */
+    public static void skip(Bot b, String questId, int minutes) {
+        if (questId != null) cooldown.put(b.uuid + "|" + questId, BotManager.INSTANCE.ticks + 20L * 60 * minutes);
+    }
+
+    /** The quest it would take up next, by title, without starting anything (for the model's options). */
+    public static String peekNext(Bot b) {
+        if (byId.isEmpty()) return null;
+        long now = BotManager.INSTANCE.ticks;
+        for (Chapter c : chapters) for (Quest q : c.quests) {
+            Long cd = cooldown.get(b.uuid + "|" + q.id);
+            if (available(b.uuid, q) && (cd == null || cd <= now)) return "\"" + q.title + "\"";
+        }
+        return null;
+    }
+
     public static Task nextTaskFor(Bot b) {
         if (byId.isEmpty()) return null;
         long now = BotManager.INSTANCE.ticks;

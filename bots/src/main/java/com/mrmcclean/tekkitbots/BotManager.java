@@ -374,6 +374,7 @@ public final class BotManager {
             saved.clear();
             NBTTagList l = nbt.getTagList("bots", 10);
             for (int i = 0; i < l.tagCount(); i++) saved.add(l.getCompoundTagAt(i));
+            com.mrmcclean.tekkitbots.social.Talk.readPhrases(nbt.getCompoundTag("phrases"));
         }
 
         @Override public NBTTagCompound writeToNBT(NBTTagCompound nbt) {
@@ -383,6 +384,7 @@ public final class BotManager {
             for (Bot b : INSTANCE.bots.values()) { l.appendTag(b.write()); live.add(b.uuid.toString()); }
             for (NBTTagCompound t : saved) if (!live.contains(t.getString("uuid"))) l.appendTag(t);
             nbt.setTag("bots", l);
+            nbt.setTag("phrases", com.mrmcclean.tekkitbots.social.Talk.writePhrases());
             return nbt;
         }
 

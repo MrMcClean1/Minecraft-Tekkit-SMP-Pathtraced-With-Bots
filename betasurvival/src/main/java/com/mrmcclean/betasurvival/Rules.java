@@ -25,6 +25,8 @@ public final class Rules {
     public static final String GAMERULE = "betaSurvival";
     /** The Create World button's choice for the next new world (null: the config default). */
     public static Boolean nextWorld;
+    /** The same for Beta combat. */
+    public static Boolean nextCombat;
     /** What the server said (client side). */
     public static volatile boolean clientOn = true;
     private static SimpleNetworkWrapper net;

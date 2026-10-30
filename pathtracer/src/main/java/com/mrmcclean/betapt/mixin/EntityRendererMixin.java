@@ -51,7 +51,10 @@ public abstract class EntityRendererMixin {
     /** Minecraft's terrain layers (solid, cutout, translucent): skipped, the path tracer drew the world. */
     @Redirect(method = "renderWorldPass", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/RenderGlobal;renderBlockLayer(Lnet/minecraft/util/BlockRenderLayer;DILnet/minecraft/entity/Entity;)I"))
     private int tekkitpt$terrain(RenderGlobal rg, BlockRenderLayer layer, double partialTicks, int pass, Entity entity) {
-        return PtHooks.active() ? 0 : rg.renderBlockLayer(layer, partialTicks, pass, entity);
+        if (!PtHooks.active()) return rg.renderBlockLayer(layer, partialTicks, pass, entity);
+        // Distant Horizons' far terrain behind the traced world (its own hooks, without Minecraft's terrain)
+        if (com.mrmcclean.betapt.compat.DistantHorizonsBridge.active()) com.mrmcclean.betapt.compat.DistantHorizonsBridge.render(rg, layer, partialTicks, pass, entity);
+        return 0;
     }
 
     @Inject(method = "updateCameraAndRender", at = @At("HEAD"))

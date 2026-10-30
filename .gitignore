@@ -9,3 +9,5 @@ out/
 alpha-pack/*.zip
 _xfer/
 *.class
+music/build/
+music/.gradle/

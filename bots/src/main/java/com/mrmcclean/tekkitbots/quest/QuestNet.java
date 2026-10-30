@@ -37,7 +37,7 @@ public final class QuestNet {
 
     public static SimpleNetworkWrapper NET;
     /** Set by the client side: what to do with the book and the tracker lines when they arrive. */
-    public static Consumer<String> onBook, onTracker;
+    public static Consumer<String> onBook, onTracker, onBots;
     /** Players whose game has the mod (they asked for something). */
     static final Set<UUID> modded = new HashSet<>();
     static final Map<UUID, String> lastTracker = new HashMap<>();
@@ -50,7 +50,7 @@ public final class QuestNet {
 
     // ------------------------------------------------------------------ messages
 
-    /** Client to server: 0 open the book, 1 track a quest, 2 untrack, 3 ask a bot to help with a quest, 4 hello (has the mod). */
+    /** Client to server: 0 open the book, 1 track a quest, 2 untrack, 3 ask a bot to help with a quest, 4 hello (has the mod), 5 the bot menu's list, 6 a bot menu order ("names\ttext"). */
     public static final class Request implements IMessage {
         public int what; public String quest = "";
         public Request() {}
@@ -67,7 +67,7 @@ public final class QuestNet {
         }
     }
 
-    /** Server to client: 0 the whole book (gzipped JSON), 1 the tracker lines. */
+    /** Server to client: 0 the whole book (gzipped JSON), 1 the tracker lines, 2 the bot menu's list (JSON). */
     public static final class Data implements IMessage {
         public int what; public String text = "";
         public Data() {}
@@ -87,7 +87,7 @@ public final class QuestNet {
 
         public static final class Handler implements IMessageHandler<Data, IMessage> {
             @Override public IMessage onMessage(Data m, MessageContext ctx) {
-                Consumer<String> c = m.what == 0 ? onBook : onTracker;
+                Consumer<String> c = m.what == 0 ? onBook : m.what == 2 ? onBots : onTracker;
                 if (c != null) c.accept(m.text);
                 return null;
             }
@@ -104,6 +104,8 @@ public final class QuestNet {
             case 2: track(p, null); break;
             case 3: askForHelp(p, m.quest); break;
             case 4: lastTracker.remove(p.getUniqueID()); sendTracker(p); return;
+            case 5: NET.sendTo(new Data(2, com.mrmcclean.tekkitbots.social.BotMenu.list(p).toString()), p); return;
+            case 6: com.mrmcclean.tekkitbots.social.BotMenu.order(p, m.quest); NET.sendTo(new Data(2, com.mrmcclean.tekkitbots.social.BotMenu.list(p).toString()), p); return;
             default: break;
         }
         if (m.what <= 3) NET.sendTo(new Data(0, QuestBook.bookJson(p).toString()), p);

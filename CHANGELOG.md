@@ -1,6 +1,36 @@
 # Changelog
 
 
+
+## 0.2.0
+
+New mods in the pack: Corail Tombstone 4.7.6 (death chests; 4.8.0 is packaged without its access transformer and crashes Forge on world load), Distant Horizons 3.3.3, Modern Beta 1.10.3 and Release Plus 1.10.0.1 (updated), MixinBooter 11.18 (Distant Horizons needs 11.8 or newer), and Pack Music 1.0.0 (new, ours).
+
+Bots
+- After dying, a bot goes back for its things before anything but staying alive and players' orders: it gears up a little, waits for daylight if mobs killed it at night, brings teammates if a boss or player did, crosses dimensions, and opens its grave or picks its things up. "leave it" cancels; "go get your stuff". Saved with the bot. Config: recoverDeaths.
+- "skip that" / "cancel that" (or /bot cancel <name>) drops the task and leaves that quest for 15 minutes. "get unstuck" (or /bot unstuck <name>), and bots notice by themselves when they haven't moved for a minute while going somewhere (autoUnstuck; unstuckTeleport as a last resort).
+- /craft [count] <item> (and /craft ? <item>): multi-level crafting from your inventory, the parts first; 3 x 3 recipes need a crafting table close by (playerAutoCraft).
+- The model picks what a bot does next from the things it really can do (modelPlanning, serverModelPlanning, planSeconds); the scripted checks still decide what's allowed, and survival and orders come first.
+- Bots learn each player's shorthand: words not understood followed by a rephrase, or "no, I meant ...". "forget how I talk" clears it (learnPlayers).
+- Requests in steps: "get some iron, then come here", "... and bring it to me".
+- Lessons: a death becomes a one-line lesson (in the model's words when there is one) that goes into later plans (maxLessons).
+- Bot menu on B: pick bots (shift for several), orders, jobs and quests, team and admin buttons, and what the bot is doing. Each button sends the same words as chat.
+- Distant Horizons: bots read its far terrain when exploring (keep out of the sea, steer away from sheer climbs, prefer new biomes). Asked in the background; DH can't be waited on from the server thread (useDistantHorizons).
+- Language: allowProfanity (off), slurs and the like never said whatever the settings, "no swearing around me" per player, smallTalk (off), logPrompts (off).
+- Jobs described in other words ("can digging ores be your job from now on?") are understood without the model.
+- /bot model use <model> [url] [api]: swap the model while the game runs; saved to the config.
+- Default models from out-of-game tests: PC bonsai-2:9b (8/9, 3.2 GB, leaves graphics memory for the path tracer), Pi granite4.2:3b (7/9, 2.2 GB, the most accurate small one).
+
+Path tracer
+- The hand-light probe and the exposure were read back from the GPU every frame with a plain read, which made the CPU wait for the whole GPU queue (the Vulkan frame included). They're now read from a ring of three buffers with fences, newest finished first, never waiting.
+- Distant Horizons: the path tracer draws the render distance and DH's far terrain fills in behind it (betapt.dhMode far, default; off). Tracing DH's terrain (trace) isn't built yet.
+
+Beta Survival 1.1.0
+- Beta combat, on by default, per world (gamerule betaCombat): no attack cooldown, no sweeps, no critical hits, Beta knockback, each its own setting (config/betasurvival_combat.cfg). The Create World button cycles Beta rules ALL / SURVIVAL / COMBAT / OFF.
+
+Pack Music 1.0.0 (new)
+- A music player on Y (or the Music button on the title and pause screens): play, pause (restarts the track), skip, previous, volume, shuffle, the gap between tracks, and a playlist for each place (title screen, overworld, creative, underwater, Nether, End, Aether, Twilight Forest, other, credits) with each track on or off. Classic Minecraft and Aether music are mixed in by default, Twilight Forest's too. Records still play. Saved in config/packmusic.json.
+
 ## 0.1.2
 
 - Path tracer: entities and tile entities far away or behind the camera are no longer re-drawn for capture every frame (mobs past 96 blocks, tile entities past 48). The Perf log line now shows averages for the interval (send, trace call, mob record time, sync mode, mob uploads) instead of a single frame.

@@ -86,6 +86,14 @@ public final class Bot {
     public Integer travelling;
     /** Set while something (the bot test, an admin) wants it to leave its quests alone. */
     public boolean questsPaused;
+    /** Its last death, until it has been back for its things. */
+    public com.mrmcclean.tekkitbots.act.Recover.Death lastDeath;
+    /** The model's latest pick (plan.ModelPlanner), and how it said to move: 0 normal, 1 careful, 2 fast. */
+    public com.mrmcclean.tekkitbots.plan.ModelPlanner.Plan plan;
+    public boolean planAsked; public long lastPlanAsk = -100000; public int planCount, moveStyle;
+    /** The last few things it tried and how they went, for the model. */
+    public final java.util.LinkedList<String> outcomes = new java.util.LinkedList<>();
+    private BlockPos watchPos; private long watchAt;
     /** Players took it off quests: until this time (ms since epoch), Long.MAX_VALUE for good, 0 when it's on them. */
     public long questsOffUntil;
     public boolean questsOff() {
@@ -149,6 +157,10 @@ public final class Bot {
     private void taskEnded(Task t, Task.Status s) {
         nav.stop();
         task = null;
+        outcomes.addFirst(t.describe() + ": " + (s == Task.Status.FAILED ? "failed (" + t.failure + ")" : "done"));
+        while (outcomes.size() > 6) outcomes.removeLast();
+        stats.merge(s == Task.Status.FAILED ? "failed" : "done", 1, Integer::sum);
+        if (s == Task.Status.FAILED && t.priority >= 50) com.mrmcclean.tekkitbots.plan.ModelPlanner.maybeAsk(this, entity.world.getTotalWorldTime(), true);
         if (s == Task.Status.FAILED) {
             lastProblem = t.failure;
             if (t instanceof Explore) lastExploreFail = entity.world.getTotalWorldTime();
@@ -195,6 +207,17 @@ public final class Bot {
             BlockPos head = new BlockPos(entity.posX, entity.posY + entity.getEyeHeight(), entity.posZ);
             if (!entity.world.isAirBlock(head) && !head.equals(unstuck)) { unstuck = head; body.startBreaking(head); }
             return;
+        }
+        // 96: trying to get somewhere and not moving for a minute: get unstuck
+        if (BotConfig.autoUnstuck && task != null && !(task instanceof com.mrmcclean.tekkitbots.act.Unstuck)) {
+            if (nav.target() == null || watchPos == null) { watchPos = body.feet(); watchAt = now; }
+            else if (body.feet().distanceSq(watchPos) > 2 * 2) { watchPos = body.feet(); watchAt = now; }
+            else if (now - watchAt > 20 * 60) {
+                TekkitBots.LOG.info("{} looks stuck at {} while {}", name, body.feet(), task.describe());
+                watchPos = null;
+                setTask(new com.mrmcclean.tekkitbots.act.Unstuck(), 96);
+                return;
+            }
         }
         // 100: get out of lava, fire, deep water
         if (entity.isInLava() || entity.isBurning() && !entity.isInWater()) { if (!(task instanceof Escape)) setTask(new Escape(), 100); return; }
@@ -251,6 +274,13 @@ public final class Bot {
             return;
         }
 
+        // 78: back for its things after dying (staying alive and players' orders come first)
+        if (lastDeath != null && (task == null || task.priority < 78)) {
+            if (!BotConfig.recoverDeaths) lastDeath = null;
+            else { setTask(new com.mrmcclean.tekkitbots.act.Recover(lastDeath), 78); voice.event("recover", lastDeath.cause); return; }
+        }
+        if (task != null && task.priority >= 78) return;
+
         // 70: sleep when it's night and someone real is going to bed (or it has a bed of its own)
         World w = entity.world;
         boolean night = !w.isDaytime() && w.provider.isSurfaceWorld();
@@ -274,6 +304,18 @@ public final class Bot {
         // 60: a teammate needs something it has spare
         Task help = Chat.teamHelp(this);
         if (help != null) { setTask(help, 60); return; }
+
+        // 52: what the model picked (plan.ModelPlanner); asked in the background when there's time
+        if (task == null || task.priority < 50) com.mrmcclean.tekkitbots.plan.ModelPlanner.maybeAsk(this, now, task == null);
+        if (plan != null) {
+            if (entity.world.getTotalWorldTime() > plan.until) plan = null;
+            else if (task == null || task.priority < 52) {
+                com.mrmcclean.tekkitbots.plan.ModelPlanner.Plan p = plan;
+                plan = null;
+                Task pt = p.make.get();
+                if (pt != null) { setTask(pt, 52); return; }
+            }
+        }
 
         // 55: the job a player gave it, now and then between quests
         boolean off = questsOff();
@@ -300,6 +342,14 @@ public final class Bot {
                 return;
             }
         }
+        // small talk now and then (smallTalk), with a real player or bot close by, never in a fight
+        if (BotConfig.smallTalk && now - lastIdleChat > 20L * 60 * BotConfig.smallTalkMinutes * (0.6 + rand.nextDouble()) && (task == null || task.priority < 80)) {
+            lastIdleChat = now;
+            EntityPlayer near = null;
+            for (EntityPlayer p : entity.world.playerEntities) if (p != entity && p.getDistanceSq(entity) < 16 * 16) { near = p; break; }
+            if (near != null && rand.nextFloat() < 0.3f + personality.chatty) com.mrmcclean.tekkitbots.social.Chat.smallTalk(this, near);
+        }
+
         // 20: idle: go home and potter about, or explore
         if (task == null) {
             if (body.freeSlots() < 4) { Task stash = Chat.stashOrDrop(this); if (stash != null) { setTask(stash, 30); return; } }
@@ -319,6 +369,8 @@ public final class Bot {
     }
 
     /** A stint at its job: the miner mines, the lumberjack chops, the builder builds, the fighter guards. */
+    public Task roleJobTask() { return roleJob(); }
+
     private Task roleJob() {
         switch (personality.role) {
             case MINER: return new Obtain(Want.of(Items.COAL), body.count(Want.of(Items.COAL)) + 8);
@@ -446,7 +498,12 @@ public final class Bot {
 
     /** It died here: somewhere to keep away from, and a little more caution. */
     public void died(BlockPos where, String cause) {
+        int carried = 0;
+        for (net.minecraft.item.ItemStack st : entity.inventory.mainInventory) if (!st.isEmpty()) carried++;
+        for (net.minecraft.item.ItemStack st : entity.inventory.armorInventory) if (!st.isEmpty()) carried++;
+        if (BotConfig.recoverDeaths && carried > 0) lastDeath = new com.mrmcclean.tekkitbots.act.Recover.Death(where.toImmutable(), dim(), entity.world.getTotalWorldTime(), cause, carried);
         TekkitBots.LOG.info("{} died at {} ({}) while {}", name, where, cause, task == null ? "idle" : task.describe());
+        talk.learn("died from " + cause + " around " + where.getX() + " " + where.getY() + " " + where.getZ() + " while " + (task == null ? "idle" : task.describe()), dim(), where);
         talk.diary("died (" + cause + ") while " + (task == null ? "taking a break" : task.describe()));
         died(where);
     }
@@ -716,6 +773,7 @@ public final class Bot {
         t.setTag("talk", talk.write());
         t.setBoolean("roleGiven", roleGiven);
         t.setLong("questsOffUntil", questsOffUntil);
+        if (lastDeath != null) { t.setLong("deathAt", lastDeath.at.toLong()); t.setInteger("deathDim", lastDeath.dim); t.setLong("deathWhen", lastDeath.when); t.setString("deathCause", lastDeath.cause); t.setInteger("deathItems", lastDeath.items); }
         if (leader != null) t.setString("leader", leader.toString());
         NBTTagCompound pm = new NBTTagCompound();
         for (Map.Entry<String, Boolean> e : perms.entrySet()) pm.setBoolean(e.getKey(), e.getValue());
@@ -743,6 +801,7 @@ public final class Bot {
         b.talk.read(t.getCompoundTag("talk"));
         b.roleGiven = t.getBoolean("roleGiven");
         b.questsOffUntil = t.getLong("questsOffUntil");
+        if (t.hasKey("deathAt")) b.lastDeath = new com.mrmcclean.tekkitbots.act.Recover.Death(BlockPos.fromLong(t.getLong("deathAt")), t.getInteger("deathDim"), t.getLong("deathWhen"), t.getString("deathCause"), t.getInteger("deathItems"));
         if (t.hasKey("leader")) try { b.leader = UUID.fromString(t.getString("leader")); } catch (Exception ignored) {}
         NBTTagCompound pm = t.getCompoundTag("perms");
         for (String k : pm.getKeySet()) b.perms.put(k, pm.getBoolean(k));

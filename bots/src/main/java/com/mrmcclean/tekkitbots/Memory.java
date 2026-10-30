@@ -139,4 +139,9 @@ public final class Memory {
         NBTTagCompound le = t.getCompoundTag("learned");
         for (String k : le.getKeySet()) learned.put(k, le.getInteger(k));
     }
+
+    // biomes it has been in (for picking somewhere new to explore)
+    private final java.util.Set<String> biomes = new java.util.HashSet<>();
+    public boolean seenBiome(String name) { return biomes.contains(name.toLowerCase(java.util.Locale.ROOT)); }
+    public void seeBiome(String name) { if (name != null && biomes.size() < 512) biomes.add(name.toLowerCase(java.util.Locale.ROOT)); }
 }

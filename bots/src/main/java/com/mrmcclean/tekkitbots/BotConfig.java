@@ -53,14 +53,24 @@ public final class BotConfig {
     public static boolean llmAutoPull = true;    // ask Ollama to download the model if it's missing
     public static String llmApi = "ollama";     // "ollama" (/api/chat) or "openai" (LM Studio, llama.cpp server: /v1/chat/completions)
     public static String llmUrl = "http://localhost:11434";
-    public static String llmModel = "qwen3.5:9b";
+    public static String llmModel = "bonsai-2:9b";
     public static int llmTimeoutMs = 8000;
     public static int llmMaxPerMinute = 20;
 
     // dimensions
     public static boolean allowNether = true, allowEnd = true, allowAether = true, allowTwilightForest = true, allowOtherDimensions = true;
     public static boolean travelOnOwn = true;     // go to other dimensions by themselves (quests, materials)
-    public static boolean buildPortals = true;    // build and light portals when there isn't one
+    public static boolean buildPortals = true;
+    public static boolean recoverDeaths = true;
+    public static boolean useDistantHorizons = true; // read Distant Horizons' far terrain to plan exploring and long trips
+    public static boolean modelPlanning = true;     // the model picks what to do next (single player / PC model)
+    public static boolean serverModelPlanning = true; // ...and on a dedicated server (low priority in the queue)
+    public static int planSeconds = 30;
+    public static boolean learnPlayers = true;      // learn each player's shorthand from rephrasings and corrections
+    public static int maxLessons = 30;
+    public static boolean playerAutoCraft = true;  // /craft: players craft with the parts made first    // go back for its things after dying
+    public static boolean autoUnstuck = true;      // notice when it hasn't moved and get itself out
+    public static boolean unstuckTeleport = true;  // last resort: move to the nearest safe spot    // build and light portals when there isn't one
     public static boolean returnHome = true;      // head back to the Overworld when done somewhere else
 
     // bosses
@@ -77,7 +87,7 @@ public final class BotConfig {
     public static boolean serverLlm = false;
     public static String serverLlmApi = "ollama";
     public static String serverLlmUrl = "http://localhost:11434";
-    public static String serverLlmModel = "qwen3.5:2b-q4_K_M";
+    public static String serverLlmModel = "granite4.2:3b";
     public static int serverLlmTimeoutMs = 45000;
     public static int serverLlmMaxPerMinute = 8;
     public static int serverLlmPerPlayerPerMinute = 3;
@@ -89,7 +99,11 @@ public final class BotConfig {
     public static boolean serverLlmEvents = false;   // bots put what happens to them in their own words (more load)
     // what the model gets to work with
     public static String modelWordsFacts = "auto"; // the model words recipe and quest answers (auto: models over ~4B)
-    public static boolean cleanLanguage = true;    // a model line with swearing or slurs is replaced by a scripted one
+    public static boolean cleanLanguage = true;
+    public static boolean allowProfanity = false;  // bots may swear mildly (slurs and the like are never allowed)
+    public static boolean smallTalk = false;       // bots chat casually now and then
+    public static int smallTalkMinutes = 6;
+    public static boolean logPrompts = false;      // every prompt and reply to logs/tekkitbots-prompts.log    // a model line with swearing or slurs is replaced by a scripted one
     public static boolean modelMemory = true;        // the last lines with each player, and what it remembers of them
     public static int modelMemoryLines = 8;
     public static boolean modelEvents = true;        // bots react to what happens in their own words
@@ -139,10 +153,10 @@ public final class BotConfig {
         String l = "localmodel";
         cfg.setCategoryComment(l, "Optional: a model running on this computer (Ollama or LM Studio) words the bots' chat and reads requests the script doesn't understand. No internet service, no tokens. If it isn't running the bots use their scripted chat.");
         llmMode = cfg.getString("mode", l, llmMode, "auto (on in single player, off on servers), on, or off.", new String[]{"auto", "on", "off"});
-        llmAutoPull = cfg.getBoolean("autoPull", l, llmAutoPull, "Ask Ollama to download the model the first time if it isn't there (about 6.6 GB for qwen3.5:9b).");
+        llmAutoPull = cfg.getBoolean("autoPull", l, llmAutoPull, "Ask Ollama to download the model the first time if it isn't there (about 3.2 GB for bonsai-2:9b).");
         llmApi = cfg.getString("api", l, llmApi, "ollama or openai (LM Studio, llama.cpp server).");
         llmUrl = cfg.getString("url", l, llmUrl, "Where the model server is (Ollama 11434, LM Studio 1234).");
-        llmModel = cfg.getString("model", l, llmModel, "The model's name on that server.");
+        llmModel = cfg.getString("model", l, llmModel, "The model's name on that server. bonsai-2:9b (3.2 GB, best in tests and leaves graphics memory for the path tracer), qwen3.5:9b (6.6 GB), granite4.2:8b (5.3 GB). Any model works: /bot model use <name>.");
         llmTimeoutMs = cfg.getInt("timeoutMs", l, llmTimeoutMs, 500, 60000, "Longer than this and the bot answers from its script.");
         llmMaxPerMinute = cfg.getInt("maxPerMinute", l, llmMaxPerMinute, 1, 600, "Most model calls a minute (all bots).");
 
@@ -154,6 +168,16 @@ public final class BotConfig {
         allowTwilightForest = cfg.getBoolean("allowTwilightForest", d, allowTwilightForest, "The Twilight Forest.");
         allowOtherDimensions = cfg.getBoolean("allowOtherDimensions", d, allowOtherDimensions, "Anything else (Galacticraft planets...): only behind a player.");
         travelOnOwn = cfg.getBoolean("travelOnOwn", d, travelOnOwn, "Bots go to allowed dimensions by themselves for quests and materials.");
+        playerAutoCraft = cfg.getBoolean("playerAutoCraft", b, playerAutoCraft, "Players may use /craft to make an item and every part it needs from their inventory (3 x 3 recipes need a crafting table close by).");
+        modelPlanning = cfg.getBoolean("modelPlanning", b, modelPlanning, "With a model on, it picks what each bot does next from the things it really can do (the scripted checks still decide what's allowed).");
+        serverModelPlanning = cfg.getBoolean("serverModelPlanning", b, serverModelPlanning, "The same on a dedicated server (at the lowest priority in the model queue, at most once a minute a bot).");
+        planSeconds = cfg.getInt("planSeconds", b, planSeconds, 5, 600, "How often a bot asks the model what to do next (and after something happens).");
+        learnPlayers = cfg.getBoolean("learnPlayers", b, learnPlayers, "Learn each player's shorthand: words a bot didn't get, followed by a rephrase it did, or \"no, I meant ...\". \"forget how I talk\" clears it.");
+        maxLessons = cfg.getInt("maxLessons", b, maxLessons, 0, 500, "Lessons a bot keeps (from deaths and failures), most recent first.");
+        useDistantHorizons = cfg.getBoolean("useDistantHorizons", b, useDistantHorizons, "With Distant Horizons installed, bots read its far terrain to plan exploring and long trips (keep out of the sea, find new biomes).");
+        recoverDeaths = cfg.getBoolean("recoverDeaths", b, recoverDeaths, "After dying, bots go back for their things (from a Corail Tombstone grave, or off the ground) before anything else but staying alive and players' orders.");
+        autoUnstuck = cfg.getBoolean("autoUnstuck", b, autoUnstuck, "Bots that haven't moved for a minute while trying to get somewhere get themselves unstuck.");
+        unstuckTeleport = cfg.getBoolean("unstuckTeleport", b, unstuckTeleport, "As a last resort, a stuck bot moves itself to the nearest safe spot (within 16 blocks).");
         buildPortals = cfg.getBoolean("buildPortals", d, buildPortals, "Bots build and light Nether, Aether and Twilight Forest portals when they need one.");
         returnHome = cfg.getBoolean("returnHome", d, returnHome, "Bots come back to the Overworld when they're done elsewhere.");
 
@@ -175,7 +199,7 @@ public final class BotConfig {
         serverLlm = cfg.getBoolean("enabled", sm, serverLlm, "Use a model for bot chat on this dedicated server.");
         serverLlmApi = cfg.getString("api", sm, serverLlmApi, "ollama or openai (llama.cpp's llama-server).");
         serverLlmUrl = cfg.getString("url", sm, serverLlmUrl, "Where the model server is.");
-        serverLlmModel = cfg.getString("model", sm, serverLlmModel, "qwen3.5:2b-q4_K_M (1.9 GB, best fit for 3.5 GB), qwen3.5:0.8b (1 GB, faster, plainer).");
+        serverLlmModel = cfg.getString("model", sm, serverLlmModel, "granite4.2:3b (2.2 GB: the most accurate small one in tests), qwen3.5:2b-q4_K_M (1.9 GB), bonsai-2:2b (0.9 GB, lightest), qwen3.5:0.8b (1 GB, plainer). Any model works: /bot model use <name>.");
         serverLlmTimeoutMs = cfg.getInt("timeoutMs", sm, serverLlmTimeoutMs, 1000, 120000, "A Pi 4 may need 15-40 seconds a reply with the 2B model.");
         serverLlmMaxPerMinute = cfg.getInt("maxPerMinute", sm, serverLlmMaxPerMinute, 1, 120, "Most model replies a minute, all players together.");
         serverLlmPerPlayerPerMinute = cfg.getInt("perPlayerPerMinute", sm, serverLlmPerPlayerPerMinute, 1, 60, "Most a minute for one player (so nobody hogs it).");
@@ -186,6 +210,10 @@ public final class BotConfig {
         serverLlmBotToBot = cfg.getBoolean("botToBot", sm, serverLlmBotToBot, "Bots talking to bots go through the model too (more load).");
         serverLlmEvents = cfg.getBoolean("events", sm, serverLlmEvents, "Bots put what happens to them (finds, quests, bosses) in their own words through the model (more load).");
         modelWordsFacts = cfg.getString("wordsFacts", l, modelWordsFacts, "The model words answers from game facts (recipes, your next quest, a bot's day). auto: only models bigger than about 4B, since small ones add made-up steps; the facts are said plainly otherwise.", new String[]{"auto", "on", "off"});
+        allowProfanity = cfg.getBoolean("allowProfanity", l, allowProfanity, "Bots may swear now and then, more if grumpy or brave. Slurs, sexual talk, threats and the like are never said whatever this is. A player can say \"no swearing around me\".");
+        smallTalk = cfg.getBoolean("smallTalk", l, smallTalk, "Bots make small talk with each other and nearby players now and then (scripted lines without a model).");
+        smallTalkMinutes = cfg.getInt("smallTalkMinutes", l, smallTalkMinutes, 1, 120, "About how often a bot makes small talk, in minutes.");
+        logPrompts = cfg.getBoolean("logPrompts", l, logPrompts, "Write every prompt and reply to logs/tekkitbots-prompts.log (to see why a bot said something).");
         cleanLanguage = cfg.getBoolean("cleanLanguage", l, cleanLanguage, "A model reply with swearing or slurs is dropped and the bot says a scripted line instead.");
         modelMemory = cfg.getBoolean("memory", l, modelMemory, "Give the model the last lines with each player and what the bot remembers of them.");
         modelMemoryLines = cfg.getInt("memoryLines", l, modelMemoryLines, 2, 30, "Lines of conversation kept per player.");

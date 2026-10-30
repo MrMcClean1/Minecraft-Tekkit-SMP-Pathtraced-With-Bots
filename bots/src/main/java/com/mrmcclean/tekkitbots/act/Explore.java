@@ -11,6 +11,7 @@ import net.minecraft.util.math.ChunkPos;
  */
 public final class Explore extends Task {
     final int distance; BlockPos goal; int tries;
+    static int farHits;
     public Explore(int distance) { this.distance = distance; }
     @Override public String describe() { return "exploring"; }
 
@@ -44,10 +45,19 @@ public final class Explore extends Task {
                 if (!b.memory.visited(new ChunkPos(cx, cz))) fresh++;
             }
             double score = fresh + b.rand.nextDouble();
+            // Distant Horizons' far terrain, when it's there: keep out of the sea, avoid sheer climbs, prefer new biomes
+            com.mrmcclean.tekkitbots.travel.FarTerrain.Column col = com.mrmcclean.tekkitbots.travel.FarTerrain.at(b.entity.world, x, z);
+            if (col != null) {
+                if (col.water) score -= 3;
+                if (Math.abs(col.top - at.getY()) > 40) score -= 1.5;
+                if (!col.biome.isEmpty() && !b.memory.seenBiome(col.biome)) score += 1.5;
+                farHits++;
+            }
             // stay out of the ocean if possible, and away from home at night is fine
             if (score > bestScore) { bestScore = score; best = new BlockPos(x, 0, z); }
         }
         if (best == null) return null;
+        b.memory.seeBiome(b.entity.world.getBiome(at).getBiomeName());
         int y = b.surfaceY(best.getX(), best.getZ());
         return new BlockPos(best.getX(), y, best.getZ());
     }

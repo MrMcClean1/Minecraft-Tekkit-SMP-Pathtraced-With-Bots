@@ -5,6 +5,7 @@ Mods for the Technic pack **Tekkit SMP (2025)** (Minecraft 1.12.2, Forge 14.23.5
 | | |
 |---|---|
 | [`pathtracer/`](pathtracer) | **Tekkit Path Tracer.** Real-time path-traced light, shadows and reflections for the whole pack. It uses Vulkan hardware ray tracing where the GPU has it and OpenGL 4.3 compute elsewhere, with temporal and spatial denoising and AMD FSR 3.1 upscaling. Modded blocks, machines, mobs and multiparts are traced the way they look in game. Client only. |
+| [`music/`](music) | **Pack Music.** A music player (Y): play, pause, skip, volume, and which tracks play on each screen and in each dimension, with classic Minecraft, Aether and Twilight Forest music. Client only. |
 | [`bots/`](bots) | **Tekkit Bots.** AI players that join as real players and work their way up through the pack on their own. They chat (with proximity chat), team up with you and each other, trade, follow orders, do the quest book, go to the Nether, Aether and Twilight Forest, take on bosses, run IC2 machines and learn from experience. You get the same quest book on J. A local AI model for chat (Ollama) is optional, with a small setup for a Raspberry Pi server. Server side, so players don't need it (the quest book screen needs it on the client). |
 | [`betasurvival/`](betasurvival) | **Beta Survival.** Beta 1.7.3 survival rules: no sprinting, no hunger, food heals at once, no natural healing. |
 | [`alpha-pack/`](alpha-pack) | **Alpha resource pack builder.** Builds an Alpha 1.1.2_01 look from Mojang's own jars (nothing copyrighted is in the repo). |

@@ -77,6 +77,24 @@ public final class PathTracer {
     public final float[] handLight = {1f, 1f, 1f};
     public boolean handLightValid;
     private int probeBuffer;
+    // The probe and exposure results are read back without waiting for the GPU: each frame writes into one of three
+    // buffers with a fence, and the newest one the GPU has finished is read. A plain read of last frame's buffer made
+    // the CPU wait for the whole GPU queue (the Vulkan frame included) every frame.
+    private static final int RING = 3;
+    private final int[] probeRing = new int[RING];
+    private final org.lwjgl.opengl.GLSync[] probeFence = new org.lwjgl.opengl.GLSync[RING];
+    private final boolean[] probeGrid = new boolean[RING];
+    private final int[][] probeOrigin = new int[RING][3];
+    private final long[] probeWritten = new long[RING];
+    private long probeSeq;
+    private final int[] expRing = new int[RING];
+    private final org.lwjgl.opengl.GLSync[] expFence = new org.lwjgl.opengl.GLSync[RING];
+    private final float[] expLast = {0, 0};
+    private int expSlot;
+    private static boolean signaled(org.lwjgl.opengl.GLSync f) {
+        int r = org.lwjgl.opengl.GL32.glClientWaitSync(f, 0, 0L);
+        return r == org.lwjgl.opengl.GL32.GL_ALREADY_SIGNALED || r == org.lwjgl.opengl.GL32.GL_CONDITION_SATISFIED;
+    }
     private final java.nio.FloatBuffer probeRead = org.lwjgl.BufferUtils.createFloatBuffer(4 * (1 + 16 * 8 * 16));
     public boolean broken; // set if the shader failed to load; we then fall back to vanilla
 
@@ -725,6 +743,7 @@ public final class PathTracer {
             GL20.glUniform1f(loc(exposureProgram, "uMaxExposure"), look(1.0f, 1.25f, 2.5f) * dim); // how far darkness gets brightened
             GL43.glDispatchCompute(1, 1, 1);
             GL42.glMemoryBarrier(GL43.GL_SHADER_STORAGE_BARRIER_BIT);
+            copyExposure();
 
             // 3. tone map into the 8-bit image that gets shown
             GL20.glUseProgram(tonemapProgram);
@@ -1034,11 +1053,20 @@ public final class PathTracer {
      *  a mid-grey surface lit like that, relative to the same surface fully lit. */
     private void readHandProbe() {
         if (probeBuffer == 0) return;
+        int slot = -1; long best = -1;
+        for (int i = 0; i < RING; i++) if (probeFence[i] != null && probeWritten[i] > best && signaled(probeFence[i])) { best = probeWritten[i]; slot = i; }
+        if (slot < 0) return; // nothing finished yet: keep last frame's light
+        // older finished ones are of no use now
+        for (int i = 0; i < RING; i++) if (probeFence[i] != null && probeWritten[i] <= best) { org.lwjgl.opengl.GL32.glDeleteSync(probeFence[i]); probeFence[i] = null; }
+        boolean grid = probeGrid[slot];
+        int[] origin = probeOrigin[slot];
         probeRead.clear();
-        if (!pendingGrid) probeRead.limit(4); // only the hand probe was run
-        GL15.glBindBuffer(GL43.GL_SHADER_STORAGE_BUFFER, probeBuffer);
+        if (!grid) probeRead.limit(4); // only the hand probe was run
+        GL15.glBindBuffer(GL43.GL_SHADER_STORAGE_BUFFER, probeRing[slot]);
         GL15.glGetBufferSubData(GL43.GL_SHADER_STORAGE_BUFFER, 0, probeRead);
         GL15.glBindBuffer(GL43.GL_SHADER_STORAGE_BUFFER, 0);
+        boolean pendingGrid = grid;
+        int[] pendingOrigin = origin;
         if (probeRead.get(3) < 0.5f) return; // not written yet
         float exposure = exposureState()[0] * brightness;
         if (!(exposure > 0)) return;
@@ -1075,11 +1103,16 @@ public final class PathTracer {
     private void dispatchHandProbe(Minecraft mc, Camera cam, float tickDelta) {
         if (mc.player == null) return;
         if (probeBuffer == 0) {
-            probeBuffer = GL15.glGenBuffers();
-            GL15.glBindBuffer(GL43.GL_SHADER_STORAGE_BUFFER, probeBuffer);
-            GL15.glBufferData(GL43.GL_SHADER_STORAGE_BUFFER, 16L * (1 + GRID), GL15.GL_DYNAMIC_READ);
+            for (int i = 0; i < RING; i++) {
+                probeRing[i] = GL15.glGenBuffers();
+                GL15.glBindBuffer(GL43.GL_SHADER_STORAGE_BUFFER, probeRing[i]);
+                GL15.glBufferData(GL43.GL_SHADER_STORAGE_BUFFER, 16L * (1 + GRID), GL15.GL_DYNAMIC_READ);
+            }
             GL15.glBindBuffer(GL43.GL_SHADER_STORAGE_BUFFER, 0);
+            probeBuffer = probeRing[0];
         }
+        int slot = (int) (probeSeq % RING);
+        if (probeFence[slot] != null) { org.lwjgl.opengl.GL32.glDeleteSync(probeFence[slot]); probeFence[slot] = null; }
         GL20.glUseProgram(pathProgram);
         // where the hand is drawn: right of and below the view centre, a little ahead; facing back at the camera and up
         GL20.glUniform3f(loc(pathProgram, "uProbeOffset"), cam.fx * 0.5f + cam.rx * 0.35f - cam.ux * 0.3f,
@@ -1093,8 +1126,13 @@ public final class PathTracer {
         GL20.glUniform3f(loc(pathProgram, "uGridOrigin"), pendingOrigin[0] - bx, pendingOrigin[1] - by, pendingOrigin[2] - bz);
         pendingGrid = particleLight && (frameIndex & 1) == 0; // the grid every other frame: half the cost, smoothed anyway
         GL20.glUniform1i(loc(pathProgram, "uProbeOnly"), 1);
-        GL30.glBindBufferBase(GL43.GL_SHADER_STORAGE_BUFFER, 9, probeBuffer);
+        GL30.glBindBufferBase(GL43.GL_SHADER_STORAGE_BUFFER, 9, probeRing[slot]);
         GL43.glDispatchCompute(pendingGrid ? 1 + GRID : 1, 1, 1);
+        GL42.glMemoryBarrier(GL42.GL_BUFFER_UPDATE_BARRIER_BIT);
+        probeFence[slot] = org.lwjgl.opengl.GL32.glFenceSync(org.lwjgl.opengl.GL32.GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+        probeGrid[slot] = pendingGrid;
+        System.arraycopy(pendingOrigin, 0, probeOrigin[slot], 0, 3);
+        probeWritten[slot] = ++probeSeq;
         GL20.glUniform1i(loc(pathProgram, "uProbeOnly"), 0);
     }
 
@@ -1188,13 +1226,41 @@ public final class PathTracer {
     }
 
     /** Current auto exposure and average scene brightness (reads back from the GPU; debug use). */
+    /** The exposure as of the newest frame the GPU has finished (never waits for it). */
     public float[] exposureState() {
         if (exposureBuffer == 0) return new float[]{0, 0};
-        java.nio.FloatBuffer b = org.lwjgl.BufferUtils.createFloatBuffer(2);
-        GL15.glBindBuffer(GL43.GL_SHADER_STORAGE_BUFFER, exposureBuffer);
-        GL15.glGetBufferSubData(GL43.GL_SHADER_STORAGE_BUFFER, 0, b);
-        GL15.glBindBuffer(GL43.GL_SHADER_STORAGE_BUFFER, 0);
-        return new float[]{b.get(0), b.get(1)};
+        int best = -1;
+        for (int k = 1; k <= RING; k++) { int i = ((expSlot - k) % RING + RING) % RING; if (expFence[i] != null && signaled(expFence[i])) { best = i; break; } }
+        if (best >= 0) {
+            java.nio.FloatBuffer b = org.lwjgl.BufferUtils.createFloatBuffer(2);
+            GL15.glBindBuffer(GL43.GL_SHADER_STORAGE_BUFFER, expRing[best]);
+            GL15.glGetBufferSubData(GL43.GL_SHADER_STORAGE_BUFFER, 0, b);
+            GL15.glBindBuffer(GL43.GL_SHADER_STORAGE_BUFFER, 0);
+            expLast[0] = b.get(0); expLast[1] = b.get(1);
+            org.lwjgl.opengl.GL32.glDeleteSync(expFence[best]); expFence[best] = null;
+        }
+        return new float[]{expLast[0], expLast[1]};
+    }
+
+    /** After the exposure pass: copy its result into this frame's read-back buffer, with a fence. */
+    private void copyExposure() {
+        if (expRing[0] == 0) {
+            for (int i = 0; i < RING; i++) {
+                expRing[i] = GL15.glGenBuffers();
+                GL15.glBindBuffer(org.lwjgl.opengl.GL31.GL_COPY_WRITE_BUFFER, expRing[i]);
+                GL15.glBufferData(org.lwjgl.opengl.GL31.GL_COPY_WRITE_BUFFER, 8L, GL15.GL_STREAM_READ);
+            }
+        }
+        int i = expSlot;
+        if (expFence[i] != null) { org.lwjgl.opengl.GL32.glDeleteSync(expFence[i]); expFence[i] = null; }
+        GL42.glMemoryBarrier(GL42.GL_BUFFER_UPDATE_BARRIER_BIT);
+        GL15.glBindBuffer(org.lwjgl.opengl.GL31.GL_COPY_READ_BUFFER, exposureBuffer);
+        GL15.glBindBuffer(org.lwjgl.opengl.GL31.GL_COPY_WRITE_BUFFER, expRing[i]);
+        org.lwjgl.opengl.GL31.glCopyBufferSubData(org.lwjgl.opengl.GL31.GL_COPY_READ_BUFFER, org.lwjgl.opengl.GL31.GL_COPY_WRITE_BUFFER, 0, 0, 8);
+        GL15.glBindBuffer(org.lwjgl.opengl.GL31.GL_COPY_READ_BUFFER, 0);
+        GL15.glBindBuffer(org.lwjgl.opengl.GL31.GL_COPY_WRITE_BUFFER, 0);
+        expFence[i] = org.lwjgl.opengl.GL32.glFenceSync(org.lwjgl.opengl.GL32.GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+        expSlot = (i + 1) % RING;
     }
 
     public double gpuMs() {

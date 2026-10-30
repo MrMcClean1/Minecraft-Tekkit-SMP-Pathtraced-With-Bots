@@ -10,7 +10,7 @@ import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 import net.minecraftforge.fml.relauncher.Side;
 
 /**
- * "Beta survival: ON" on the Create World screen, shown with the Game Mode button (hidden on the More World Options page).
+ * "Beta rules: ALL / SURVIVAL / COMBAT / OFF" on the Create World screen, shown with the Game Mode button (hidden on the More World Options page).
  * It places itself in the first free spot: under Game Mode's description, else beside Game Mode, else any gap further down,
  * checked against every other button on the screen (mods add their own) each time the screen is laid out or resized.
  */
@@ -20,12 +20,18 @@ public final class CreateWorldButton {
     private static final int ID = 7317;
     private static GuiButton button, gameMode;
 
-    private static String text() { return "Beta survival: " + (Rules.nextWorld != null ? Rules.nextWorld : BetaSurvival.Settings.enabledByDefault ? "ON" : "OFF").toString().replace("true", "ON").replace("false", "OFF"); }
+    /** One button for both: Beta survival + combat, survival only, combat only, off. */
+    private static String text() {
+        boolean sv = Rules.nextWorld != null ? Rules.nextWorld : BetaSurvival.Settings.enabledByDefault;
+        boolean cb = Rules.nextCombat != null ? Rules.nextCombat : com.mrmcclean.betasurvival.Combat.Settings.combatByDefault;
+        return "Beta rules: " + (sv && cb ? "ALL" : sv ? "SURVIVAL" : cb ? "COMBAT" : "OFF");
+    }
 
     @SubscribeEvent
     public static void init(GuiScreenEvent.InitGuiEvent.Post e) {
         if (!(e.getGui() instanceof GuiCreateWorld)) return;
         if (Rules.nextWorld == null) Rules.nextWorld = BetaSurvival.Settings.enabledByDefault;
+        if (Rules.nextCombat == null) Rules.nextCombat = com.mrmcclean.betasurvival.Combat.Settings.combatByDefault;
         gameMode = null;
         for (GuiButton b : e.getButtonList()) if (b.id == 2) gameMode = b;
         button = new GuiButton(ID, 0, 0, 150, 20, text());
@@ -36,7 +42,10 @@ public final class CreateWorldButton {
     @SubscribeEvent
     public static void click(GuiScreenEvent.ActionPerformedEvent.Pre e) {
         if (!(e.getGui() instanceof GuiCreateWorld) || e.getButton().id != ID) return;
-        Rules.nextWorld = !Boolean.TRUE.equals(Rules.nextWorld);
+        boolean sv = Boolean.TRUE.equals(Rules.nextWorld), cb = Boolean.TRUE.equals(Rules.nextCombat);
+        // ALL -> SURVIVAL -> COMBAT -> OFF -> ALL
+        if (sv && cb) { cb = false; } else if (sv) { sv = false; cb = true; } else if (cb) { cb = false; } else { sv = true; cb = true; }
+        Rules.nextWorld = sv; Rules.nextCombat = cb;
         e.getButton().displayString = text();
         e.setCanceled(true);
     }

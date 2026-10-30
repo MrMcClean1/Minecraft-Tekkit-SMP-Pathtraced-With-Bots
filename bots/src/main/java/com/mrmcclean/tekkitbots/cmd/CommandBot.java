@@ -46,9 +46,9 @@ public class CommandBot extends CommandBase {
         String sub = a.length == 0 ? "list" : a[0].toLowerCase(Locale.ROOT);
         switch (sub) {
             case "help":
-                msg(s, TextFormatting.GOLD + "/bot list" + TextFormatting.RESET + ", /bot status <name>, /bot order <name> <what to say>, /bot quests [name] [on|off [role]|pause <minutes>]");
+                msg(s, TextFormatting.GOLD + "/bot list" + TextFormatting.RESET + ", /bot status <name>, /bot order <name> <what to say>, /bot quests [name] [on|off [role]|pause <minutes>], /bot cancel <name>, /bot unstuck <name>");
                 msg(s, "Or just talk in chat: \"Ash, follow me\", \"bring me 16 iron\", \"join my team\", \"trade 4 iron for a diamond\", \"what are you doing?\"");
-                msg(s, "Admin: /bot spawn [name], /bot remove <name>, /bot forget <name>, /bot tp <name>, /bot perm <name> <break|place|containers|trade|pvp> <true|false>, /bot rollback <name> <minutes>, /bot model, /bot test");
+                msg(s, "Admin: /bot spawn [name], /bot remove <name>, /bot forget <name>, /bot tp <name>, /bot perm <name> <break|place|containers|trade|pvp> <true|false>, /bot rollback <name> <minutes>, /bot model, /bot model use <model> [url] [ollama|openai], /bot test");
                 return;
             case "list": {
                 if (m.all().isEmpty()) { msg(s, "No bots. " + (admin(server, s) ? "/bot spawn to add one." : "")); return; }
@@ -72,6 +72,22 @@ public class CommandBot extends CommandBase {
                 Chat.hear(b, (EntityPlayerMP) s, buildString(a, 2), true);
                 return;
             }
+            case "cancel": case "skip": {
+                Bot b = bot(a, 1);
+                String q = b.focusQuest;
+                if (b.task != null) { b.task.stop(b); b.task = null; }
+                b.nav.stop(); b.orders.clear();
+                if (q != null) QuestBook.skip(b, q, 15);
+                msg(s, b.name + " dropped what it was doing" + (q != null ? " (and leaves quest " + q + " for 15 minutes)" : "") + ".");
+                return;
+            }
+            case "unstuck": {
+                Bot b = bot(a, 1);
+                if (b.task != null) b.task.stop(b);
+                b.setTask(new com.mrmcclean.tekkitbots.act.Unstuck(), 96);
+                msg(s, b.name + " is getting itself unstuck.");
+                return;
+            }
             case "quests": {
                 if (a.length < 2) { for (Bot b : m.all()) msg(s, b.name + ": " + b.questState()); return; }
                 Bot b = bot(a, 1);
@@ -93,6 +109,13 @@ public class CommandBot extends CommandBase {
                 return;
             }
             case "model":
+                if (a.length >= 3 && a[1].equalsIgnoreCase("use")) {
+                    // swap the model without a restart: /bot model use <model> [url] [ollama|openai]; saved to the config
+                    if (!admin(server, s)) throw new CommandException("Only an admin can change the model.");
+                    LocalModel.use(a[2], a.length > 3 ? a[3] : null, a.length > 4 ? a[4] : null);
+                    msg(s, "Switched to " + LocalModel.model() + " via " + LocalModel.api() + " at " + LocalModel.url() + ". Checking it now (/bot model to see).");
+                    return;
+                }
                 msg(s, "Local model: " + (LocalModel.wanted() ? LocalModel.status : "off (localmodel mode, or servermodel on a dedicated server, in config/tekkitbots.cfg)") + ". Model " + LocalModel.model() + " via " + LocalModel.api() + " at " + LocalModel.url() + (LocalModel.wanted() ? ", " + LocalModel.waiting() + " waiting" : ""));
                 if (admin(server, s) && a.length > 1 && a[1].equalsIgnoreCase("retry")) { LocalModel.start(); msg(s, "Checking again..."); }
                 return;

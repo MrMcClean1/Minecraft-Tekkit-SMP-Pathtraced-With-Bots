@@ -226,9 +226,24 @@ public final class Talk {
         return -1;
     }
 
+    private static final Pattern JOB_ASK = Pattern.compile("\\b(your job|be your job|job from now on|in charge of|responsible for|full[- ]?time|from now on|your role|main job|take care of)\\b");
+
+    /** A job described in other words: "can digging ores be your job from now on?" */
+    static Personality.Role roleFromWork(String lower) {
+        if (!JOB_ASK.matcher(lower).find()) return null;
+        if (lower.matches(".*\\b(dig|digging|mine|mining|ores?|coal|iron)\\b.*")) return Personality.Role.MINER;
+        if (lower.matches(".*\\b(chop|chopping|wood|trees?|logs?|lumber)\\b.*")) return Personality.Role.LUMBERJACK;
+        if (lower.matches(".*\\b(build|building|houses?|walls?|base)\\b.*")) return Personality.Role.BUILDER;
+        if (lower.matches(".*\\b(explore|exploring|scout|scouting|map)\\b.*")) return Personality.Role.EXPLORER;
+        if (lower.matches(".*\\b(guard|guarding|protect|protecting|fight|fighting|defend|mobs)\\b.*")) return Personality.Role.FIGHTER;
+        if (lower.matches(".*\\b(trade|trading|sell|selling|buy|shop)\\b.*")) return Personality.Role.TRADER;
+        if (lower.matches(".*\\b(machines?|power|tech|wiring|generators?|reactor)\\b.*")) return Personality.Role.TECHNICIAN;
+        return null;
+    }
+
     public static Personality.Role roleIn(String lower) {
         Matcher m = ROLE.matcher(lower);
-        if (!m.find()) return null;
+        if (!m.find()) return roleFromWork(lower);
         switch (m.group(1)) {
             case "miner": return Personality.Role.MINER;
             case "lumberjack": case "woodcutter": return Personality.Role.LUMBERJACK;
@@ -253,6 +268,122 @@ public final class Talk {
         return null;
     }
 
+    // ------------------------------------------------------------------ lessons (what it learned the hard way)
+
+    /** A lesson: a line, where it applies (dimension, place; Long.MIN_VALUE: anywhere), and how often it helped. */
+    static final class Lesson { String text; int dim; long pos; long day; int uses; }
+    private final LinkedList<Lesson> lessons = new LinkedList<>();
+
+    public void addLesson(String text, int dim, net.minecraft.util.math.BlockPos at) {
+        if (text == null || text.trim().isEmpty()) return;
+        for (Lesson l : lessons) if (l.text.equalsIgnoreCase(text.trim())) { l.day = b.entity == null ? 0 : b.entity.world.getTotalWorldTime(); return; }
+        Lesson l = new Lesson();
+        l.text = text.trim(); l.dim = dim; l.pos = at == null ? Long.MIN_VALUE : at.toLong();
+        l.day = b.entity == null ? 0 : b.entity.world.getTotalWorldTime();
+        lessons.addFirst(l);
+        while (lessons.size() > com.mrmcclean.tekkitbots.BotConfig.maxLessons) lessons.removeLast();
+    }
+
+    /** Rewrite a lesson in the model's words (when there is one), then keep it. */
+    public void learn(String plain, int dim, net.minecraft.util.math.BlockPos at) {
+        addLesson(plain, dim, at);
+        if (!LocalModel.ready()) return;
+        LocalModel.ask("You write one short lesson a Minecraft bot learned, as advice to itself. One sentence, no quotes.",
+                "What happened: " + plain, 40, 0, null, a -> {
+                    String l = LocalModel.clean(a);
+                    if (l.length() > 8 && l.length() < 160) { lessons.removeIf(x -> x.text.equals(plain)); addLesson(l, dim, at); }
+                }, () -> {});
+    }
+
+    /** The lessons that apply here (same dimension, within 96 blocks, or anywhere), most recent first, up to three. */
+    public String lessonsFor(Bot b) {
+        StringBuilder s = new StringBuilder();
+        int n = 0;
+        net.minecraft.util.math.BlockPos f = b.body.feet();
+        for (Lesson l : lessons) {
+            if (n >= 3) break;
+            boolean here = l.pos == Long.MIN_VALUE || l.dim == b.dim() && net.minecraft.util.math.BlockPos.fromLong(l.pos).distanceSq(f) < 96 * 96;
+            if (!here) continue;
+            s.append(n == 0 ? "" : " ").append(l.text.endsWith(".") ? l.text : l.text + ".");
+            l.uses++; n++;
+        }
+        return s.toString();
+    }
+
+    public void forgetLessons() { lessons.clear(); }
+    public int lessonCount() { return lessons.size(); }
+
+    // ------------------------------------------------------------------ how each player talks
+
+    /** Per player (shared by all bots): their words -> what they turned out to mean. Saved in the world. */
+    public static final Map<UUID, LinkedHashMap<String, String>> PHRASES = new HashMap<>();
+    /** Players who asked bots not to swear around them. */
+    public static final Set<UUID> noSwearing = new HashSet<>();
+    static final Map<UUID, String[]> pending = new HashMap<>();   // {words not understood, time}
+    static final Map<UUID, String> lastUnderstood = new HashMap<>();
+
+    static String norm(String t) { return t.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9 ]", " ").replaceAll("\\s+", " ").trim(); }
+
+    /** What this player means by these words, if it's been learned. */
+    public static String meaning(UUID who, String text) {
+        if (!com.mrmcclean.tekkitbots.BotConfig.learnPlayers) return null;
+        LinkedHashMap<String, String> m = PHRASES.get(who);
+        return m == null ? null : m.get(norm(text));
+    }
+
+    public static void learnPhrase(UUID who, String words, String meant) {
+        String w = norm(words), mt = norm(meant);
+        if (w.isEmpty() || mt.isEmpty() || w.equals(mt) || w.length() > 120) return;
+        LinkedHashMap<String, String> m = PHRASES.computeIfAbsent(who, k -> new LinkedHashMap<>());
+        m.remove(w);
+        m.put(w, mt);
+        while (m.size() > 200) m.remove(m.keySet().iterator().next());
+        com.mrmcclean.tekkitbots.TekkitBots.LOG.info("Learned how a player talks: \"{}\" means \"{}\"", w, mt);
+    }
+
+    /** After a message: understood or not, learn from a rephrase that followed something not understood. */
+    public static void afterHeard(UUID who, String text, boolean understood) {
+        if (!com.mrmcclean.tekkitbots.BotConfig.learnPlayers) return;
+        long now = System.currentTimeMillis();
+        if (understood) {
+            String[] p = pending.remove(who);
+            if (p != null && now - Long.parseLong(p[1]) < 90000) learnPhrase(who, p[0], text);
+            lastUnderstood.put(who, text);
+        } else pending.put(who, new String[]{text, Long.toString(now)});
+    }
+
+    /** "no, I meant ...": the last thing it understood from this player meant this instead. */
+    public static String correction(UUID who, String lower) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("^\\s*(no[ ,]+)?(i meant|i mean|what i meant was|not that[ ,]+i meant)\\s+(.+)$").matcher(lower.trim());
+        if (!m.find()) return null;
+        String last = lastUnderstood.get(who);
+        String meant = m.group(3).trim();
+        if (last != null) learnPhrase(who, last, meant);
+        return meant;
+    }
+
+    public static void forgetPlayer(UUID who) { PHRASES.remove(who); pending.remove(who); lastUnderstood.remove(who); }
+
+    public static NBTTagCompound writePhrases() {
+        NBTTagCompound t = new NBTTagCompound();
+        for (Map.Entry<UUID, LinkedHashMap<String, String>> e : PHRASES.entrySet()) {
+            NBTTagCompound m = new NBTTagCompound();
+            for (Map.Entry<String, String> x : e.getValue().entrySet()) m.setString(x.getKey(), x.getValue());
+            t.setTag(e.getKey().toString(), m);
+        }
+        return t;
+    }
+
+    public static void readPhrases(NBTTagCompound t) {
+        PHRASES.clear();
+        for (String k : t.getKeySet()) try {
+            NBTTagCompound m = t.getCompoundTag(k);
+            LinkedHashMap<String, String> map = new LinkedHashMap<>();
+            for (String w : m.getKeySet()) map.put(w, m.getString(w));
+            PHRASES.put(UUID.fromString(k), map);
+        } catch (Exception ignored) {}
+    }
+
     // ------------------------------------------------------------------ saving
 
     public NBTTagCompound write() {
@@ -268,6 +399,9 @@ public final class Talk {
         Iterator<long[]> di = diaryDays.iterator();
         for (String s : diaryText) { NBTTagCompound e = new NBTTagCompound(); e.setLong("day", di.next()[0]); e.setString("t", s); d.appendTag(e); }
         t.setTag("diary", d);
+        NBTTagList ls = new NBTTagList();
+        for (Lesson l : lessons) { NBTTagCompound e = new NBTTagCompound(); e.setString("t", l.text); e.setInteger("dim", l.dim); e.setLong("pos", l.pos); e.setLong("day", l.day); e.setInteger("uses", l.uses); ls.appendTag(e); }
+        t.setTag("lessons", ls);
         return t;
     }
 
@@ -281,5 +415,7 @@ public final class Talk {
         }
         NBTTagList d = t.getTagList("diary", 10);
         for (int i = 0; i < d.tagCount(); i++) { NBTTagCompound e = d.getCompoundTagAt(i); diaryDays.addLast(new long[]{e.getLong("day")}); diaryText.addLast(e.getString("t")); }
+        NBTTagList ls = t.getTagList("lessons", 10);
+        for (int i = 0; i < ls.tagCount(); i++) { NBTTagCompound e = ls.getCompoundTagAt(i); Lesson l = new Lesson(); l.text = e.getString("t"); l.dim = e.getInteger("dim"); l.pos = e.getLong("pos"); l.day = e.getLong("day"); l.uses = e.getInteger("uses"); lessons.addLast(l); }
     }
 }

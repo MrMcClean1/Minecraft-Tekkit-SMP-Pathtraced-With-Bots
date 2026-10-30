@@ -68,6 +68,7 @@ public class TekkitBots {
         e.registerServerCommand(new CommandBot());
         e.registerServerCommand(new CommandFaction());
         e.registerServerCommand(new CommandQuests());
+        e.registerServerCommand(new com.mrmcclean.tekkitbots.cmd.CommandCraft());
     }
 
     @Mod.EventHandler
