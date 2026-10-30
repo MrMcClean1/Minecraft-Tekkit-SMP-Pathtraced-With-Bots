@@ -602,6 +602,20 @@ public final class BotTest {
                 () -> a.body.count(Want.of(Items.DIAMOND)) + " of 5 diamonds kept; " + a.status());
         check("a death leaves a lesson", () -> b.talk.lessonCount() > 0, () -> b.talk.lessonCount() + " lessons: " + b.talk.lessonsFor(b));
 
+        section("Machines");
+        step("a BuildCraft pump keeps its chunk loaded", () -> {
+            net.minecraft.block.Block pump = net.minecraft.block.Block.REGISTRY.getObject(new net.minecraft.util.ResourceLocation("buildcraftfactory:pump"));
+            goal = surface(server.getWorld(0), host.getPosition().add(40, 0, 40));
+            if (pump != null && pump != Blocks.AIR) server.getWorld(0).setBlockState(goal, pump.getDefaultState());
+        }, () -> {
+            com.google.common.collect.ImmutableSetMultimap<net.minecraft.util.math.ChunkPos, net.minecraftforge.common.ForgeChunkManager.Ticket> f = net.minecraftforge.common.ForgeChunkManager.getPersistentChunksFor(server.getWorld(0));
+            return f.containsKey(new net.minecraft.util.math.ChunkPos(goal));
+        }, 20 * 15, () -> com.mrmcclean.tekkitbots.MachineLoader.INSTANCE.describe(server));
+        step("...and lets go when it's gone", () -> server.getWorld(0).setBlockToAir(goal), () -> {
+            com.google.common.collect.ImmutableSetMultimap<net.minecraft.util.math.ChunkPos, net.minecraftforge.common.ForgeChunkManager.Ticket> f = net.minecraftforge.common.ForgeChunkManager.getPersistentChunksFor(server.getWorld(0));
+            return !f.containsKey(new net.minecraft.util.math.ChunkPos(goal)) || f.get(new net.minecraft.util.math.ChunkPos(goal)).stream().noneMatch(t -> t.getModId().equals(com.mrmcclean.tekkitbots.TekkitBots.MODID) && t.getPlayerName() == null);
+        }, 20 * 15, () -> com.mrmcclean.tekkitbots.MachineLoader.INSTANCE.describe(server));
+
         section("Quests");
         step("", () -> { a.questsPaused = false; b.questsPaused = false; }, () -> true, 1, null);
         check("quest book", () -> QuestBook.byId.size() >= 10, () -> QuestBook.byId.size() + " quests in " + QuestBook.chapters.size() + " chapters");

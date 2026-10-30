@@ -62,6 +62,10 @@ public final class BotConfig {
     public static boolean travelOnOwn = true;     // go to other dimensions by themselves (quests, materials)
     public static boolean buildPortals = true;
     public static boolean recoverDeaths = true;
+    public static boolean keepMachinesLoaded = true;   // BuildCraft pumps, quarries... keep their chunks loaded
+    public static String[] loadedMachines = {"buildcraftfactory:pump", "buildcraftbuilders:quarry", "buildcraftfactory:mining_well", "buildcraftfactory:flood_gate"};
+    public static int machineChunkRadius = 1;
+    public static int maxLoadedMachines = 32;
     public static boolean useDistantHorizons = true; // read Distant Horizons' far terrain to plan exploring and long trips
     public static boolean modelPlanning = true;     // the model picks what to do next (single player / PC model)
     public static boolean serverModelPlanning = true; // ...and on a dedicated server (low priority in the queue)
@@ -160,6 +164,12 @@ public final class BotConfig {
         llmTimeoutMs = cfg.getInt("timeoutMs", l, llmTimeoutMs, 500, 60000, "Longer than this and the bot answers from its script.");
         llmMaxPerMinute = cfg.getInt("maxPerMinute", l, llmMaxPerMinute, 1, 600, "Most model calls a minute (all bots).");
 
+        String mc = "machines";
+        cfg.setCategoryComment(mc, "Machines that keep working when nobody is near them (single player and servers): their chunks stay loaded, in any dimension. BuildCraft's own chunk loading only covers the quarry.");
+        keepMachinesLoaded = cfg.getBoolean("keepMachinesLoaded", mc, keepMachinesLoaded, "Keep the chunks of the machines below loaded, so a Nether lava pump keeps pumping while you're in the Overworld.");
+        loadedMachines = cfg.getStringList("machines", mc, loadedMachines, "Tile entity ids to keep loaded (F3 + looking at the block, or /bot machines to see what's found).");
+        machineChunkRadius = cfg.getInt("chunkRadius", mc, machineChunkRadius, 0, 3, "Chunks around each machine kept loaded too (1: a 3 x 3 square, for a pump reaching across a lava lake).");
+        maxLoadedMachines = cfg.getInt("maxMachines", mc, maxLoadedMachines, 1, 512, "Most machines kept loaded (each one is up to (2 x radius + 1)^2 chunks).");
         String d = "dimensions";
         cfg.setCategoryComment(d, "Where bots may go. A bot following you through a portal only goes if that dimension is allowed here.");
         allowNether = cfg.getBoolean("allowNether", d, allowNether, "The Nether.");

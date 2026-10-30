@@ -7,6 +7,7 @@
 New mods in the pack: Corail Tombstone 4.7.6 (death chests; 4.8.0 is packaged without its access transformer and crashes Forge on world load), Distant Horizons 3.3.3, Modern Beta 1.10.3 and Release Plus 1.10.0.1 (updated), MixinBooter 11.18 (Distant Horizons needs 11.8 or newer), and Pack Music 1.0.0 (new, ours).
 
 Bots
+- Machines keep working with nobody near: BuildCraft pumps, quarries, mining wells and flood gates keep their chunks (3 x 3 around each) loaded in any dimension, single player and servers, on by default (tekkitbots.cfg machines: keepMachinesLoaded, machines, chunkRadius, maxMachines). /bot machines lists them. Tested: a pump's chunk is held and let go when the pump is removed.
 - After dying, a bot goes back for its things before anything but staying alive and players' orders: it gears up a little, waits for daylight if mobs killed it at night, brings teammates if a boss or player did, crosses dimensions, and opens its grave or picks its things up. "leave it" cancels; "go get your stuff". Saved with the bot. Config: recoverDeaths.
 - "skip that" / "cancel that" (or /bot cancel <name>) drops the task and leaves that quest for 15 minutes. "get unstuck" (or /bot unstuck <name>), and bots notice by themselves when they haven't moved for a minute while going somewhere (autoUnstuck; unstuckTeleport as a last resort).
 - /craft [count] <item> (and /craft ? <item>): multi-level crafting from your inventory, the parts first; 3 x 3 recipes need a crafting table close by (playerAutoCraft).

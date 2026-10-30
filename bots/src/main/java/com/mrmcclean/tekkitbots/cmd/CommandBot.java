@@ -46,7 +46,7 @@ public class CommandBot extends CommandBase {
         String sub = a.length == 0 ? "list" : a[0].toLowerCase(Locale.ROOT);
         switch (sub) {
             case "help":
-                msg(s, TextFormatting.GOLD + "/bot list" + TextFormatting.RESET + ", /bot status <name>, /bot order <name> <what to say>, /bot quests [name] [on|off [role]|pause <minutes>], /bot cancel <name>, /bot unstuck <name>");
+                msg(s, TextFormatting.GOLD + "/bot list" + TextFormatting.RESET + ", /bot status <name>, /bot order <name> <what to say>, /bot quests [name] [on|off [role]|pause <minutes>], /bot cancel <name>, /bot unstuck <name>, /bot machines");
                 msg(s, "Or just talk in chat: \"Ash, follow me\", \"bring me 16 iron\", \"join my team\", \"trade 4 iron for a diamond\", \"what are you doing?\"");
                 msg(s, "Admin: /bot spawn [name], /bot remove <name>, /bot forget <name>, /bot tp <name>, /bot perm <name> <break|place|containers|trade|pvp> <true|false>, /bot rollback <name> <minutes>, /bot model, /bot model use <model> [url] [ollama|openai], /bot test");
                 return;
@@ -72,6 +72,9 @@ public class CommandBot extends CommandBase {
                 Chat.hear(b, (EntityPlayerMP) s, buildString(a, 2), true);
                 return;
             }
+            case "machines":
+                msg(s, com.mrmcclean.tekkitbots.MachineLoader.INSTANCE.describe(server));
+                return;
             case "cancel": case "skip": {
                 Bot b = bot(a, 1);
                 String q = b.focusQuest;
