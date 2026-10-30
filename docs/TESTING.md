@@ -2,6 +2,34 @@
 
 Each mod has an in-game test that builds a world, checks itself and writes a report. Use these after updating the pack or the mods.
 
+## Full quick test (everything, about 20 minutes)
+
+One run checks the bots, Beta Survival and Beta combat. Add these JVM arguments to the TekkitSMP instance in MultiMC (Edit > Settings > Java > JVM arguments), start the game, and leave it:
+
+```
+-Dtekkitbots.test=quick -Dbetasurvival.selftest=true
+```
+
+The game makes the `TekkitBotsTest` world, runs every bot section (Recovery, Learning, Machines and Extras included), runs the Beta Survival and Beta combat checks on a stand-in player when the world starts, and closes when it's done. Then:
+
+```
+python tools/test-summary.py "C:\path\to\MultiMC\instances\TekkitSMP\.minecraft\logs\latest.log"
+```
+
+It prints each part's passes, every failure, and exits 1 if anything failed. Take the JVM arguments out again afterwards.
+
+Two more, outside this run:
+
+- **Path tracer:** `-Dtekkitpt.test=quick` (its own run, below; it needs the GPU).
+- **Model prompts:** `tools/modelcheck` against a running Ollama (`ModelCheck2`, see its README), about a minute on a GPU.
+
+What the newer bot sections check:
+
+- **Recovery:** a bot dies with its things and goes back for its grave, "leave it", getting unstuck when boxed in, "skip that", multi-level crafting.
+- **Learning:** shorthand learned from a rephrase, "forget how I talk", a request in steps, a prompt-injection line ignored, lessons from failures.
+- **Machines:** a pump's chunk is kept loaded, then let go when the pump is gone; the radius rules for BuildCraft, IC2 and Forestry.
+- **Extras:** haggling over a trade, chores on and off, the technician's machine job, `/f claimbase`, the othersChests / allowGrief settings, "set up a base".
+
 ## Path tracer pack test
 
 How to start it:

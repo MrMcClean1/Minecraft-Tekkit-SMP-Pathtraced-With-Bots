@@ -264,6 +264,24 @@ public final class Chat {
         if (has(t, "are you questing", "are you on quests", "quest status", "what are your quests")) { v.say("I'm " + b.questState() + "."); return; }
         if (has(t, "no swearing", "don't swear", "dont swear", "stop swearing", "no cursing", "watch your language")) { Talk.noSwearing.add(who); v.say(pick(b, "Sorry, I'll keep it clean.", "Okay, no swearing around you.")); return; }
         if (has(t, "you can swear", "swearing is fine", "i don't mind swearing", "i dont mind swearing")) { Talk.noSwearing.remove(who); v.say(pick(b, "Ha, alright.", "Noted.")); return; }
+        // standing chores: "haul ore home", "keep mining", "keep chopping wood"; "stop the chores"
+        if (has(t, "stop the chore", "stop your chore", "no more chores", "stop hauling", "stop that chore", "forget the chores", "forget my routines")) { b.chores.clear(); v.say(pick(b, "Okay, no more chores.", "Chores stopped.")); return; }
+        if (has(t, "haul ore", "haul the ore", "bring ore home", "bring the ore home", "bring ores home", "put the ore in the chest", "keep the chest stocked", "haul ores", "haul it home")) {
+            b.chores.put("haul", 1); v.say(b.memory.place("chest", b.dim()) == null ? "Sure, once I know where my chest is." : pick(b, "Will do: ore goes in the chest.", "I'll keep hauling it home.")); return;
+        }
+        if (has(t, "keep mining", "mine all day", "keep digging")) { b.chores.put("mine", 1); v.say(pick(b, "I'll keep at it.", "Mining it is, until you say stop.")); return; }
+        if (has(t, "keep chopping", "keep cutting wood", "keep getting wood")) { b.chores.put("wood", 1); v.say(pick(b, "I'll keep the wood coming.", "Lumber duty, got it.")); return; }
+        // diplomacy: a bot's team and yours
+        if (has(t, "accept the alliance", "accept alliance", "we accept", "alliance accepted", "let's be allies", "lets be allies", "ally with us")) {
+            com.mrmcclean.tekkitbots.faction.Factions fs = Factions.get();
+            com.mrmcclean.tekkitbots.faction.Factions.Faction mine = fs.of(b.uuid), theirs = fs.of(who);
+            if (mine == null || theirs == null || mine == theirs) { v.say("We'd both need a team for that."); return; }
+            if (op < 0) { v.say("After everything? No."); return; }
+            mine.allies.add(theirs.name.toLowerCase(Locale.ROOT)); fs.markDirty();
+            v.say(theirs.allies.contains(mine.name.toLowerCase(Locale.ROOT)) ? "Allies, then. " + mine.name + " and " + theirs.name + "." : "We'll ally " + theirs.name + ". Your leader needs to /f ally " + mine.name + " too.");
+            b.talk.diary(mine.name + " allied with " + theirs.name);
+            return;
+        }
         if (has(t, "leave it", "forget your stuff", "forget your things", "leave your stuff", "don't go back", "dont go back")) {
             if (b.lastDeath != null || b.task instanceof com.mrmcclean.tekkitbots.act.Recover) {
                 b.lastDeath = null;
@@ -309,7 +327,8 @@ public final class Chat {
             order(b, o); v.reply(from, "obtain", o.count + " wood"); return;
         }
         if (has(t, "help me", " help ", "save me", "i'm being attacked", "im being attacked")) { order(b, new Bot.Order(Bot.Order.Kind.HELP, who)); v.reply(from, "help"); return; }
-        if (has(t, "build a house", "build a home", "build a shelter", "build a hut", "build a base", "make a house", "build yourself")) { order(b, new Bot.Order(Bot.Order.Kind.BUILD, who)); v.reply(from, "ok"); return; }
+        if (has(t, "build a base", "set up a base", "make a base", "set up a workshop", "build a workshop", "set up your machines")) { order(b, new Bot.Order(Bot.Order.Kind.BASE, who)); v.reply(from, "ok"); return; }
+        if (has(t, "build a house", "build a home", "build a shelter", "build a hut", "make a house", "build yourself")) { order(b, new Bot.Order(Bot.Order.Kind.BUILD, who)); v.reply(from, "ok"); return; }
         if (has(t, " explore", "go exploring", "scout")) { order(b, new Bot.Order(Bot.Order.Kind.EXPLORE, who)); v.reply(from, "ok"); return; }
         if (has(t, "go to bed", "go to sleep", " sleep ")) { order(b, new Bot.Order(Bot.Order.Kind.SLEEP, who)); v.reply(from, "ok"); return; }
         if (has(t, "set home here", "this is home", "live here", "make this your home", "your home is here")) {
@@ -321,7 +340,7 @@ public final class Chat {
         if (has(t, "leave my team", "leave the team", "leave my faction", "you're fired", "youre fired")) {
             Factions.get().leave(b.uuid); b.leader = null; v.reply(from, "leave"); return;
         }
-        if (has(t, "trade", " sell ", " buy ", "what do you sell", "deal", "accept")) { if (Trading.hear(b, from, t)) return; }
+        if (Trading.haggling(b, who) || has(t, "trade", " sell ", " buy ", "what do you sell", "deal", "accept")) { if (Trading.hear(b, from, t)) return; }
         // a job, or a change of manner
         com.mrmcclean.tekkitbots.Personality.Role role = Talk.roleIn(t);
         if (role != null) {
@@ -644,6 +663,7 @@ public final class Chat {
         public void orderDone(Bot.Order o) {
             if (o.kind == Bot.Order.Kind.OBTAIN && !o.deliver) say(pick(b, "Got the " + o.want.name() + ".", "Done, I have " + o.count + " " + o.want.name() + "."));
             else if (o.kind == Bot.Order.Kind.COME) say(pick(b, "Here.", "I'm here.", "What's up?"));
+            else if (o.kind == Bot.Order.Kind.BASE) say(pick(b, "The base is set up.", "Base is ready: bed, chest, table, furnace and my machines."));
             else if (o.kind == Bot.Order.Kind.BUILD) say(pick(b, "The hut's done.", "Built a little shelter."));
         }
 

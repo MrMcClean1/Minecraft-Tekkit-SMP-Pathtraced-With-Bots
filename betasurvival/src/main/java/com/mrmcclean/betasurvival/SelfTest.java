@@ -29,7 +29,10 @@ final class SelfTest {
         FakePlayer p = new FakePlayer(w, new GameProfile(UUID.randomUUID(), "BetaSurvivalTest"));
         p.setPosition(0, 100, 0);
         FoodStats f = p.getFoodStats();
-        check(w.getGameRules().hasRule(Rules.GAMERULE) && Rules.on(w), "gamerule betaSurvival set and on by default");
+        String keepS = w.getGameRules().getString(Rules.GAMERULE), keepC = w.getGameRules().getString(Combat.GAMERULE);
+        w.getGameRules().setOrCreateGameRule(Rules.GAMERULE, "true");
+        w.getGameRules().setOrCreateGameRule(Combat.GAMERULE, "true");
+        check(w.getGameRules().hasRule(Rules.GAMERULE) && Rules.on(w), "gamerule betaSurvival set and on");
         // hunger held
         f.setFoodLevel(3);
         mod.playerTick(new TickEvent.PlayerTickEvent(TickEvent.Phase.START, p));
@@ -58,7 +61,22 @@ final class SelfTest {
         mod.playerTick(new TickEvent.PlayerTickEvent(TickEvent.Phase.START, p));
         check(f.getFoodLevel() == 3 && p.isSprinting(), "with the gamerule off, hunger and sprinting are 1.12's (food " + f.getFoodLevel() + ")");
         w.getGameRules().setOrCreateGameRule(Rules.GAMERULE, "true");
+        // Beta combat
+        Combat c = new Combat();
+        check(w.getGameRules().hasRule(Combat.GAMERULE) && Combat.on(w), "gamerule betaCombat set and on");
+        p.ticksExisted = 0;
+        c.playerTick(new TickEvent.PlayerTickEvent(TickEvent.Phase.START, p));
+        net.minecraft.entity.ai.attributes.IAttributeInstance speed = p.getEntityAttribute(net.minecraft.entity.SharedMonsterAttributes.ATTACK_SPEED);
+        check(speed.getModifier(Combat.NO_COOLDOWN) != null && p.getCooldownPeriod() <= 1f, "no attack cooldown (period " + p.getCooldownPeriod() + ")");
+        net.minecraftforge.event.entity.player.CriticalHitEvent crit = new net.minecraftforge.event.entity.player.CriticalHitEvent(p, p, 1.5f, true);
+        c.crit(crit);
+        check(crit.getResult() == net.minecraftforge.fml.common.eventhandler.Event.Result.DENY, "critical hits off");
+        w.getGameRules().setOrCreateGameRule(Combat.GAMERULE, "false");
+        c.playerTick(new TickEvent.PlayerTickEvent(TickEvent.Phase.START, p));
+        check(speed.getModifier(Combat.NO_COOLDOWN) == null, "with betaCombat off, the 1.9 cooldown is back");
+        if (!keepS.isEmpty()) w.getGameRules().setOrCreateGameRule(Rules.GAMERULE, keepS);
+        if (!keepC.isEmpty()) w.getGameRules().setOrCreateGameRule(Combat.GAMERULE, keepC);
         BetaSurvival.LOG.info("Self test finished: passed {}, failed {}", passed, failed);
-        server.initiateShutdown();
+        if (server.isDedicatedServer()) server.initiateShutdown(); // in single player (the full test run) the game goes on
     }
 }

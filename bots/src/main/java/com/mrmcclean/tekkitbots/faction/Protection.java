@@ -36,10 +36,14 @@ public final class Protection {
         if (!BotConfig.allowBreak || !b.perm("break")) return false;
         World w = b.entity.world;
         if (w.getBlockState(p).getBlock() == Blocks.BEDROCK) return false;
-        if (!claimAllows(b.uuid, w.provider.getDimension(), p)) return false;
-        if (BotConfig.protectPlayerBuilds) {
+        if (!claimAllows(b.uuid, w.provider.getDimension(), p)) {
+            Factions.Faction f = Factions.get().claimAt(w.provider.getDimension(), p.getX() >> 4, p.getZ() >> 4);
+            b.lastDenied = "it's in " + (f == null ? "a claim" : f.name + "'s claim");
+            return false;
+        }
+        if (BotConfig.protectPlayerBuilds && !BotConfig.allowGrief) {
             UUID o = BlockOwners.get().owner(w.provider.getDimension(), p);
-            if (o != null && !Factions.get().sameSide(o, b.uuid)) return false;
+            if (o != null && !Factions.get().sameSide(o, b.uuid)) { b.lastDenied = Factions.nameOf(o) + " placed it"; return false; }
         }
         // never dig out from under a real player
         for (EntityPlayer pl : w.playerEntities)
@@ -58,7 +62,15 @@ public final class Protection {
         World w = b.entity.world;
         if (!claimAllows(b.uuid, w.provider.getDimension(), p)) return false;
         UUID o = BlockOwners.get().owner(w.provider.getDimension(), p);
-        return o == null || Factions.get().sameSide(o, b.uuid);
+        if (o == null || o.equals(b.uuid)) return true;
+        if (BotManager.INSTANCE.isBot(o)) return Factions.get().sameSide(o, b.uuid) || BotConfig.allowGrief;
+        net.minecraft.tileentity.TileEntity te = w.getTileEntity(p);
+        boolean machine = te != null && !(te instanceof net.minecraft.tileentity.TileEntityChest) && !String.valueOf(net.minecraft.tileentity.TileEntity.getKey(te.getClass())).contains("chest");
+        String mode = BotConfig.allowGrief ? "anyone" : machine ? BotConfig.othersMachines : BotConfig.othersChests;
+        if (mode.equals("never")) return false;
+        if (mode.equals("anyone")) return true;
+        Factions fs = Factions.get();
+        return fs.sameSide(o, b.uuid) || fs.allied(fs.of(o), fs.of(b.uuid)) || o.equals(b.leader);
     }
 
     /** May this bot attack this entity? (Hostile mobs always; animals unless someone's pet; players only by the PvP rules.) */
@@ -106,6 +118,15 @@ public final class Protection {
         if (!claimAllows(p.getUniqueID(), p.world.provider.getDimension(), e.getPos())) {
             e.setCanceled(true);
             deny(p, "This land belongs to " + claimName(p.world, e.getPos()) + ".");
+            return;
+        }
+        if (BotConfig.playerGriefProtection && !BotConfig.allowGrief && !BotManager.INSTANCE.isBot(p)) {
+            UUID o = BlockOwners.get().owner(p.world.provider.getDimension(), e.getPos());
+            Factions fs = Factions.get();
+            if (o != null && !o.equals(p.getUniqueID()) && !fs.sameSide(o, p.getUniqueID()) && !fs.allied(fs.of(o), fs.of(p.getUniqueID()))) {
+                e.setCanceled(true);
+                deny(p, Factions.nameOf(o) + " placed that.");
+            }
         }
     }
 

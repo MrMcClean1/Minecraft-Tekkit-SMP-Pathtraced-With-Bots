@@ -609,12 +609,70 @@ public final class BotTest {
             if (pump != null && pump != Blocks.AIR) server.getWorld(0).setBlockState(goal, pump.getDefaultState());
         }, () -> {
             com.google.common.collect.ImmutableSetMultimap<net.minecraft.util.math.ChunkPos, net.minecraftforge.common.ForgeChunkManager.Ticket> f = net.minecraftforge.common.ForgeChunkManager.getPersistentChunksFor(server.getWorld(0));
-            return f.containsKey(new net.minecraft.util.math.ChunkPos(goal));
+            return f.get(new net.minecraft.util.math.ChunkPos(goal)).stream().anyMatch(t -> t.getModId().equals(com.mrmcclean.tekkitbots.TekkitBots.MODID) && t.getPlayerName() == null);
         }, 20 * 15, () -> com.mrmcclean.tekkitbots.MachineLoader.INSTANCE.describe(server));
         step("...and lets go when it's gone", () -> server.getWorld(0).setBlockToAir(goal), () -> {
             com.google.common.collect.ImmutableSetMultimap<net.minecraft.util.math.ChunkPos, net.minecraftforge.common.ForgeChunkManager.Ticket> f = net.minecraftforge.common.ForgeChunkManager.getPersistentChunksFor(server.getWorld(0));
             return !f.containsKey(new net.minecraft.util.math.ChunkPos(goal)) || f.get(new net.minecraft.util.math.ChunkPos(goal)).stream().noneMatch(t -> t.getModId().equals(com.mrmcclean.tekkitbots.TekkitBots.MODID) && t.getPlayerName() == null);
         }, 20 * 15, () -> com.mrmcclean.tekkitbots.MachineLoader.INSTANCE.describe(server));
+
+        section("Extras");
+        check("which machines are kept loaded", () -> {
+            com.mrmcclean.tekkitbots.MachineLoader ml = com.mrmcclean.tekkitbots.MachineLoader.INSTANCE;
+            return ml.radius(new net.minecraft.util.ResourceLocation("buildcraftfactory:pump")) == 1 && ml.radius(new net.minecraft.util.ResourceLocation("ic2:geothermal generator")) == 0
+                    && ml.radius(new net.minecraft.util.ResourceLocation("ic2:cable")) < 0 && ml.radius(new net.minecraft.util.ResourceLocation("minecraft:chest")) < 0;
+        }, () -> "pump 1, IC2 generator 0, cable and chest not kept");
+        step("haggling over a trade", () -> {
+            clear(a);
+            a.entity.inventory.clear();
+            a.body.add(new ItemStack(Items.COAL, 40));
+            host.inventory.addItemStackToInventory(new ItemStack(Items.IRON_INGOT, 20));
+            a.entity.connection.setPlayerLocation(host.posX + 2, host.posY, host.posZ, 0, 0);
+            say(a, "trade 1 iron for 32 coal");
+        }, () -> true, 20 * 3, null);
+        step("", () -> { a.lastLine = ""; say(a, "how about 2"); }, () -> a.lastLine.matches(".*(\\d|deal|Deal|business|word|apart).*"), 20 * 10, () -> "said: " + a.lastLine);
+        check("haggling answered", () -> a.lastLine.matches(".*(\\d|deal|Deal|business|word|apart).*"), () -> a.lastLine);
+        step("a standing chore from chat", () -> { clear(a); say(a, "haul ore home"); }, () -> a.chores.containsKey("haul"), 20 * 5, () -> a.chores.toString());
+        step("", () -> say(a, "stop the chores"), () -> a.chores.isEmpty(), 20 * 5, () -> a.chores.toString());
+        check("the technician runs ores through machines", () -> {
+            clear(a);
+            a.entity.inventory.clear();
+            a.body.add(new ItemStack(Blocks.IRON_ORE, 4));
+            a.personality.role = com.mrmcclean.tekkitbots.Personality.Role.TECHNICIAN;
+            Task t = a.roleJobTask();
+            a.personality.role = com.mrmcclean.tekkitbots.Personality.Role.MINER;
+            craftDetail = t == null ? "nothing" : t.describe();
+            return t instanceof com.mrmcclean.tekkitbots.act.Process;
+        }, () -> craftDetail);
+        check("/f claimbase marks an older base", () -> {
+            BlockPos q = host.getPosition().add(2, 0, -3);
+            server.getWorld(0).setBlockState(q, Blocks.BRICK_BLOCK.getDefaultState());
+            com.mrmcclean.tekkitbots.faction.BlockOwners.get().clear(0, q);
+            server.getCommandManager().executeCommand(host, "/f claimbase 6");
+            return host.getUniqueID().equals(com.mrmcclean.tekkitbots.faction.BlockOwners.get().owner(0, q));
+        }, () -> "brick near the player marked as theirs");
+        check("others' chests, machines and builds follow the settings", () -> {
+            WorldServer w0 = server.getWorld(0);
+            UUID stranger = UUID.nameUUIDFromBytes("tekkitbots-test-stranger".getBytes(StandardCharsets.UTF_8));
+            BlockPos ch = a.body.feet().add(3, 0, 3), br = ch.east();
+            w0.setBlockState(ch, Blocks.CHEST.getDefaultState());
+            w0.setBlockState(br, Blocks.BRICK_BLOCK.getDefaultState());
+            com.mrmcclean.tekkitbots.faction.BlockOwners.get().set(0, ch, stranger);
+            com.mrmcclean.tekkitbots.faction.BlockOwners.get().set(0, br, stranger);
+            String keep = BotConfig.othersChests;
+            boolean team = !Protection.canBotOpen(a, ch);
+            BotConfig.othersChests = "anyone"; boolean anyone = Protection.canBotOpen(a, ch);
+            BotConfig.othersChests = "never"; boolean never = !Protection.canBotOpen(a, ch);
+            BotConfig.othersChests = keep;
+            boolean safe = !Protection.canBotBreak(a, br);
+            BotConfig.allowGrief = true; boolean grief = Protection.canBotBreak(a, br) && Protection.canBotOpen(a, ch);
+            BotConfig.allowGrief = false;
+            w0.setBlockToAir(ch); w0.setBlockToAir(br);
+            craftDetail = "team " + team + ", anyone " + anyone + ", never " + never + ", builds safe " + safe + ", allowGrief " + grief;
+            return team && anyone && never && safe && grief;
+        }, () -> craftDetail);
+        step("\"set up a base\" is an order", () -> { clear(a); say(a, "set up a base"); },
+                () -> a.task != null && a.task.describe().contains("base") || a.orders.stream().anyMatch(o -> o.kind == Bot.Order.Kind.BASE), 20 * 5, () -> a.status());
 
         section("Quests");
         step("", () -> { a.questsPaused = false; b.questsPaused = false; }, () -> true, 1, null);

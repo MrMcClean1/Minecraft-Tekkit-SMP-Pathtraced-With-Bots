@@ -36,6 +36,7 @@ public final class Process extends Task {
         // the machine
         if (machine == null) {
             machine = valid(b, "machine:" + recipe.kind.name, recipe.kind.item);
+            if (machine == null) machine = nearby(b, recipe.kind.item); // one already there: a teammate's, the base's (othersMachines)
             if (machine == null) {
                 if (b.body.count(Want.of(recipe.kind.item)) == 0) return fail("I don't have a " + recipe.kind.name);
                 return start(new Make.PlaceNear(Want.of(recipe.kind.item), "machine:" + recipe.kind.name));
@@ -100,6 +101,18 @@ public final class Process extends Task {
         else if ((idle += 5) > 20 * 60) return got > 0 ? Status.DONE : fail("the " + recipe.kind.name + " isn't running (no power?)");
         if (age % 200 == 0) b.sayMaybe("machine", 0.05f);
         return Status.RUNNING;
+    }
+
+    /** The closest machine of this kind within 24 blocks that the bot may use. */
+    private BlockPos nearby(Bot b, ItemStack item) {
+        World w = b.entity.world; BlockPos best = null; double bd = 24 * 24;
+        for (TileEntity te : w.loadedTileEntityList) {
+            BlockPos p = te.getPos();
+            double d = p.distanceSq(b.body.feet());
+            if (d >= bd || !matches(w, p, item) || !Protection.canBotOpen(b, p)) continue;
+            best = p; bd = d;
+        }
+        return best;
     }
 
     private BlockPos valid(Bot b, String name, ItemStack item) {
