@@ -17,8 +17,8 @@ import java.io.IOException;
 import java.util.*;
 
 /**
- * The bot quick menu (B): your bots down the left (click to pick one, shift-click for several), orders on the
- * right, and what the picked bot is up to. Look at a bot and press B to open it with that bot picked. Each button
+ * The bot quick menu (H): your bots down the left (click to pick one, shift-click for several), orders on the
+ * right, and what the picked bot is up to. Look at a bot and press H to open it with that bot picked. Each button
  * sends the same words as chat, so it works just like telling them.
  */
 public class GuiBotMenu extends GuiScreen {
@@ -31,6 +31,16 @@ public class GuiBotMenu extends GuiScreen {
     private static final String[] ROLES = {"miner", "lumberjack", "builder", "explorer", "fighter", "trader", "technician"};
     int role;
     boolean fullTime;
+
+    /** For the bot test: open it, and how many bots and order buttons it shows. */
+    public static void openForTest() { Minecraft.getMinecraft().addScheduledTask(GuiBotMenu::open); }
+    public static int[] shownForTest() {
+        net.minecraft.client.gui.GuiScreen s = Minecraft.getMinecraft().currentScreen;
+        if (!(s instanceof GuiBotMenu)) return null;
+        int bots = 0, orders = 0;
+        for (GuiButton b : ((GuiBotMenu) s).buttonList) { if (b.id >= 1000 && b.id < 2000) bots++; else if (b.id >= 2000 && b.id < 3000) orders++; }
+        return new int[]{bots, orders};
+    }
 
     static void open() {
         Minecraft mc = Minecraft.getMinecraft();

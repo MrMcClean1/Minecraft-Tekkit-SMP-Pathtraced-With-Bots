@@ -2,6 +2,30 @@
 
 
 
+## 2.0.0 (full release)
+
+Everything below from 0.2.0 on, plus what's in this section. All four of our mods are now version 2.0.0: Tekkit Bots, Tekkit Path Tracer, Pack Music and Beta Survival (the jars are named -2.0.0; the old ones are disabled in the instance).
+
+Test results for this release (cloud, software rendering, tracer part limited to keys and presets for time): Pack Music 9/9, Beta Survival and Beta combat 12/12, bots 80 of 81 (the one failure, "bring me 3 cobblestone", timed out once and passed in the three runs before it), path tracer keys and presets 16/16 with 5 key warnings left in that cloud instance (its own settings). The full tracer part runs on MrMcClean's GPU.
+
+
+Whole pack
+- One full quick test: an empty file `.minecraft/tekkitsmp-test/run` (or `-Dtekkitsmp.test=quick`) runs Pack Music's checks, the bot test (with the bot menu, and the model planner when Ollama is running) with Beta Survival's and Beta combat's checks, then the path tracer's quick test (with Distant Horizons and a check of every key pair), and closes. `python tools/test-summary.py <latest.log>` sums it up. See docs/TESTING.md.
+- Keys: no two mods share a key any more. Our defaults: H bots (tap: menu, hold: order wheel), J quests, Y music, F6/F12/End/F10/Insert path tracer. New instances move other mods' clashing keys by themselves at the first title screen, from a table plus a pass that moves any clash left to the next free key. `tools/keybinds.py` moves other mods' clashing keys to free keys that fit (train controls on the arrows, minimap zoom on = and -, Thaumcraft's on [ and ], and so on) in an existing instance, keeps a copy of the old options.txt, and `--check` lists any clash. New instances get the same moves by themselves at the first title screen (only keys still on their defaults; config/tekkitbots-keys.done marks it done). Table in docs/INSTALL.md.
+
+Path tracer
+- Distant Horizons: when DH wasn't ready on the first frames after joining a world, the far terrain was switched off for the whole session ("far terrain stopped while path tracing" in MrMcClean's log, 10/30). It now skips those frames and keeps trying; it only stops after about 10 seconds of failures, and logs the reason once.
+
+Bots
+- Quick order wheel: hold H, move toward an order (follow, stay, come, protect, go home, skip that, get unstuck, stop), let go. It goes to the bot you look at, or the nearest one.
+- Learned chores: the third time a player asks a bot for the same thing, it offers to keep a stack ready ("keep me stocked"); it then keeps 16 on hand (learnChores).
+- Shared team knowledge: a bot looking for a block asks its teammates' memories before searching.
+- Learned choices: the planner's experience with each way of getting things now gives ways it has hardly tried a small, fading bonus, so one bad try doesn't rule a way out for good.
+- Diplomacy lines are in the bot's own words when the model is running.
+
+Pack Music
+- Self test (part of the full quick test, or `-Dpackmusic.selftest=true`).
+
 ## 0.2.1
 
 Bots

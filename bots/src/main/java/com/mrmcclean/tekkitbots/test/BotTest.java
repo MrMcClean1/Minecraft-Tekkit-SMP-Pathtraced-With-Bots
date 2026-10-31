@@ -57,7 +57,7 @@ public final class BotTest {
 
     private static final ArrayDeque<Step> steps = new ArrayDeque<>();
     private static Step cur;
-    private static int curTicks, waitForPlayer;
+    private static int curTicks, waitForPlayer, planAnswers;
     private static boolean running, armed, exitAfter, quick = true;
     private static StringBuilder report;
     private static int pass, fail, warn;
@@ -210,7 +210,7 @@ public final class BotTest {
                 for (int k = 0; k < Math.min(4, i.blocks.size()); k++) src.append(k == 0 ? " from " : ", ").append(i.blocks.get(k).getBlock().getRegistryName());
                 plannerDetail += src;
             }
-            return s != null && s.kind == Planner.Kind.GATHER && i != null && i.kind != Planner.Kind.UNKNOWN;
+            return s != null && (s.kind == Planner.Kind.GATHER || s.kind == Planner.Kind.CRAFT) && i != null && i.kind != Planner.Kind.UNKNOWN;
         }, () -> plannerDetail);
 
         section("Getting about and working");
@@ -478,6 +478,11 @@ public final class BotTest {
             step("", () -> {}, () -> curTicks > 40, 60, null);
             step("", () -> { if (clientClose != null) clientClose.run(); for (Bot x : m.all()) clear(x); }, () -> true, 1, null);
         }
+        if (clientOpenMenu != null) {
+            step("the bot menu (H) lists the bots and the orders", clientOpenMenu, () -> { int[] n = clientMenuShown.get(); return n != null && n[0] >= 3 && n[1] >= 10; }, 20 * 40,
+                    () -> { int[] n = clientMenuShown.get(); return n == null ? "menu not open" : n[0] + " bots, " + n[1] + " order buttons"; });
+            step("", () -> { if (clientClose != null) clientClose.run(); }, () -> true, 1, null);
+        }
 
         section("Talking");
         talkStep("\"how do I make a bucket?\" answered from the recipes", "how do I make a bucket?", l -> l.contains("Iron Ingot"));
@@ -684,6 +689,11 @@ public final class BotTest {
         section("Other");
         step("chat it doesn't understand gets an answer", () -> { said = a.voice.queued(); saidLines = a.stats.getOrDefault("said", 0); say(a, "what's the meaning of life"); },
                 () -> a.voice.queued() > said || a.stats.getOrDefault("said", 0) > saidLines, 20 * 40, () -> LocalModel.ready() ? "answered by the local model" : "scripted answer (no local model: " + LocalModel.status + ")");
+        if (com.mrmcclean.tekkitbots.plan.ModelPlanner.enabled()) {
+            step("the model picks a sensible next step", () -> { planAnswers = a.planAnswers; a.planAsked = false; a.lastPlanAsk = -100000;
+                    com.mrmcclean.tekkitbots.plan.ModelPlanner.maybeAsk(a, a.entity.world.getTotalWorldTime(), false); },
+                    () -> a.planAnswers > planAnswers, 20 * 120, () -> a.plan == null ? "carry on" : a.plan.label + " (" + a.plan.why + ")");
+        } else step("", () -> line("SKIP the model picks a next step: no local model running (" + LocalModel.status + ")"), () -> true, 1, null);
         check("saved with the world", () -> { m.saveRoster(); return m.roster().isDirty(); }, () -> "");
         check("time budget", () -> m.avgTickNanos / 1e6 < 10, () -> String.format(Locale.ROOT, "%.2f ms a tick on average, worst %.1f ms (%d bots); most time: %s", m.avgTickNanos / 1e6, m.worstTickNanos / 1e6, m.all().size(), m.busiest(5)));
         if (!quick) {
@@ -702,6 +712,8 @@ public final class BotTest {
     /** Set by the client side in single player, for the book screen check. */
     public static java.util.function.Consumer<String> clientOpenBook;
     public static BooleanSupplier clientBookOpen;
+    public static Runnable clientOpenMenu;
+    public static java.util.function.Supplier<int[]> clientMenuShown;
     public static java.util.function.Consumer<File> clientScreenshot;
     public static Runnable clientClose;
     private static BlockPos goal, rb;

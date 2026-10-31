@@ -10,7 +10,7 @@ import net.minecraft.entity.player.EntityPlayerMP;
 import java.util.Locale;
 
 /**
- * The server side of the bot quick menu (B): the list of bots with what the menu shows, and the orders its buttons
+ * The server side of the bot quick menu (H): the list of bots with what the menu shows, and the orders its buttons
  * send. A button sends the same words you'd say in chat ("follow me", "bring me 16 iron"), so every permission,
  * claim and opinion check is the same as chat. Admin buttons run the /bot command as you, so they need op.
  */

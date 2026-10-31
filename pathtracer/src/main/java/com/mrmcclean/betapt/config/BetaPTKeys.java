@@ -11,12 +11,12 @@ public final class BetaPTKeys {
     private BetaPTKeys() {}
     private static final String CAT = "Path Tracer";
 
-    public static final KeyBinding TOGGLE = new KeyBinding("Path tracer on/off", Keyboard.KEY_F7, CAT);
-    public static final KeyBinding VIEW = new KeyBinding("Path tracer view", Keyboard.KEY_HOME, CAT);
-    public static final KeyBinding DENOISER = new KeyBinding("Path tracer denoiser", Keyboard.KEY_F9, CAT);
+    public static final KeyBinding TOGGLE = new KeyBinding("Path tracer on/off", Keyboard.KEY_F6, CAT);
+    public static final KeyBinding VIEW = new KeyBinding("Path tracer view", Keyboard.KEY_F12, CAT);
+    public static final KeyBinding DENOISER = new KeyBinding("Path tracer denoiser", Keyboard.KEY_END, CAT);
     public static final KeyBinding LOOK = new KeyBinding("Path tracer look", Keyboard.KEY_F10, CAT);
     /** Steps through the presets: Off (Minecraft's renderer), Beta, Faithful, Realistic. */
-    public static final KeyBinding PRESET = new KeyBinding("Path tracer preset", Keyboard.KEY_F4, CAT);
+    public static final KeyBinding PRESET = new KeyBinding("Path tracer preset", Keyboard.KEY_INSERT, CAT);
     public static final KeyBinding[] ALL = {TOGGLE, VIEW, DENOISER, LOOK, PRESET};
 
     private static final int[] SPARE = {Keyboard.KEY_F6, Keyboard.KEY_F12, Keyboard.KEY_END, Keyboard.KEY_INSERT, Keyboard.KEY_PRIOR,

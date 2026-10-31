@@ -40,6 +40,11 @@ public final class Gather extends Task {
             b.memory.forgetAt(b.dim(), target);
             target = b.memory.nearest(b.dim(), s -> from.contains(s), at, 96);
         }
+        if (target == null) {
+            // shared team knowledge: a teammate saw some (and it's still there)
+            BlockPos t = b.teamKnows(st -> from.contains(st), at, 96);
+            if (t != null && !gaveUp.contains(t.toLong()) && Protection.canBotBreak(b, t)) { target = t; b.memory.saw(b.dim(), b.entity.world.getBlockState(t), t); }
+        }
         if (target == null && age - lastScan >= 100) {
             // a proper look around (a few hundred thousand blocks: not every tick)
             lastScan = age;

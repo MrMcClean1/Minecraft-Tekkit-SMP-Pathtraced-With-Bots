@@ -1,9 +1,11 @@
 # Next run
 
-## First thing next run (MrMcClean, 10/30)
+## Done 10/30 (2.0.0, the full release)
 
-- Look at MrMcClean's newest screenshots first and fix what they show.
-- Build one full test suite that's quick but covers everything: the bots, Beta Survival and Beta combat, Pack Music, the path tracer (on MrMcClean's GPU), Distant Horizons with the tracer, machine chunk loading in a real save (the Nether pump to quarry chain), the bot menu, /craft and the model check. One way to start it, one summary at the end, and as short a run as possible (the 0.2.1 run took 8 minutes for the bots plus Beta Survival, with no tracer, music or DH checks).
+- Screenshots from 10/30: the tracer and quarry area look right; the log showed Distant Horizons switched off after one failed frame when the world loaded (fixed). The bots' chat still says qwen3.5:9b: that instance's tekkitbots.cfg keeps the model it had, so switch with `/bot model use bonsai-2:9b` if wanted (it downloads itself).
+- The full quick test is built (docs/TESTING.md), keys no longer clash (tools/keybinds.py, docs/INSTALL.md), and the order wheel, learned chores, shared team knowledge, the bandit bonus, model-written diplomacy and the remote-model guide (LOCAL-MODEL.md) are in.
+
+Run on MrMcClean's PC next: the full quick test with the GPU (an empty file `.minecraft/tekkitsmp-test/run`, then start the game), then `python tools/test-summary.py`. Order: music, bots, path tracer. Also watch "bring me 3 cobblestone" (timed out once in the last cloud run). The cloud runs the tracer in software, so the tracer's part is far slower there.
 
 ## Picked up next session (MrMcClean, 10/29 night)
 
@@ -18,7 +20,7 @@ Done in 0.2.1: haggling (#5), basic faction diplomacy (#6), trader and technicia
 
 Done in 0.2.0: death chests and bot recovery (section 9), cancel and unstuck, multi-level /craft, Beta combat, the model planner (sections 2 and 10, first version: picks the next thing to do and how to move; routes and waypoints by the model aren't done), player shorthand learning (section 7), lessons from deaths (section 4, part), multi-step requests (#4), safety items (filter, injection test, prompt log), small talk and swearing options, the bot menu (section 6, a window; the radial wheel isn't done), model swapping and new defaults, Distant Horizons (tracer near, DH far; bots read far terrain), the music player, the GPU readback stall fix in the tracer.
 
-Not done yet: tracing DH's terrain (dhMode trace), two frames in flight in the tracer (only if the readback fix isn't enough: measure first), learned chores (section 8: chores by request are done in 0.2.1, noticing them by itself isn't), learned choices / outcome bandit and shared team knowledge (section 4), model-written diplomacy (#6: the basic propose/warn/accept is in 0.2.1), modded ores in every Modern Beta world type plus the Beta pack's world amount settings (check, then add), the radial menu, and the docs for remote models (#11).
+Not done yet: tracing DH's terrain (dhMode trace), two frames in flight in the tracer (only if the readback fix isn't enough: measure first), modded ores in every Modern Beta world type plus the Beta pack's world amount settings (not checked in a game yet: Forge runs every mod's ore generator on any world type, so they should be there; the amounts are each mod's own config), skipping idle machines in the chunk loader. Done in 0.2.2: learned chores, learned choices (bandit bonus), shared team knowledge, model-written diplomacy, the order wheel, the remote-model guide.
 
 Needs MrMcClean's PC: path tracer frame rate (Perf lines), Distant Horizons with the tracer and with Nothirium, the music list (the test machine has no Minecraft music files).
 

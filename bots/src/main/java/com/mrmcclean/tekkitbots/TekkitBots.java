@@ -33,7 +33,7 @@ import java.util.List;
  * Tekkit Bots: AI players for Tekkit SMP (2025). Server side only (in single player, the game's own server), so
  * on a dedicated server the players don't need it installed.
  */
-@Mod(modid = TekkitBots.MODID, name = "Tekkit Bots", version = "0.1.0", acceptableRemoteVersions = "*")
+@Mod(modid = TekkitBots.MODID, name = "Tekkit Bots", version = "2.0.0", acceptableRemoteVersions = "*")
 public class TekkitBots {
     public static final String MODID = "tekkitbots";
     public static final Logger LOG = LogManager.getLogger("TekkitBots");
@@ -184,7 +184,7 @@ public class TekkitBots {
         EntityPlayerMP p = (EntityPlayerMP) e.player;
         if (BotManager.INSTANCE.all().isEmpty()) return;
         p.sendMessage(new net.minecraft.util.text.TextComponentString(net.minecraft.util.text.TextFormatting.GRAY
-                + "Bots on this world: talk to them in chat (\"follow me\", \"bring me 16 iron\", \"join my team\"). /bot help, /quests (or J), /f help."
+                + "Bots on this world: talk to them in chat (\"follow me\", \"bring me 16 iron\", \"join my team\"). H for the bot menu (hold for quick orders), J or /quests for quests, /bot help, /f help."
                 + (LocalModel.wanted() ? " Local model: " + LocalModel.status + "." : "")));
         if (BotConfig.announceJoin) for (Bot b : BotManager.INSTANCE.all()) {
             if (b.entity != null && b.rand.nextInt(100) < 40 + BotConfig.chattiness / 2) b.voice.reply(p, "hi");
