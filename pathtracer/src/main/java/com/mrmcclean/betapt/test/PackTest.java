@@ -102,6 +102,7 @@ public final class PackTest {
     }
 
     public static boolean running() { return INSTANCE.running; }
+    public static String part() { return INSTANCE.perfSection; }
 
     /** The live probe's autostart: these parts (default the Vulkan check), then the game stays in the test world for commands. */
     public static void armForLive(String parts) {
@@ -181,6 +182,7 @@ public final class PackTest {
     @SubscribeEvent
     public void render(TickEvent.RenderTickEvent e) {
         if (e.phase != TickEvent.Phase.END || state != 2) return;
+        perfSample();
         if (settle > 0) { settle--; return; }
         if (shotName != null) {
             Minecraft mc = Minecraft.getMinecraft();
@@ -237,7 +239,27 @@ public final class PackTest {
 
     // ------------------------------------------------------------------ report
 
-    private void line(String s) { report.append(s).append('\n'); BetaPT.LOGGER.info("PACKTEST {}", s); }
+    private void line(String s) {
+        if (s.startsWith("== ")) { perfFlush(); perfSection = s.substring(3); }
+        report.append(s).append('\n'); BetaPT.LOGGER.info("PACKTEST {}", s);
+    }
+
+    // ---- performance, measured the whole time the test runs: each part's frame times (written when the next part starts)
+    private String perfSection = "";
+    private double perfSum, perfWorst, perfGpu; private int perfN, perfSlow;
+    private void perfSample() {
+        double ms = PathTracer.INSTANCE.frameMs;
+        if (ms <= 0 || ms > 5000) return;
+        perfSum += ms; perfN++; perfWorst = Math.max(perfWorst, ms); if (ms > 33.4) perfSlow++;
+        perfGpu += com.mrmcclean.betapt.render.VkBridge.liveGpuMs;
+    }
+    private void perfFlush() {
+        if (perfN > 0 && !perfSection.isEmpty()) {
+            String l = String.format(Locale.ROOT, "PERF %s: %.1f ms a frame (%.0f fps), worst %.1f, %d of %d frames over 33 ms, Vulkan GPU %.1f ms", perfSection, perfSum / perfN, 1000 / Math.max(0.01, perfSum / perfN), perfWorst, perfSlow, perfN, perfGpu / perfN);
+            report.append(l).append('\n'); BetaPT.LOGGER.info("PACKTEST {}", l);
+        }
+        perfSum = 0; perfWorst = 0; perfGpu = 0; perfN = 0; perfSlow = 0;
+    }
     private void pass(String what, String detail) { pass++; line("PASS " + what + (detail.isEmpty() ? "" : ": " + detail)); }
     private void fail(String what, String detail) { fail++; line("FAIL " + what + (detail.isEmpty() ? "" : ": " + detail)); }
     private void warn(String what, String detail) { warn++; line("WARN " + what + (detail.isEmpty() ? "" : ": " + detail)); }
@@ -248,6 +270,7 @@ public final class PackTest {
         mc.gameSettings.hideGUI = false;
         mc.gameSettings.clouds = savedClouds;
         tracer(true);
+        perfFlush();
         line(String.format(Locale.ROOT, "Done in %.0f s: %d passed, %d failed, %d warnings", (System.nanoTime() - startNanos) / 1e9, pass, fail, warn));
         try { java.nio.file.Files.write(new File(dir, "report.txt").toPath(), report.toString().getBytes("UTF-8")); } catch (Exception ignored) {}
         File live = new File(mc.gameDir, "tekkitpt-live");
@@ -906,6 +929,9 @@ public final class PackTest {
                     if (st.getMaterial().isLiquid()) for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) if (dx != 0 || dz != 0) set(w, q.add(dx, 0, dz), net.minecraft.init.Blocks.GLASS.getDefaultState());
                     if (st.getBlock() instanceof net.minecraft.block.BlockLadder) set(w, q.north(), net.minecraft.init.Blocks.PLANKS.getDefaultState());
                     try { w.setBlockState(q, st, 2 | 16); } catch (Throwable ignored) {}
+                    // blocks that join their neighbours (a quarry's frame): a short run and a corner, so the joins show
+                    if (com.mrmcclean.betapt.render.BlockTable.connects(st.getBlock()) && !st.getBlock().hasTileEntity(st))
+                        for (BlockPos n : new BlockPos[]{q.east(), q.east(2), q.up(), q.up(2), q.up(2).east()}) try { w.setBlockState(n, st, 2 | 16); } catch (Throwable ignored) {}
                 }
             });
             command("time set 6000");
