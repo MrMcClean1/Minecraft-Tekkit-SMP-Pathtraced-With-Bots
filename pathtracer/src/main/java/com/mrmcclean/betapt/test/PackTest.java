@@ -533,7 +533,7 @@ public final class PackTest {
             // the middle of the block's top half, as seen from above
             int[] px = project(cam, wx, FLOOR_Y + 0.75, wz, tr.getWidth(), tr.getHeight());
             if (px == null) continue;
-            int r = Math.max(2, (int) (tr.getHeight() / 70.0));
+            int r = Math.max(2, (int) (tr.getHeight() / 160.0)); // the middle of the block only: its edges blend with the floor (the denoiser, the upscaler), which read as paler colours
             double[] a = average(van, px[0], px[1], r), b = average(tr, px[0], px[1], r);
             if (skyish(a)) { // Minecraft hadn't drawn that chunk yet: only the traced side can be checked
                 gallerySkipped++;

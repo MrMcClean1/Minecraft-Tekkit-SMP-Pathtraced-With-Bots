@@ -119,7 +119,9 @@ public final class BlockCapture {
                         Float.intBitsToFloat(d[o + uvo]), Float.intBitsToFloat(d[o + uvo + 1]));
             }
             if (q.hasTintIndex()) {
-                tintIndex = q.getTintIndex();
+                // the base layer's tint (the lowest index): an overlay's (Forestry's fruit on leaves, index 1) would
+                // colour the whole block in the fruit's colour
+                tintIndex = tintIndex < 0 ? q.getTintIndex() : Math.min(tintIndex, q.getTintIndex());
                 EnumFacing f = q.getFace();
                 if (f != null) tinted |= 1 << side(f);
             }
