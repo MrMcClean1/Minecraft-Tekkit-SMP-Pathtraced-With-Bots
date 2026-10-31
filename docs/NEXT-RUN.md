@@ -1,5 +1,11 @@
 # Next run
 
+## First thing next run (10/31)
+
+- MrMcClean runs the Vulkan test (already set up: `.minecraft/tekkitpt-test/run` says `vulkan`, so the next game start runs it and closes), then sends `tekkitpt-test/<date>/vk-blocks-compare.png` and `report.txt`. Fix every flagged block from those.
+- Seen in the cloud's software-rendered run of it (traced side only, Minecraft's picture didn't draw in time there): stained glass looks opaque, a wither skeleton skull is a plain white box (skull tile entity not traced), ice may be opaque; check these on the GPU first.
+- From the 10/30 screenshots: torch heads look pale and light little of the ground at night; check against the test's night picture.
+
 ## Done 10/30 (2.0.0, the full release)
 
 - Screenshots from 10/30: the tracer and quarry area look right; the log showed Distant Horizons switched off after one failed frame when the world loaded (fixed). The bots' chat still says qwen3.5:9b: that instance's tekkitbots.cfg keeps the model it had, so switch with `/bot model use bonsai-2:9b` if wanted (it downloads itself).

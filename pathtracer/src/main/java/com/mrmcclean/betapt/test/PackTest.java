@@ -81,10 +81,14 @@ public final class PackTest {
         PackTest t = INSTANCE;
         String prop = System.getProperty("tekkitpt.test", "");
         File run = new File(new File(mc.gameDir, "tekkitpt-test"), "run");
-        if (!prop.isEmpty() && !prop.equals("false")) { t.armed = true; t.quick = !prop.equalsIgnoreCase("full"); }
+        if (!prop.isEmpty() && !prop.equals("false")) { t.armed = true; t.quick = !prop.equalsIgnoreCase("full"); if (prop.equalsIgnoreCase("vulkan")) System.setProperty("tekkitpt.test.only", "vulkan"); }
         else if (run.isFile()) {
             t.armed = true;
-            try { t.quick = !new String(java.nio.file.Files.readAllBytes(run.toPath())).trim().equalsIgnoreCase("full"); } catch (Exception ignored) {}
+            try {
+                String mode = new String(java.nio.file.Files.readAllBytes(run.toPath())).trim();
+                t.quick = !mode.equalsIgnoreCase("full");
+                if (mode.equalsIgnoreCase("vulkan")) System.setProperty("tekkitpt.test.only", "vulkan");
+            } catch (Exception ignored) {}
             if (!run.delete()) run.renameTo(new File(run.getParentFile(), "run-" + System.currentTimeMillis() + ".used"));
         } else if (!System.getProperty("tekkitsmp.test", "").isEmpty() || new File(new File(mc.gameDir, "tekkitsmp-test"), "run").isFile()) {
             if (System.getProperty("tekkitsmp.test", "").isEmpty()) System.setProperty("tekkitsmp.test", "quick");
@@ -256,6 +260,7 @@ public final class PackTest {
         if (only.isEmpty() || only.contains("menus")) menus(mc);
         if (only.isEmpty() || only.contains("keys")) step(this::keys);
         if (only.isEmpty() || only.contains("presets")) presets();
+        if (only.isEmpty() || only.contains("vulkan")) vulkan(mc);
         if (only.isEmpty() || only.contains("dims")) dimensions(mc);
         step(() -> {
             if (net.minecraftforge.fml.common.Loader.isModLoaded("distanthorizons"))
@@ -838,5 +843,210 @@ public final class PackTest {
         File[] in = f.listFiles();
         if (in != null) for (File c : in) deleteDir(c);
         f.delete();
+    }
+
+    // ---- the Vulkan path tracer, block by block (-Dtekkitpt.test=vulkan, or "vulkan" in tekkitpt-test/run)
+
+    /** Blocks that have gone wrong in the traced picture before, or are easy to get wrong: shapes, glass, fluids, lights, tile entities, machines. */
+    static final String[] VK_BLOCKS = {
+            "minecraft:torch", "minecraft:redstone_torch", "minecraft:glowstone", "minecraft:lit_pumpkin", "minecraft:sea_lantern", "minecraft:lava",
+            "minecraft:water", "minecraft:glass", "minecraft:stained_glass:14", "minecraft:glass_pane", "minecraft:ice", "minecraft:leaves",
+            "minecraft:chest", "minecraft:ender_chest", "minecraft:standing_sign", "minecraft:oak_door", "minecraft:bed", "minecraft:ladder:2",
+            "minecraft:rail", "minecraft:red_flower", "minecraft:tallgrass:1", "minecraft:web", "minecraft:oak_stairs", "minecraft:stone_slab",
+            "minecraft:oak_fence", "minecraft:cobblestone_wall", "minecraft:lit_furnace", "minecraft:enchanting_table", "minecraft:brewing_stand", "minecraft:anvil",
+            "minecraft:skull:1", "minecraft:flower_pot", "minecraft:redstone_wire", "minecraft:lever:5", "minecraft:hopper", "minecraft:beacon",
+            "buildcraftcore:engine", "buildcraftbuilders:frame", "buildcraftbuilders:quarry", "buildcraftfactory:pump", "buildcrafttransport:pipe_holder",
+            "ic2:te", "ic2:cable", "railcraft:worldspike", "forestry:engine", "enderstorage:ender_storage", "galacticraftcore:landing_pad", "thaumcraft:crystal_aer"};
+    private final List<IBlockState> vkStates = new ArrayList<>();
+    private final BufferedImage[] vkVanilla = new BufferedImage[1];
+    private BufferedImage vkStill;
+    private double vkFrameSum; private int vkFrames;
+
+    private void vulkan(Minecraft mc) {
+        final int y = FLOOR_Y + 60, x0 = 600, z0 = 0, cols = 8, sp = 3;
+        step(() -> {
+            line("");
+            line("== Vulkan path tracer");
+            PathTracer pt = PathTracer.INSTANCE;
+            check(pt.vkActive, "Vulkan is the tracer drawing", pt.vkActive ? com.mrmcclean.betapt.render.VkBridge.syncMode() : "OpenGL tracer: " + com.mrmcclean.betapt.render.VkBridge.liveError);
+            line("Hand-off: " + com.mrmcclean.betapt.render.VkBridge.syncMode() + (com.mrmcclean.betapt.render.VkBridge.syncChoice.isEmpty() ? "" : " (" + com.mrmcclean.betapt.render.VkBridge.syncChoice + ")"));
+            for (String id : VK_BLOCKS) {
+                String[] p = id.split(":");
+                Block b = Block.getBlockFromName(p[0] + ":" + p[1]);
+                if (b == null || b == net.minecraft.init.Blocks.AIR) continue;
+                try { vkStates.add(p.length > 2 ? b.getStateFromMeta(Integer.parseInt(p[2])) : b.getDefaultState()); } catch (Throwable ignored) {}
+            }
+            line(vkStates.size() + " blocks to check");
+            final int rows = (vkStates.size() + cols - 1) / cols;
+            server(w -> {
+                for (int x = x0 - 4; x < x0 + cols * sp + 4; x++) for (int z = z0 - 4; z < z0 + rows * sp + 4; z++) {
+                    set(w, new BlockPos(x, y - 1, z), net.minecraft.init.Blocks.STONE.getDefaultState());
+                    for (int yy = y; yy < y + 4; yy++) set(w, new BlockPos(x, yy, z), net.minecraft.init.Blocks.AIR.getDefaultState());
+                }
+                for (int i = 0; i < vkStates.size(); i++) {
+                    IBlockState st = vkStates.get(i);
+                    BlockPos q = new BlockPos(x0 + (i % cols) * sp, y, z0 + (i / cols) * sp);
+                    if (st.getMaterial().isLiquid()) for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) if (dx != 0 || dz != 0) set(w, q.add(dx, 0, dz), net.minecraft.init.Blocks.GLASS.getDefaultState());
+                    if (st.getBlock() instanceof net.minecraft.block.BlockLadder) set(w, q.north(), net.minecraft.init.Blocks.PLANKS.getDefaultState());
+                    try { w.setBlockState(q, st, 2 | 16); } catch (Throwable ignored) {}
+                }
+            });
+            command("time set 6000");
+            // from the south-east, above: tops and two sides of every block in view
+            double cx = x0 + (cols - 1) * sp / 2.0 + 0.5, cz = z0 + (rows - 1) * sp / 2.0 + 0.5;
+            lock(cx + 7, y + 8, cz + 10, 145f, 38f);
+            tracer(false);
+            wait(90);
+        });
+        vkVanillaShot(x0, z0, y, cols, sp, 0);
+        step(() -> { tracer(true); wait(45); });
+        step(() -> shot("vk-blocks-traced", img -> vkCompare(img, x0, z0, y, cols, sp)));
+        // the same blocks at midnight: lights glow and light the floor
+        step(() -> { command("time set 18000"); wait(45); });
+        step(() -> shot("vk-blocks-night", img -> {
+            Camera cam = PathTracer.INSTANCE.lastCam;
+            int lights = 0, unlit = 0;
+            for (int i = 0; i < vkStates.size(); i++) {
+                IBlockState st = vkStates.get(i);
+                if (st.getLightValue() < 10 || cam == null) continue;
+                lights++;
+                double wx = x0 + (i % cols) * sp + 0.5, wz = z0 + (i / cols) * sp + 0.5;
+                int[] at = project(cam, wx, y + 0.5, wz, img.getWidth(), img.getHeight());
+                int[] floor = project(cam, wx + 1.2, y + 0.02, wz, img.getWidth(), img.getHeight());
+                if (at == null || floor == null) continue;
+                double self = lum(average(img, at[0], at[1], 2)), near = lum(average(img, floor[0], floor[1], 2));
+                if (self < 0.25 || near < 0.03) { unlit++; warn("light " + name(st), String.format(Locale.ROOT, "at midnight the block shows %.2f and the floor beside it %.3f (expected a bright block and a lit floor)", self, near)); }
+            }
+            check(unlit == 0, "light blocks glow and light the floor at midnight", (lights - unlit) + " of " + lights);
+            command("time set 6000");
+        }));
+        // holding still: the picture should settle (noise, flicker); then a quick turn and back: no smear left behind
+        step(() -> { wait(40); });
+        step(() -> shot("vk-still-1", img -> vkStill = img));
+        step(() -> { wait(20); });
+        step(() -> shot("vk-still-2", img -> {
+            double d = diff(vkStill, img);
+            check(d < 0.035, "a still picture stays still (noise, flicker)", String.format(Locale.ROOT, "%.3f average change between two frames 20 apart", d));
+        }));
+        step(() -> {
+            double cx = x0 + (cols - 1) * sp / 2.0 + 0.5, cz = z0 + ((vkStates.size() + cols - 1) / cols - 1) * sp / 2.0 + 0.5;
+            lock(cx + 7, y + 8, cz + 10, 205f, 38f); wait(6);
+        });
+        step(() -> {
+            double cx = x0 + (cols - 1) * sp / 2.0 + 0.5, cz = z0 + ((vkStates.size() + cols - 1) / cols - 1) * sp / 2.0 + 0.5;
+            lock(cx + 7, y + 8, cz + 10, 145f, 38f); wait(4);
+        });
+        step(() -> shot("vk-after-turn", img -> {
+            double d = diff(vkStill, img);
+            check(d < 0.08, "turning away and back leaves no smear (the denoiser's history)", String.format(Locale.ROOT, "%.3f average difference 4 frames after turning back", d));
+        }));
+        // frame time over two seconds of this scene
+        step(() -> { vkFrameSum = 0; vkFrames = 0; });
+        for (int k = 0; k < 40; k++) step(() -> { vkFrameSum += PathTracer.INSTANCE.frameMs; vkFrames++; wait(2); });
+        step(() -> {
+            double ms = vkFrameSum / Math.max(1, vkFrames);
+            if (ms < 33.4) pass("frame time", String.format(Locale.ROOT, "%.1f ms (%.0f fps), Vulkan %.1f ms on the GPU", ms, 1000 / Math.max(ms, 0.01), com.mrmcclean.betapt.render.VkBridge.liveGpuMs));
+            else warn("frame time", String.format(Locale.ROOT, "%.1f ms (%.0f fps), Vulkan %.1f ms on the GPU; stages: %s", ms, 1000 / Math.max(ms, 0.01), com.mrmcclean.betapt.render.VkBridge.liveGpuMs, PathTracer.INSTANCE.stageSummary()));
+            if (net.minecraftforge.fml.common.Loader.isModLoaded("distanthorizons"))
+                check(com.mrmcclean.betapt.compat.DistantHorizonsBridge.active(), "Distant Horizons behind the tracer", com.mrmcclean.betapt.compat.DistantHorizonsBridge.status());
+            line("Pictures: vk-blocks-compare.png (Minecraft over traced, each flagged block marked), vk-blocks-night.png, vk-after-turn.png");
+        });
+    }
+
+    /** Minecraft's own picture of the blocks, looked at again (up to 6 times) while its renderer hasn't drawn most of them yet. */
+    private void vkVanillaShot(int x0, int z0, int y, int cols, int sp, int tries) {
+        step(() -> shot("vk-blocks-minecraft", vkVanillaCheck(x0, z0, y, cols, sp, tries)));
+    }
+    private java.util.function.Consumer<BufferedImage> vkVanillaCheck(int x0, int z0, int y, int cols, int sp, int tries) {
+        return img -> {
+            vkVanilla[0] = img;
+            Camera cam = PathTracer.INSTANCE.lastCam;
+            if (cam == null || tries >= 6) return;
+            int sky = 0, seen = 0;
+            for (int i = 0; i < vkStates.size(); i++) {
+                int[] c = project(cam, x0 + (i % cols) * sp + 0.5, y + 0.5, z0 + (i / cols) * sp + 0.5, img.getWidth(), img.getHeight());
+                if (c == null) continue;
+                seen++;
+                if (skyish(average(img, c[0], c[1], 2))) sky++;
+            }
+            if (seen > 0 && sky * 2 > seen) {
+                if (tries == 1) try { Minecraft.getMinecraft().renderGlobal.loadRenderers(); } catch (Throwable ignored) {}
+                wait(40);
+                steps.addFirst(() -> shot("vk-blocks-minecraft", vkVanillaCheck(x0, z0, y, cols, sp, tries + 1)));
+            }
+        };
+    }
+
+    /** Each block's look in the traced picture against Minecraft's: colour, brightness, and the pattern (shape and texture). */
+    private void vkCompare(BufferedImage tr, int x0, int z0, int y, int cols, int sp) {
+        BufferedImage van = vkVanilla[0];
+        Camera cam = PathTracer.INSTANCE.lastCam;
+        if (van == null || cam == null) { fail("Vulkan block check", "no pictures"); return; }
+        int tile = 96, n = vkStates.size();
+        BufferedImage sheet = new BufferedImage(Math.min(n, 8) * tile, ((n + 7) / 8) * (tile * 2 + 14), BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = sheet.createGraphics();
+        int checked = 0, flagged = 0, notDrawn = 0;
+        for (int i = 0; i < n; i++) {
+            IBlockState st = vkStates.get(i);
+            double wx = x0 + (i % cols) * sp + 0.5, wz = z0 + (i / cols) * sp + 0.5;
+            int[] c = project(cam, wx, y + 0.5, wz, tr.getWidth(), tr.getHeight());
+            int[] e = project(cam, wx + 0.5, y + 0.5, wz, tr.getWidth(), tr.getHeight());
+            if (c == null) continue;
+            int half = Math.max(6, e == null ? 20 : (int) (Math.hypot(e[0] - c[0], e[1] - c[1]) * 1.6));
+            int r = Math.max(2, half / 4);
+            double[] a = average(van, c[0], c[1], r), b = average(tr, c[0], c[1], r);
+            String problem;
+            if (skyish(a)) { notDrawn++; problem = checker(tr, c[0], c[1], r) ? "purple/black in the traced picture (no texture)" : null; }
+            else {
+                checked++;
+                problem = colourProblem(a, b);
+                if (problem != null && problem.startsWith("purple") && !checker(tr, c[0], c[1], r)) problem = null;
+                if (problem == null) {
+                    double pd = patternDiff(van, tr, c[0], c[1], half);
+                    if (pd > 0.85) problem = String.format(Locale.ROOT, "shape or texture differs from Minecraft's (pattern difference %.2f)", pd);
+                }
+                if (problem != null && st.getLightValue() >= 10 && problem.contains("brighter")) problem = null; // lights glow when traced
+            }
+            int tx = (i % 8) * tile, ty = (i / 8) * (tile * 2 + 14);
+            g.drawImage(van, tx, ty, tx + tile, ty + tile, c[0] - half, c[1] - half, c[0] + half, c[1] + half, null);
+            g.drawImage(tr, tx, ty + tile, tx + tile, ty + 2 * tile, c[0] - half, c[1] - half, c[0] + half, c[1] + half, null);
+            g.setColor(problem != null ? Color.RED : Color.WHITE);
+            if (problem != null) { flagged++; g.drawRect(tx, ty, tile - 1, tile * 2 - 1); warn("Vulkan block " + name(st), problem); }
+            String label = name(st); label = label.substring(label.indexOf(':') + 1);
+            g.drawString(label.length() > 15 ? label.substring(0, 15) : label, tx + 2, ty + 2 * tile + 11);
+        }
+        g.dispose();
+        try { ImageIO.write(sheet, "png", new File(dir, "vk-blocks-compare.png")); } catch (Exception ignored) {}
+        if (checked == 0) { warn("Vulkan blocks look like Minecraft's", "Minecraft hadn't drawn the blocks in time, so only missing textures were checked (look at vk-blocks-compare.png)"); return; }
+        check(flagged <= checked / 10, "Vulkan blocks look like Minecraft's", (checked - flagged) + " of " + checked + " match" + (notDrawn > 0 ? ", " + notDrawn + " not drawn by Minecraft in time" : ""));
+    }
+
+    /** How differently two pictures are patterned around a point: 8x8 luminance, each normalised (so lighting doesn't count), mean absolute difference. */
+    private static double patternDiff(BufferedImage a, BufferedImage b, int cx, int cy, int half) {
+        double[] pa = new double[64], pb = new double[64];
+        for (int k = 0; k < 64; k++) {
+            int px = cx - half + (k % 8) * half / 4 + half / 8, py = cy - half + (k / 8) * half / 4 + half / 8;
+            pa[k] = lum(average(a, px, py, Math.max(1, half / 10)));
+            pb[k] = lum(average(b, px, py, Math.max(1, half / 10)));
+        }
+        normalise(pa); normalise(pb);
+        double d = 0; for (int k = 0; k < 64; k++) d += Math.abs(pa[k] - pb[k]);
+        return d / 64;
+    }
+    private static void normalise(double[] v) {
+        double m = 0, s = 0; for (double x : v) m += x; m /= v.length;
+        for (double x : v) s += (x - m) * (x - m); s = Math.sqrt(s / v.length) + 0.02;
+        for (int k = 0; k < v.length; k++) v[k] = (v[k] - m) / s;
+    }
+    /** Average change between two pictures, 0 to 1, on a coarse grid. */
+    private static double diff(BufferedImage a, BufferedImage b) {
+        if (a == null || b == null) return 1;
+        double d = 0; int n = 0;
+        for (int gy = 1; gy < 36; gy++) for (int gx = 1; gx < 64; gx++) {
+            int x = gx * a.getWidth() / 64, y = gy * a.getHeight() / 36;
+            double[] p = average(a, x, y, 1), q = average(b, x, y, 1);
+            d += Math.abs(lum(p) - lum(q)); n++;
+        }
+        return d / n;
     }
 }

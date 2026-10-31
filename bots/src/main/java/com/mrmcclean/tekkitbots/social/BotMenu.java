@@ -28,6 +28,7 @@ public final class BotMenu {
                 j.addProperty("health", (int) b.entity.getHealth());
                 j.addProperty("dim", b.dim());
                 j.addProperty("dist", b.entity.dimension == p.dimension ? (int) b.entity.getDistance(p) : -1);
+                j.addProperty("x", (int) Math.floor(b.entity.posX)); j.addProperty("y", (int) Math.floor(b.entity.posY)); j.addProperty("z", (int) Math.floor(b.entity.posZ));
             }
             j.addProperty("doing", Chat.statusLine(b));
             j.addProperty("role", b.personality.role.name().toLowerCase(Locale.ROOT) + (b.roleGiven ? "" : " (its own pick)"));

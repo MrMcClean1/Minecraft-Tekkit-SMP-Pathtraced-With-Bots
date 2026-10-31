@@ -68,6 +68,7 @@ public final class BotConfig {
     public static int machineChunkRadius = 0;
     public static int maxLoadedMachines = 64;
     public static int maxLoadedChunks = 96;
+    public static boolean showOnMap = true;          // bots as waypoints on VoxelMap's map (M) and minimap
     public static boolean useDistantHorizons = true; // read Distant Horizons' far terrain to plan exploring and long trips
     public static boolean modelPlanning = true;     // the model picks what to do next (single player / PC model)
     public static boolean serverModelPlanning = true; // ...and on a dedicated server (low priority in the queue)
@@ -194,6 +195,7 @@ public final class BotConfig {
         planSeconds = cfg.getInt("planSeconds", b, planSeconds, 5, 600, "How often a bot asks the model what to do next (and after something happens).");
         learnPlayers = cfg.getBoolean("learnPlayers", b, learnPlayers, "Learn each player's shorthand: words a bot didn't get, followed by a rephrase it did, or \"no, I meant ...\". \"forget how I talk\" clears it.");
         maxLessons = cfg.getInt("maxLessons", b, maxLessons, 0, 500, "Lessons a bot keeps (from deaths and failures), most recent first.");
+        showOnMap = cfg.getBoolean("showOnMap", b, showOnMap, "Bots show on VoxelMap's world map (M) and minimap as waypoints named [Bot] <name>, following them. Off: none.");
         useDistantHorizons = cfg.getBoolean("useDistantHorizons", b, useDistantHorizons, "With Distant Horizons installed, bots read its far terrain to plan exploring and long trips (keep out of the sea, find new biomes).");
         recoverDeaths = cfg.getBoolean("recoverDeaths", b, recoverDeaths, "After dying, bots go back for their things (from a Corail Tombstone grave, or off the ground) before anything else but staying alive and players' orders.");
         autoUnstuck = cfg.getBoolean("autoUnstuck", b, autoUnstuck, "Bots that haven't moved for a minute while trying to get somewhere get themselves unstuck.");
