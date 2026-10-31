@@ -2,6 +2,16 @@
 
 
 
+## 2.0 (release)
+
+Path tracer 2.0.2, Tekkit Bots 2.0.1, Pack Music 2.0.0, Beta Survival 2.0.0.
+
+- Last full test on MrMcClean's GPU: 143 passed, 0 failed (every block state, mob, item, dimension, menus, keys, presets, the Vulkan check), in 21 minutes. Warnings left are small colour differences on about 2% of blocks and a few mobs drawn by their own renderers (listed in NEXT-RUN.md).
+- Quarry frames and other joined blocks confirmed joined in the traced picture.
+- The Alpha 1.1.2_01 resource pack checked with the tracer: it loads with no missing textures, and the traced world takes its textures. Turn it on in Options > Resource Packs (it's in the instance's resourcepacks folder and the release folder; alpha-pack/ rebuilds it).
+- Testing off at start-up: the live probe folder is renamed tekkitpt-live.off (rename it back, with an `autostart` file in it, to run the test again; docs/TESTING.md).
+- Quieter log: the list of joined blocks only with capture debugging on.
+
 ## 2.0.1
 
 - Vulkan path tracer test: `vulkan` in `tekkitpt-test/run` checks about 48 tricky blocks traced against Minecraft's picture (colour, brightness, shape and texture), lights at midnight, noise and smearing, frame time and Distant Horizons, and saves `vk-blocks-compare.png` (docs/TESTING.md). Also part of the tracer's quick and full tests.

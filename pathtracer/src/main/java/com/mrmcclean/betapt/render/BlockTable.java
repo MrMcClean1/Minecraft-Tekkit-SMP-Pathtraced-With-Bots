@@ -221,7 +221,7 @@ public final class BlockTable {
                         // halves each keep half of its state (the bottom has facing and open, the top the hinge), so on its own
                         // the bottom half came out as a whole block
                         if (render == EnumBlockRenderType.MODEL && (hasTe || cap == null || missing || needsWorld)) DYNAMIC[id] = true;
-                        if (meta == 0 && connects(b)) BetaPT.LOGGER.info("Joins its neighbours, read at each place: {} (dynamic {}, model quads {}, missing texture {}, render {})", b.getRegistryName(), DYNAMIC[id], cap == null ? -1 : cap.quads(), missing, render);
+                        if (DEBUG_CAPTURE && meta == 0 && connects(b)) BetaPT.LOGGER.info("Joins its neighbours, read at each place: {} (dynamic {}, model quads {}, missing texture {}, render {})", b.getRegistryName(), DYNAMIC[id], cap == null ? -1 : cap.quads(), missing, render);
                         if (cap == null || cap.quads() == 0 || missing) {
                             // no model without its world (or one with Minecraft's missing texture): the item's model
                             BlockCapture.Result item = BlockCapture.captureItem(mc, b, st);

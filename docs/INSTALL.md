@@ -8,8 +8,8 @@ Get the jars from the GitHub release, or build them (see the main README). Then 
 
 | Jar | Side | What it is |
 |---|---|---|
-| `tekkitpt-2.0.0.jar` | client | Tekkit Path Tracer: path-traced lighting, shadows and reflections (Vulkan ray tracing or OpenGL 4.3 compute) |
-| `tekkitbots-2.0.0.jar` | server (and single player) | Tekkit Bots: AI players |
+| `tekkitpt-2.0.2.jar` | client | Tekkit Path Tracer: path-traced lighting, shadows and reflections (Vulkan ray tracing or OpenGL 4.3 compute) |
+| `tekkitbots-2.0.1.jar` | server (and single player) | Tekkit Bots: AI players |
 | `betasurvival-1.0.1.jar` | both | Beta 1.7.3 survival rules: no sprinting, no hunger, food heals at once |
 
 Optional extras:
