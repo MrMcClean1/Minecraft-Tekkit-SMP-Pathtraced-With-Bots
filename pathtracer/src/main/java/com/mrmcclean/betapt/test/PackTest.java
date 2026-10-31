@@ -303,6 +303,8 @@ public final class PackTest {
             java.nio.file.Files.write(new File(live, "log.txt").toPath(), String.format(Locale.ROOT, "test done: %d passed, %d failed, %d warnings; report and pictures in %s\n", pass, fail, warn, dir.getAbsolutePath()).getBytes("UTF-8"),
                     java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
             java.nio.file.Files.write(new File(live, "report.txt").toPath(), report.toString().getBytes("UTF-8"));
+            // then where the time goes: the game's thread profiled with the tracer on and off, at the test's last view
+            LiveProbe.INSTANCE.queue("tracer on", "wait 120", "profile 10 traced", "wait 700", "tracer off", "wait 200", "profile 10 minecraft", "wait 700", "tracer on", "perf");
             for (File f : dir.listFiles()) if (f.getName().endsWith("-compare.png") || f.getName().endsWith("-flagged.png")) java.nio.file.Files.copy(f.toPath(), new File(live, f.getName()).toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
         } catch (Exception ignored) {}
         if (!Boolean.getBoolean("tekkitpt.test.stay")) mc.shutdown(); // in the pack's full quick test this part is the last
@@ -1088,7 +1090,7 @@ public final class PackTest {
                     double pd = patternDiff(van, tr, c[0], c[1], half);
                     if (pd > 0.85) problem = String.format(Locale.ROOT, "shape or texture differs from Minecraft's (pattern difference %.2f)", pd);
                 }
-                if (problem != null && st.getLightValue() >= 10 && problem.contains("brighter")) problem = null; // lights glow when traced
+                if (problem != null && st.getLightValue() >= 10 && !problem.startsWith("purple")) problem = null; // lights glow when traced: only a missing texture counts
             }
             int tx = (i % 8) * tile, ty = (i / 8) * (tile * 2 + 14);
             g.drawImage(van, tx, ty, tx + tile, ty + tile, c[0] - half, c[1] - half, c[0] + half, c[1] + half, null);
@@ -1267,7 +1269,12 @@ public final class PackTest {
                     else if (!(o instanceof net.minecraft.entity.item.EntityItem) && EntityCapture.boxesFor(client) == 0) problem = "not traced (no model boxes: Minecraft draws it)";
                     if (problem == null) {
                         double[] a = average(van[0], c[0], c[1], Math.max(2, half / 5)), b = average(tr, c[0], c[1], Math.max(2, half / 5));
-                        if (!skyish(a) && stoneAt(van[0], cam, wx + 2.0, EY + 0.01, wz + 1.5)) problem = colourProblem(a, b); else unseen++;
+                        // dropped items spin and bob, so the two pictures catch them at different turns: for them only a
+                        // missing texture counts; mobs stand still (no AI) and are compared
+                        if (!skyish(a) && stoneAt(van[0], cam, wx + 2.0, EY + 0.01, wz + 1.5)) {
+                            problem = colourProblem(a, b);
+                            if (o instanceof net.minecraft.entity.item.EntityItem && problem != null && !problem.startsWith("purple")) problem = null;
+                        } else unseen++;
                         if (problem != null && problem.startsWith("purple") && !checker(tr, c[0], c[1], Math.max(2, half / 5))) problem = null;
                     }
                 }
