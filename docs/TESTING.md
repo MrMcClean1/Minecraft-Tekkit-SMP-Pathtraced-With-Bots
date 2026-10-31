@@ -37,6 +37,18 @@ What the newer bot sections check:
 - **Machines:** a pump's chunk is kept loaded, then let go when the pump is gone; the radius rules for BuildCraft, IC2 and Forestry.
 - **Extras:** haggling over a trade, chores on and off, the technician's machine job, `/f claimbase`, the othersChests / allowGrief settings, "set up a base".
 
+## Vulkan path tracer test (quick, about 2 minutes on the GPU)
+
+For the Vulkan tracer's bugs. Put `vulkan` in a file `.minecraft/tekkitpt-test/run` (or `-Dtekkitpt.test=vulkan`) and start the game. It makes the tracer's test world and checks:
+
+- Vulkan is the tracer drawing, and which hand-off it uses.
+- About 48 blocks that are easy to get wrong (torches, lava, water, glass, panes, leaves, chests, doors, beds, signs, ladders, rails, plants, cobwebs, stairs, slabs, fences, furnaces, anvils, skulls, redstone, BuildCraft engines, frames, quarries and pumps, IC2 machines and cables, Worldspikes, Ender chests and so on) from an angle, traced against Minecraft's own picture: colour, brightness, and the shape and texture pattern.
+- The same blocks at midnight: light blocks glow and light the floor.
+- A still picture stays still (noise and flicker), and turning away and back leaves no smear.
+- Frame time and the GPU time for that scene, and Distant Horizons behind the tracer.
+
+The game closes when it's done. In `tekkitpt-test/<date>/` the picture to send is `vk-blocks-compare.png`: every block as Minecraft draws it over how it's traced, the flagged ones boxed in red. `report.txt` has the list.
+
 ## Path tracer pack test
 
 How to start it:

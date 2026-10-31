@@ -42,6 +42,7 @@ public final class QuestClient {
         if (e.phase != TickEvent.Phase.END) return;
         Minecraft mc = Minecraft.getMinecraft();
         if (mc.currentScreen != null && (mc.currentScreen.getClass().getSimpleName().contains("MainMenu") || mc.currentScreen.getClass().getName().contains("custommainmenu"))) PackKeys.once(mc);
+        BotMapMarkers.tick(mc);
         if (mc.world == null || mc.player == null) { tracker = new String[0]; return; }
         while (key.isPressed()) if (mc.currentScreen == null) QuestNet.NET.sendToServer(new QuestNet.Request(0, ""));
         while (hudKey.isPressed()) hudHidden = !hudHidden;
