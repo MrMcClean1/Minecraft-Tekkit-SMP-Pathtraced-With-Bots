@@ -1264,12 +1264,13 @@ public final class PathTracer {
 
     /** Current auto exposure and average scene brightness (reads back from the GPU; debug use). */
     /** The exposure as of the newest frame the GPU has finished (never waits for it). */
+    private final java.nio.FloatBuffer expRead = org.lwjgl.BufferUtils.createFloatBuffer(2);
     public float[] exposureState() {
         if (exposureBuffer == 0) return new float[]{0, 0};
         int best = -1;
         for (int k = 1; k <= RING; k++) { int i = ((expSlot - k) % RING + RING) % RING; if (expFence[i] != null && signaled(expFence[i])) { best = i; break; } }
         if (best >= 0) {
-            java.nio.FloatBuffer b = org.lwjgl.BufferUtils.createFloatBuffer(2);
+            java.nio.FloatBuffer b = expRead; b.clear();
             GL15.glBindBuffer(GL43.GL_SHADER_STORAGE_BUFFER, expRing[best]);
             GL15.glGetBufferSubData(GL43.GL_SHADER_STORAGE_BUFFER, 0, b);
             GL15.glBindBuffer(GL43.GL_SHADER_STORAGE_BUFFER, 0);

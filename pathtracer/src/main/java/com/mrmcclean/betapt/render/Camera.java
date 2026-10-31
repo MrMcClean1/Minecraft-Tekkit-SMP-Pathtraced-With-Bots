@@ -27,8 +27,11 @@ public final class Camera {
      * space: eye = R * p + t. Its rows are the camera's right, up and backward directions,
      * and the eye itself sits at -R^T t.
      */
+    private static final java.nio.FloatBuffer MV = org.lwjgl.BufferUtils.createFloatBuffer(16), PR = org.lwjgl.BufferUtils.createFloatBuffer(16);
+
     public static Camera fromGl(Entity e, float tickDelta) {
-        java.nio.FloatBuffer mv = org.lwjgl.BufferUtils.createFloatBuffer(16), pr = org.lwjgl.BufferUtils.createFloatBuffer(16);
+        java.nio.FloatBuffer mv = MV, pr = PR;
+        mv.clear(); pr.clear();
         org.lwjgl.opengl.GL11.glGetFloat(org.lwjgl.opengl.GL11.GL_MODELVIEW_MATRIX, mv);
         org.lwjgl.opengl.GL11.glGetFloat(org.lwjgl.opengl.GL11.GL_PROJECTION_MATRIX, pr);
         float[] m = new float[16];
