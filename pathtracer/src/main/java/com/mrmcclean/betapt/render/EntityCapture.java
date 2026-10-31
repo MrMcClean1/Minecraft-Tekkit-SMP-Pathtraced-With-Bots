@@ -112,8 +112,16 @@ public final class EntityCapture {
         // every model here is drawn relative to (ox, oy, oz): its boxes go back into the world from that same point.
         // From the camera's matrix position (read at another moment of the frame) a still chest, sign or engine moved by
         // the camera's motion between the two, a little every frame: the jiggle.
+        // Still jiggled: the GL modelview here and the view read in Camera.fromGl are taken at different moments of the
+        // frame (view bobbing, the turn since), so R^T(M q - t) left a small rotation error that grows with distance.
+        // Draw from an identity view instead: then a box's world position is just (ox, oy, oz) + M q, whatever the camera.
         double keepX = camX, keepY = camY, keepZ = camZ;
+        double[] keepRows = viewRows.clone(), keepT = viewT.clone();
         camX = ox; camY = oy; camZ = oz;
+        for (int i = 0; i < 9; i++) viewRows[i] = (i % 4 == 0) ? 1 : 0;
+        viewT[0] = viewT[1] = viewT[2] = 0;
+        GL11.glMatrixMode(GL11.GL_MODELVIEW);
+        GL11.glLoadIdentity();
         long t0 = System.nanoTime();
         boolean third = mc.gameSettings.thirdPersonView != 0;
         net.minecraft.util.math.Vec3d look = cam.getLook(partial);
@@ -140,6 +148,8 @@ public final class EntityCapture {
         }
         net.minecraft.client.renderer.RenderHelper.disableStandardItemLighting();
         camX = keepX; camY = keepY; camZ = keepZ;
+        System.arraycopy(keepRows, 0, viewRows, 0, 9);
+        System.arraycopy(keepT, 0, viewT, 0, 3);
         dryNanos += System.nanoTime() - t0; dryFrames++;
     }
 
@@ -334,8 +344,9 @@ public final class EntityCapture {
      */
     public static int upload(int camBlockX, int camBlockY, int camBlockZ) {
         if (boxBuffer == 0) { boxBuffer = GL15.glGenBuffers(); entityBuffer = GL15.glGenBuffers(); }
-        FloatBuffer b = BufferUtils.createFloatBuffer(Math.max(1, readyBoxCount) * 24);
-        FloatBuffer e = BufferUtils.createFloatBuffer(Math.max(1, readyEntityCount) * 8);
+        // the same direct buffers every frame (new ones each frame were garbage the GC had to chase)
+        FloatBuffer b = upB = room(upB, Math.max(1, readyBoxCount) * 24);
+        FloatBuffer e = upE = room(upE, Math.max(1, readyEntityCount) * 8);
         if (lastBoxes.length < readyBoxCount * 24) lastBoxes = new float[Math.max(readyBoxCount, 64) * 24 * 2];
         for (int i = 0; i < readyBoxCount; i++) {
             double[] x = readyBoxes[i];
@@ -362,7 +373,7 @@ public final class EntityCapture {
         for (int i = 0; i < readyEntityCount; i++)
             for (int k = readyFirst[i]; k < readyFirst[i] + readyCount[i]; k++) lastBoxEntity[k] = i;
         if (motionBuffer == 0) motionBuffer = GL15.glGenBuffers();
-        FloatBuffer mb = BufferUtils.createFloatBuffer(Math.max(1, motionCount) * 4);
+        FloatBuffer mb = upM = room(upM, Math.max(1, motionCount) * 4);
         mb.put(entMotion, 0, Math.max(1, motionCount) * 4).flip();
         GL15.glBindBuffer(GL43.GL_SHADER_STORAGE_BUFFER, motionBuffer);
         GL15.glBufferData(GL43.GL_SHADER_STORAGE_BUFFER, mb, GL15.GL_STREAM_DRAW);
@@ -379,6 +390,14 @@ public final class EntityCapture {
     }
 
     public static int boxBuffer() { return boxBuffer; }
+
+    private static FloatBuffer upB, upE, upM;
+    /** A reusable direct buffer with room for n floats, cleared and limited to n. */
+    private static FloatBuffer room(FloatBuffer f, int n) {
+        if (f == null || f.capacity() < n) f = BufferUtils.createFloatBuffer(Math.max(n, 256) * 3 / 2);
+        f.clear(); f.limit(n);
+        return f;
+    }
 
     // M8c: the same boxes for the Vulkan tracer (24 floats each, as in the box buffer)
     private static float[] lastBoxes = new float[64 * 24];

@@ -36,6 +36,7 @@ import java.nio.ShortBuffer;
  * and runs the 8 passes in AMD's order, with the same ping-pong of history textures.
  */
 public final class Fsr3 {
+    private static final ByteBuffer CB_BUF = BufferUtils.createByteBuffer(160), SPD_BUF = BufferUtils.createByteBuffer(32), RC_BUF = BufferUtils.createByteBuffer(16);
     // ---- resources (names follow ffx_fsr3upscaler_resources.h) ----
     private static final int INPUT_COLOR = 0, INPUT_DEPTH = 1, INPUT_MOTION_VECTORS = 2, INPUT_EXPOSURE = 3,
             REACTIVE_MASK = 4, TC_MASK = 5, DILATED_MOTION_VECTORS = 6, DILATED_DEPTH = 7, RECONSTRUCTED_PREV_NEAREST_DEPTH = 8,
@@ -281,7 +282,7 @@ public final class Fsr3 {
         else if (phases < jitterPhaseCount) jitterPhaseCount--;
         frameIndex = resetAccumulation ? 0 : frameIndex + 1;
 
-        ByteBuffer cb = BufferUtils.createByteBuffer(160);
+        ByteBuffer cb = CB_BUF; cb.clear();
         cb.putInt(rw).putInt(rh).putInt(pRW).putInt(pRH);
         cb.putInt(uw).putInt(uh).putInt(pUW).putInt(pUH);
         cb.putInt(rw).putInt(rh).putInt(uw).putInt(uh);                     // max sizes = current (textures are remade on resize)
@@ -300,14 +301,14 @@ public final class Fsr3 {
         // SPD (single pass downsampler) setup: 64x64 tiles over the render size
         int groupsX = (rw - 1) / 64 + 1, groupsY = (rh - 1) / 64 + 1;
         int mips = (int) Math.min(Math.floor(Math.log(Math.max(rw, rh)) / Math.log(2)), 12);
-        ByteBuffer spd = BufferUtils.createByteBuffer(32);
+        ByteBuffer spd = SPD_BUF; spd.clear();
         spd.putInt(mips).putInt(groupsX * groupsY).putInt(0).putInt(0).putInt(rw).putInt(rh).putInt(0).putInt(0).flip();
         upload(ubo[CB_SPD], spd);
 
         // RCAS: slider 0..1 -> AMD's "stops" 2..0
         float stops = -2f * Math.max(0f, Math.min(1f, sharpness)) + 2f;
         float lin = (float) Math.pow(2.0, -stops);
-        ByteBuffer rc = BufferUtils.createByteBuffer(16);
+        ByteBuffer rc = RC_BUF; rc.clear();
         short h = halfBits(lin);
         rc.putInt(Float.floatToRawIntBits(lin)).putInt((h & 0xffff) | ((h & 0xffff) << 16)).putInt(0).putInt(0).flip();
         upload(ubo[CB_RCAS], rc);
