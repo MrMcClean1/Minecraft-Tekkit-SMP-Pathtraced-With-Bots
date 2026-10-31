@@ -227,6 +227,14 @@ public final class BlockTable {
                             BlockCapture.Result item = BlockCapture.captureItem(mc, b, st);
                             if (item != null && item.quads() > 0) { cap = item; if (particle == 0) java.util.Arrays.fill(tex, Math.max(0, item.faceTile()[1])); }
                         }
+                        // still a face with Minecraft's missing texture (a model drawn with layered, connected or animated
+                        // textures the capture can't follow): the block's particle texture, or another face's, instead of purple
+                        if (cap != null && hasMissing(cap)) {
+                            int fill = particle > 0 ? particle : 0;
+                            if (fill == 0) for (int t : cap.faceTile()) if (t >= 0 && (t & 0xFFFF) != 0) { fill = t & 0xFFFF; break; }
+                            if (fill == 0) try { fill = Math.max(0, Atlas.tileOf(shapes.getTexture(st))); } catch (Throwable ignored) {}
+                            if (fill > 0) for (int k = 0; k < cap.faceTile().length; k++) if (cap.faceTile()[k] >= 0 && (cap.faceTile()[k] & 0xFFFF) == 0) cap.faceTile()[k] = fill;
+                        }
                         Row r = new Row(tex);
                         r.parts = parts;
                         modelRow(mc, b, st, cap, bb, render, id, r);
