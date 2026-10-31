@@ -170,7 +170,7 @@ public final class BlockTable {
                     EnumBlockRenderType render;
                     try { render = st.getRenderType(); } catch (Throwable e) { render = EnumBlockRenderType.MODEL; }
                     IBlockState actual = st;
-                    boolean needsWorld = b instanceof net.minecraft.block.BlockDoor;
+                    boolean needsWorld = b instanceof net.minecraft.block.BlockDoor || connects(b);
                     try { actual = st.getActualState(lone, BlockPos.ORIGIN); } catch (Throwable e) { needsWorld = true; }
                     IBlockState ext = actual;
                     try { ext = b.getExtendedState(actual, lone, BlockPos.ORIGIN); } catch (Throwable ignored) {}
@@ -221,6 +221,7 @@ public final class BlockTable {
                         // halves each keep half of its state (the bottom has facing and open, the top the hinge), so on its own
                         // the bottom half came out as a whole block
                         if (render == EnumBlockRenderType.MODEL && (hasTe || cap == null || missing || needsWorld)) DYNAMIC[id] = true;
+                        if (meta == 0 && connects(b)) BetaPT.LOGGER.info("Joins its neighbours, read at each place: {} (dynamic {}, model quads {}, missing texture {}, render {})", b.getRegistryName(), DYNAMIC[id], cap == null ? -1 : cap.quads(), missing, render);
                         if (cap == null || cap.quads() == 0 || missing) {
                             // no model without its world (or one with Minecraft's missing texture): the item's model
                             BlockCapture.Result item = BlockCapture.captureItem(mc, b, st);
@@ -341,6 +342,35 @@ public final class BlockTable {
 
     // ---- blocks traced from the world, one by one (DYNAMIC) ----
 
+    /**
+     * A modded block whose look comes from its neighbours (getActualState of its own: BuildCraft's quarry frames,
+     * connected pipes, fences and beams): on its own it's a plain box, so it's read at each place like a door.
+     * Vanilla's connecting blocks (fences, panes, walls, redstone) have their own shapes in the tracer.
+     */
+    private static final java.util.Map<Class<?>, Boolean> CONNECTS = new java.util.HashMap<>();
+    private static final java.util.Set<Block> TOLD = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+    /** Once per block: why its look at a place couldn't be read (it's drawn with its plain row instead). */
+    static void why(Block b, String reason) { if (TOLD.add(b)) BetaPT.LOGGER.info("Traced look at a place not read for {}: {}", b.getRegistryName(), reason); }
+
+    public static boolean connects(Block b) {
+        if (b.getRegistryName() == null || "minecraft".equals(b.getRegistryName().getNamespace())) return false;
+        // only blocks with join-the-neighbour properties (connected_up, north, east...): the others that override it
+        // (facing from a tile entity, stairs' shape) are read at each place already or look right on their own
+        boolean joins = false;
+        for (net.minecraft.block.properties.IProperty<?> pr : b.getBlockState().getProperties())
+            if (pr.getValueClass() == Boolean.class && pr.getName().toLowerCase(java.util.Locale.ROOT).matches("(connected_?|conn_?|connection_?)?(north|south|east|west|up|down)")) { joins = true; break; }
+        if (!joins) return false;
+        return CONNECTS.computeIfAbsent(b.getClass(), c -> {
+            for (java.lang.reflect.Method m : c.getMethods()) {
+                Class<?>[] p = m.getParameterTypes();
+                if (p.length != 3 || m.getReturnType() != IBlockState.class || p[0] != IBlockState.class
+                        || p[1] != net.minecraft.world.IBlockAccess.class || p[2] != BlockPos.class || m.getName().equals("getExtendedState")) continue;
+                if (m.getDeclaringClass() != Block.class) return true; // getActualState overridden
+            }
+            return false;
+        });
+    }
+
     /** Block IDs whose look comes from their tile entity: VoxelWorld.read asks resolve() for each one it meets. */
     public static final boolean[] DYNAMIC = new boolean[Atlas.MAX_ID];
     /** The table the tracers use now (resolve adds rows to it). */
@@ -389,9 +419,9 @@ public final class BlockTable {
         } finally {
             net.minecraftforge.client.ForgeHooksClient.setRenderLayer(null);
         }
-        if (quads.isEmpty()) return packed; // nothing from the model here: what the table already has (its tile entity renderer's bounds)
+        if (quads.isEmpty()) { why(b, "no quads from its model here"); return packed; } // nothing from the model here: what the table already has (its tile entity renderer's bounds)
         BlockCapture.Result cap = BlockCapture.capture(quads);
-        if (cap == null || hasMissing(cap)) return packed;
+        if (cap == null || hasMissing(cap)) { why(b, cap == null ? "its quads couldn't be read" : "its model has the missing texture"); return packed; }
         int base = packed & 0xFFFF;
         int[] tex = new int[6];
         System.arraycopy(cpuInfo, entry(base) * INTS + 1, tex, 0, 6);
@@ -412,7 +442,7 @@ public final class BlockTable {
         // the same as the table's own row: no extra row needed
         if (sameAsRow(base, r)) { rowByLook.put(k, base); return base; }
         Integer row = freeRows.poll();
-        if (row == null) return packed; // every spare row used: the plain row
+        if (row == null) { why(b, "every spare row is used"); return packed; } // every spare row used: the plain row
         int o = entry(row) * INTS;
         cpuInfo[o] = r.shape | r.tint << 4 | r.tintMask << 8 | r.flags << 16;
         System.arraycopy(tex, 0, cpuInfo, o + 1, 6);

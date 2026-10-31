@@ -156,7 +156,7 @@ public final class PathTracer {
     private static final int[] ATROUS_STEPS = {1, 2, 4, 8, 16};
     private int frameIndex;
     private int image, fbo;
-    private int width, height;      // the path tracer's own resolution (render scale x window)
+    public int width, height;      // the path tracer's own resolution (render scale x window)
     private int outW, outH;         // the window
     /** M7: fraction of the window size the path tracer draws at (per side); 1 = native. */
     public float renderScale = 1f;

@@ -96,6 +96,7 @@ public final class LiveProbe {
     public void render(TickEvent.RenderTickEvent e) {
         if (e.phase != TickEvent.Phase.END) return;
         frameSum += PathTracer.INSTANCE.frameMs; frames++;
+        perfRecord();
         if (settle > 0) { settle--; return; }
         if (shotName != null) {
             Minecraft mc = Minecraft.getMinecraft();
@@ -107,6 +108,31 @@ public final class LiveProbe {
             Runnable r = afterShot; afterShot = null;
             if (r != null) r.run();
         }
+    }
+
+    // ---- perf.csv: while the live folder is there, one line every 2 seconds the whole time the game runs
+    private long perfStart; private double pSum, pWorst; private int pN;
+    private void perfRecord() {
+        double ms = PathTracer.INSTANCE.frameMs;
+        if (ms > 0 && ms < 5000) { pSum += ms; pN++; pWorst = Math.max(pWorst, ms); }
+        long now = System.nanoTime();
+        if (perfStart == 0) { perfStart = now; return; }
+        if (now - perfStart < 2_000_000_000L) return;
+        perfStart = now;
+        File d = dir();
+        if (!d.isDirectory() || pN == 0) { pSum = 0; pN = 0; pWorst = 0; return; }
+        Minecraft mc = Minecraft.getMinecraft();
+        PathTracer pt = PathTracer.INSTANCE;
+        File f = new File(d, "perf.csv");
+        String head = f.isFile() ? "" : "time,where,fps,avg ms,worst ms,tracer,width,height,scale,vk gpu ms,vk cpu ms,send ms,trace call ms,hand-off,render dist,x,y,z,test part\n";
+        String where = mc.world == null ? "menu" : "dim " + mc.world.provider.getDimension();
+        String l = String.format(Locale.ROOT, "%s,%s,%.1f,%.2f,%.1f,%s,%d,%d,%.0f%%,%.2f,%.2f,%.2f,%.2f,%s,%d,%.0f,%.0f,%.0f,%s\n",
+                new java.text.SimpleDateFormat("HH:mm:ss").format(new Date()), where, 1000 / Math.max(0.01, pSum / pN), pSum / pN, pWorst,
+                !pt.enabled ? "off" : pt.vkActive ? "Vulkan" : "OpenGL", pt.width, pt.height, pt.renderScale * 100, VkBridge.liveGpuMs, VkBridge.liveCpuMs, VkBridge.liveSendMs, VkBridge.liveTraceCallMs,
+                VkBridge.syncMode(), mc.gameSettings.renderDistanceChunks, mc.player == null ? 0 : mc.player.posX, mc.player == null ? 0 : mc.player.posY, mc.player == null ? 0 : mc.player.posZ,
+                PackTest.running() ? PackTest.part() : "");
+        try { Files.write(f.toPath(), (head + l).getBytes(StandardCharsets.UTF_8), java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND); } catch (Exception ignored) {}
+        pSum = 0; pN = 0; pWorst = 0;
     }
 
     private void run(Minecraft mc, String l) {
