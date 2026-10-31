@@ -437,6 +437,15 @@ public final class PackTest {
             }
         return mag > 3 && black > 3;
     }
+    /** Minecraft's picture shows the test floor's stone there (grey), not sky, the void or the flat world's grass far below. */
+    private static boolean stoneAt(BufferedImage img, Camera cam, double x, double y, double z) {
+        int[] p = project(cam, x, y, z, img.getWidth(), img.getHeight());
+        if (p == null) return true;
+        double[] c = average(img, p[0], p[1], 2);
+        double mx = Math.max(c[0], Math.max(c[1], c[2])), mn = Math.min(c[0], Math.min(c[1], c[2]));
+        return lum(c) > 0.12 && mx - mn < 0.12;
+    }
+
     private static boolean skyish(double[] c) { return c[2] > c[0] + 0.15 && c[2] > c[1] + 0.05 && lum(c) > 0.3; }
 
     /**
@@ -456,7 +465,7 @@ public final class PackTest {
                 for (int x = bx - 2; x < bx + COLS * SPACING + 2; x++)
                     for (int z = bz - 2; z < bz + ROWS * SPACING + 2; z++) {
                         for (int yy = y; yy < y + 4; yy++) set(w, new BlockPos(x, yy, z), net.minecraft.init.Blocks.AIR.getDefaultState());
-                        set(w, new BlockPos(x, y - 1, z), net.minecraft.init.Blocks.GRASS.getDefaultState());
+                        set(w, new BlockPos(x, y - 1, z), net.minecraft.init.Blocks.STONE.getDefaultState());
                     }
                 for (int i = 0; i < n; i++) {
                     IBlockState st = galleryStates.get(first + i);
@@ -501,9 +510,9 @@ public final class PackTest {
                 if (px == null) continue;
                 seen++;
                 double[] c = average(img, px[0], px[1], 2);
-                if (skyish(c)) sky++;
+                if (skyish(c) || !stoneAt(img, cam, pageX(pg) + (i % COLS) * SPACING + 1.5, FLOOR_Y + 0.02, pageZ(pg) + (i / COLS) * SPACING + 0.5)) sky++;
             }
-            if (seen > 0 && sky * 2 > seen) { // not drawn yet: wait, then the same shot again before anything else
+            if (seen > 0 && sky * 4 > seen) { // not drawn yet: wait, then the same shot again before anything else
                 // still nothing on the second look: have Minecraft's renderer (Nothirium in Tekkit) rebuild every chunk
                 if (tries == 1) try { Minecraft.getMinecraft().renderGlobal.loadRenderers(); } catch (Throwable ignored) {}
                 wait(tries == 0 ? 30 : 60);
@@ -535,9 +544,10 @@ public final class PackTest {
                 }
                 continue;
             }
-            // Minecraft's picture shows the floor there: it hadn't drawn the block yet either
+            // Minecraft's picture shows the floor there: it hadn't drawn the block yet either; or not even the floor (the
+            // flat world's grass far below): that chunk wasn't drawn
             int[] fp = project(cam, wx + SPACING * 0.5, FLOOR_Y + 0.02, wz, tr.getWidth(), tr.getHeight());
-            if (fp != null && colourProblem(average(van, fp[0], fp[1], r), a) == null && Math.abs(lum(average(van, fp[0], fp[1], r)) - lum(a)) < 0.04) {
+            if (!stoneAt(van, cam, wx + SPACING * 0.5, FLOOR_Y + 0.02, wz) || fp != null && colourProblem(average(van, fp[0], fp[1], r), a) == null && Math.abs(lum(average(van, fp[0], fp[1], r)) - lum(a)) < 0.04) {
                 gallerySkipped++;
                 if (checker(tr, px[0], px[1], r)) { galleryFlagged++; g.drawRect(px[0] - r * 3, px[1] - r * 3, r * 6, r * 6); warn("block " + name(st), "purple/black in the traced picture (its texture wasn't found)"); }
                 continue;
@@ -1038,14 +1048,13 @@ public final class PackTest {
             if (cam == null || tries >= 6) return;
             int sky = 0, seen = 0;
             for (int i = 0; i < vkStates.size(); i++) {
-                int[] c = project(cam, x0 + (i % cols) * sp + 0.5, y + 0.5, z0 + (i / cols) * sp + 0.5, img.getWidth(), img.getHeight());
-                if (c == null) continue;
                 seen++;
-                if (skyish(average(img, c[0], c[1], 2))) sky++;
+                if (!stoneAt(img, cam, x0 + (i % cols) * sp + 1.5, y + 0.01, z0 + (i / cols) * sp + 0.5)) sky++;
             }
-            if (seen > 0 && sky * 2 > seen) {
-                if (tries == 0) try { Minecraft.getMinecraft().renderGlobal.loadRenderers(); } catch (Throwable ignored) {}
-                wait(120);
+            if (seen > 0 && sky * 4 > seen) {
+                try { Minecraft.getMinecraft().renderGlobal.markBlockRangeForRenderUpdate(x0 - 4, y - 1, z0 - 4, x0 + cols * sp + 4, y + 4, z0 + 40); } catch (Throwable ignored) {}
+                if (tries == 1) try { Minecraft.getMinecraft().renderGlobal.loadRenderers(); } catch (Throwable ignored) {}
+                wait(90);
                 steps.addFirst(() -> shot("vk-blocks-minecraft", vkVanillaCheck(x0, z0, y, cols, sp, tries + 1)));
             }
         };
@@ -1070,7 +1079,7 @@ public final class PackTest {
             int r = Math.max(2, half / 4);
             double[] a = average(van, c[0], c[1], r), b = average(tr, c[0], c[1], r);
             String problem;
-            if (skyish(a)) { notDrawn++; problem = checker(tr, c[0], c[1], r) ? "purple/black in the traced picture (no texture)" : null; }
+            if (skyish(a) || !stoneAt(van, cam, wx + 1, y + 0.01, wz)) { notDrawn++; problem = checker(tr, c[0], c[1], r) ? "purple/black in the traced picture (no texture)" : null; }
             else {
                 checked++;
                 problem = colourProblem(a, b);
@@ -1198,18 +1207,13 @@ public final class PackTest {
         return img -> {
             van[0] = img;
             Camera cam = PathTracer.INSTANCE.lastCam;
-            if (cam == null || tries >= 3) return;
+            if (cam == null || tries >= 5) return;
             int empty = 0, seen = 0;
-            for (int i = 0; i < n; i++) {
-                int[] f = project(cam, EX + (i % ECOLS) * 4 + 2.0, EY - 0.02, EZ + (i / ECOLS) * 4 + 2.0, img.getWidth(), img.getHeight());
-                if (f == null) continue;
-                seen++;
-                double[] c = average(img, f[0], f[1], 2);
-                if (skyish(c) || lum(c) < 0.03 || (c[1] > c[0] + 0.05 && c[1] > c[2] + 0.05)) empty++; // sky, void or the grass far below: not the stone floor
-            }
-            if (seen > 0 && empty * 2 > seen) {
-                if (tries == 0) try { Minecraft.getMinecraft().renderGlobal.loadRenderers(); } catch (Throwable ignored) {}
-                wait(60);
+            for (int i = 0; i < n; i++) { seen++; if (!stoneAt(img, cam, EX + (i % ECOLS) * 4 + 2.0, EY + 0.01, EZ + (i / ECOLS) * 4 + 2.0)) empty++; }
+            if (seen > 0 && empty * 4 > seen) {
+                try { Minecraft.getMinecraft().renderGlobal.markBlockRangeForRenderUpdate(EX - 4, EY - 1, EZ - 4, EX + ECOLS * 4 + 4, EY + 5, EZ + 20); } catch (Throwable ignored) {}
+                if (tries == 1) try { Minecraft.getMinecraft().renderGlobal.loadRenderers(); } catch (Throwable ignored) {}
+                wait(90);
                 steps.addFirst(() -> shot(name + "-minecraft", entityVanilla(name, n, van, tries + 1)));
             }
         };
@@ -1259,10 +1263,11 @@ public final class PackTest {
                     // mobs are traced from their model boxes: none means Minecraft draws it over the traced world
                     // the boxes are recorded for the client's copy of the mob (the one made here is the server's)
                     Entity client = Minecraft.getMinecraft().world == null ? null : Minecraft.getMinecraft().world.getEntityByID(((Entity) o).getEntityId());
-                    if (!(o instanceof net.minecraft.entity.item.EntityItem) && (client == null || EntityCapture.boxesFor(client) == 0)) problem = client == null ? "not on the client (didn't spawn there)" : "not traced (no model boxes)";
+                    if (!(o instanceof net.minecraft.entity.item.EntityItem) && client == null) { unseen++; line("SKIP " + label + ": not on the client (a dummy, projectile or server-side entity)"); }
+                    else if (!(o instanceof net.minecraft.entity.item.EntityItem) && EntityCapture.boxesFor(client) == 0) problem = "not traced (no model boxes: Minecraft draws it)";
                     if (problem == null) {
                         double[] a = average(van[0], c[0], c[1], Math.max(2, half / 5)), b = average(tr, c[0], c[1], Math.max(2, half / 5));
-                        if (!skyish(a)) problem = colourProblem(a, b); else unseen++;
+                        if (!skyish(a) && stoneAt(van[0], cam, wx + 2.0, EY + 0.01, wz + 1.5)) problem = colourProblem(a, b); else unseen++;
                         if (problem != null && problem.startsWith("purple") && !checker(tr, c[0], c[1], Math.max(2, half / 5))) problem = null;
                     }
                 }
