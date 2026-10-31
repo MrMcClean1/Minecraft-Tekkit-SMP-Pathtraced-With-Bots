@@ -192,6 +192,26 @@ public final class LiveProbe {
                         p.posX, p.posY, p.posZ, p.rotationYaw, p.rotationPitch, p.dimension, look, PathTracer.INSTANCE.enabled ? "on" : "off", PathTracer.INSTANCE.vkActive ? "Vulkan" : "OpenGL", mc.displayWidth, mc.displayHeight));
                 break;
             }
+            case "reload": mc.renderGlobal.loadRenderers(); log("chunk renderers reloaded"); break;
+            case "glreset": {
+                org.lwjgl.opengl.GL20.glUseProgram(0);
+                org.lwjgl.opengl.GL30.glBindVertexArray(0);
+                org.lwjgl.opengl.GL15.glBindBuffer(org.lwjgl.opengl.GL15.GL_ARRAY_BUFFER, 0);
+                org.lwjgl.opengl.GL15.glBindBuffer(org.lwjgl.opengl.GL15.GL_ELEMENT_ARRAY_BUFFER, 0);
+                org.lwjgl.opengl.GL13.glActiveTexture(org.lwjgl.opengl.GL13.GL_TEXTURE0);
+                org.lwjgl.opengl.GL11.glDepthFunc(org.lwjgl.opengl.GL11.GL_LEQUAL);
+                org.lwjgl.opengl.GL11.glDepthMask(true);
+                org.lwjgl.opengl.GL11.glColorMask(true, true, true, true);
+                log("GL state reset (program, vertex array, buffers, texture unit, depth)");
+                break;
+            }
+            case "glstate": {
+                log("GL: program " + org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL20.GL_CURRENT_PROGRAM) + ", vertex array " + org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL30.GL_VERTEX_ARRAY_BINDING)
+                        + ", array buffer " + org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL15.GL_ARRAY_BUFFER_BINDING) + ", texture unit " + org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL13.GL_ACTIVE_TEXTURE)
+                        + ", depth func " + org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL11.GL_DEPTH_FUNC) + ", framebuffer " + org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL30.GL_FRAMEBUFFER_BINDING)
+                        + ", chunks rendered " + mc.renderGlobal.getDebugInfoRenders());
+                break;
+            }
             case "gui": mc.displayGuiScreen(null); mc.setIngameFocus(); log("screen closed"); break;
             default: log("unknown command: " + l);
         }

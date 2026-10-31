@@ -1,5 +1,10 @@
 # Next run
 
+## Open: Minecraft draws no terrain once the tracer has been on (10/31)
+
+With the tracer switched off at runtime (F6, or the tests), Minecraft draws the sky, the hand and tile entities but no terrain at all, on MrMcClean's GPU and in the cloud, with or without Distant Horizons; reloading the chunk renderers and resetting the GL program, vertex array, buffers and depth state doesn't bring it back. So every "Minecraft's picture" in the tests only shows tile entities, and the traced-vs-Minecraft comparisons only cover those (the tests say how many weren't compared). Suspect Nothirium (it replaces setupTerrain and renderBlockLayer) together with something the tracer leaves behind. Next: with the live probe in MrMcClean's world, F6 off and look; then start with the tracer off (betapt.properties enabled=false) to see whether Nothirium draws at all with the tracer installed.
+
+
 ## First thing next run (10/31)
 
 - MrMcClean runs the Vulkan test (already set up: `.minecraft/tekkitpt-test/run` says `vulkan`, so the next game start runs it and closes), then sends `tekkitpt-test/<date>/vk-blocks-compare.png` and `report.txt`. Fix every flagged block from those.

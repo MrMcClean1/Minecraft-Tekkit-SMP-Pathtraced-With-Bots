@@ -1192,7 +1192,7 @@ public final class PackTest {
             int tile = 96;
             BufferedImage sheet = new BufferedImage(ECOLS * tile, ((n + ECOLS - 1) / ECOLS) * (tile * 2 + 14), BufferedImage.TYPE_INT_RGB);
             Graphics2D g = sheet.createGraphics();
-            int ok = 0, bad = 0;
+            int ok = 0, bad = 0, unseen = 0;
             for (int i = 0; i < n; i++) {
                 Object o = made[0].get(i);
                 String label = o instanceof Entity ? (o instanceof net.minecraft.entity.item.EntityItem ? String.valueOf(((net.minecraft.entity.item.EntityItem) o).getItem().getItem().getRegistryName())
@@ -1210,7 +1210,7 @@ public final class PackTest {
                     if (!(o instanceof net.minecraft.entity.item.EntityItem) && EntityCapture.boxesFor(o) == 0) problem = "not traced (no model boxes)";
                     if (problem == null) {
                         double[] a = average(van[0], c[0], c[1], Math.max(2, half / 5)), b = average(tr, c[0], c[1], Math.max(2, half / 5));
-                        if (!skyish(a)) problem = colourProblem(a, b);
+                        if (!skyish(a)) problem = colourProblem(a, b); else unseen++;
                         if (problem != null && problem.startsWith("purple") && !checker(tr, c[0], c[1], Math.max(2, half / 5))) problem = null;
                     }
                 }
@@ -1224,7 +1224,7 @@ public final class PackTest {
             }
             g.dispose();
             try { ImageIO.write(sheet, "png", new File(dir, name + "-compare.png")); } catch (Exception ignored) {}
-            line(name + ": " + ok + " look right, " + bad + " flagged (" + name + "-compare.png)");
+            line(name + ": " + ok + " look right, " + bad + " flagged" + (unseen > 0 ? ", " + unseen + " not drawn by Minecraft (only the traced side checked)" : "") + " (" + name + "-compare.png)");
             if (bad == 0) pass(name, ok + " of " + n); else if (bad > n / 3) fail(name, bad + " of " + n + " flagged"); else warn(name, bad + " of " + n + " flagged");
         }));
     }
