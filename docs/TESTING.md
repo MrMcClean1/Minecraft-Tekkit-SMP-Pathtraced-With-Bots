@@ -39,6 +39,8 @@ What the newer bot sections check:
 
 ## Live probe and autostart test (for fixing the tracer with Claude)
 
+Off in the 2.0 release: the folder is `tekkitpt-live.off`. Rename it to `tekkitpt-live` to use it again.
+
 While the folder `.minecraft/tekkitpt-live` exists, the game reads `commands.txt` from it every half second, runs the commands and deletes the file. Answers go to `log.txt`, pictures to `shot-<name>.png`. The game keeps running when you alt-tab away.
 
 Performance is measured the whole time: while the folder is there, `tekkitpt-live/perf.csv` gets a line every 2 seconds (fps, average and worst frame, Vulkan GPU and CPU time, send and trace-call time, hand-off, resolution, render distance, position, and which test part is running), and every test report has a PERF line per part.
