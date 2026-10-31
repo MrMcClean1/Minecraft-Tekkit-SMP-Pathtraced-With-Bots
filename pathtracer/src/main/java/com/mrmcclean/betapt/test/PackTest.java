@@ -108,9 +108,11 @@ public final class PackTest {
     public static void armForLive(String parts) {
         PackTest t = INSTANCE;
         if (t.armed || t.done) return;
-        System.setProperty("tekkitpt.test.only", parts.isEmpty() ? "vulkan" : parts);
+        boolean all = parts.toLowerCase(Locale.ROOT).contains("full") || parts.toLowerCase(Locale.ROOT).contains("everything");
+        String rest = parts.toLowerCase(Locale.ROOT).replace("everything", "").replace("full", "").replaceAll("^[ ,]+|[ ,]+$", "");
+        System.setProperty("tekkitpt.test.only", all ? rest : parts.isEmpty() ? "vulkan" : parts);
         System.setProperty("tekkitpt.test.stay", "true");
-        t.armed = true; t.quick = true;
+        t.armed = true; t.quick = !all;
         BetaPT.LOGGER.info("Pack test armed by the live probe ({}): it starts at the title screen and stays in the world", parts.isEmpty() ? "vulkan" : parts);
     }
 
@@ -278,7 +280,7 @@ public final class PackTest {
             java.nio.file.Files.write(new File(live, "log.txt").toPath(), String.format(Locale.ROOT, "test done: %d passed, %d failed, %d warnings; report and pictures in %s\n", pass, fail, warn, dir.getAbsolutePath()).getBytes("UTF-8"),
                     java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
             java.nio.file.Files.write(new File(live, "report.txt").toPath(), report.toString().getBytes("UTF-8"));
-            for (File f : dir.listFiles()) if (f.getName().startsWith("vk-blocks-compare") || f.getName().endsWith("-flagged.png")) java.nio.file.Files.copy(f.toPath(), new File(live, f.getName()).toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            for (File f : dir.listFiles()) if (f.getName().endsWith("-compare.png") || f.getName().endsWith("-flagged.png")) java.nio.file.Files.copy(f.toPath(), new File(live, f.getName()).toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
         } catch (Exception ignored) {}
         if (!Boolean.getBoolean("tekkitpt.test.stay")) mc.shutdown(); // in the pack's full quick test this part is the last
     }
@@ -296,7 +298,8 @@ public final class PackTest {
         String only = System.getProperty("tekkitpt.test.only", "").toLowerCase(Locale.ROOT);
         if (only.isEmpty() || only.contains("gallery")) gallery(mc);
         if (only.isEmpty() || only.contains("lights")) lights(mc);
-        if (only.isEmpty() || only.contains("mobs")) mobs(mc);
+        if (only.isEmpty() || only.contains("mobs")) { if (quick) mobs(mc); else everyMob(mc); }
+        if (!quick && (only.isEmpty() || only.contains("items"))) everyItem(mc);
         if (only.isEmpty() || only.contains("menus")) menus(mc);
         if (only.isEmpty() || only.contains("keys")) step(this::keys);
         if (only.isEmpty() || only.contains("presets")) presets();
@@ -1092,5 +1095,137 @@ public final class PackTest {
             d += Math.abs(lum(p) - lum(q)); n++;
         }
         return d / n;
+    }
+
+    // ---- every mob and every item (the full test): a page at a time, traced next to Minecraft's own picture
+
+    private static final int EPAGE = 24, ECOLS = 6;
+
+    private void everyMob(Minecraft mc) {
+        step(() -> {
+            line("");
+            line("== Every mob");
+            List<String> kinds = new ArrayList<>();
+            for (net.minecraft.util.ResourceLocation id : net.minecraft.entity.EntityList.getEntityNameList()) {
+                Class<? extends Entity> c = net.minecraft.entity.EntityList.getClass(id);
+                if (c == null || !net.minecraft.entity.EntityLiving.class.isAssignableFrom(c) || net.minecraft.entity.boss.EntityWither.class.isAssignableFrom(c)
+                        || net.minecraft.entity.boss.EntityDragon.class.isAssignableFrom(c)) continue;
+                kinds.add(id.toString());
+            }
+            line(kinds.size() + " kinds of mob");
+            for (int p = 0; p * EPAGE < kinds.size(); p++) {
+                final List<String> page = kinds.subList(p * EPAGE, Math.min(kinds.size(), (p + 1) * EPAGE));
+                final int pg = p;
+                entityPage("mobs-" + pg, page.size(), w -> {
+                    List<Object> made = new ArrayList<>();
+                    for (int i = 0; i < page.size(); i++) {
+                        Entity e = null;
+                        try { e = net.minecraft.entity.EntityList.createEntityByIDFromName(new net.minecraft.util.ResourceLocation(page.get(i)), w); } catch (Throwable ignored) {}
+                        if (e != null) try {
+                            e.setLocationAndAngles(EX + (i % ECOLS) * 4 + 0.5, EY, EZ + (i / ECOLS) * 4 + 0.5, 180f, 0f);
+                            if (e instanceof net.minecraft.entity.EntityLiving) ((net.minecraft.entity.EntityLiving) e).setNoAI(true);
+                            e.setEntityInvulnerable(true); e.setSilent(true);
+                            w.spawnEntity(e);
+                        } catch (Throwable t) { e = null; }
+                        made.add(e == null ? page.get(i) : e);
+                    }
+                    return made;
+                });
+            }
+        });
+    }
+
+    private void everyItem(Minecraft mc) {
+        step(() -> {
+            line("");
+            line("== Every item");
+            List<net.minecraft.item.ItemStack> items = new ArrayList<>();
+            for (net.minecraft.item.Item it : net.minecraft.item.Item.REGISTRY) {
+                if (it == null || it instanceof net.minecraft.item.ItemBlock) continue; // blocks: the gallery
+                net.minecraft.util.NonNullList<net.minecraft.item.ItemStack> sub = net.minecraft.util.NonNullList.create();
+                try { it.getSubItems(net.minecraft.creativetab.CreativeTabs.SEARCH, sub); } catch (Throwable ignored) {}
+                if (sub.isEmpty()) sub.add(new net.minecraft.item.ItemStack(it));
+                items.add(sub.get(0)); // one look per item (its first variant)
+            }
+            line(items.size() + " items (one variant each)");
+            for (int p = 0; p * EPAGE < items.size(); p++) {
+                final List<net.minecraft.item.ItemStack> page = items.subList(p * EPAGE, Math.min(items.size(), (p + 1) * EPAGE));
+                entityPage("items-" + p, page.size(), w -> {
+                    List<Object> made = new ArrayList<>();
+                    for (int i = 0; i < page.size(); i++) {
+                        net.minecraft.entity.item.EntityItem e = new net.minecraft.entity.item.EntityItem(w, EX + (i % ECOLS) * 4 + 0.5, EY, EZ + (i / ECOLS) * 4 + 0.5, page.get(i).copy());
+                        e.setInfinitePickupDelay(); e.setNoDespawn(); e.motionX = e.motionY = e.motionZ = 0;
+                        w.spawnEntity(e);
+                        made.add(e);
+                    }
+                    return made;
+                });
+            }
+        });
+    }
+
+    private static final int EX = 900, EY = FLOOR_Y + 70, EZ = 0;
+
+    /** One page of mobs or items: placed, Minecraft's picture, the traced one, each compared and put in a sheet. */
+    private void entityPage(String name, int n, java.util.function.Function<WorldServer, List<Object>> place) {
+        final List<Object>[] made = new List[1];
+        final BufferedImage[] van = new BufferedImage[1];
+        step(() -> {
+            server(w -> {
+                for (Entity e : new ArrayList<>(w.loadedEntityList)) if (!(e instanceof net.minecraft.entity.player.EntityPlayer) && e.posX > EX - 10 && e.posX < EX + 40) e.setDead();
+                for (int x = EX - 4; x < EX + ECOLS * 4 + 4; x++) for (int z = EZ - 4; z < EZ + 20; z++) {
+                    set(w, new BlockPos(x, EY - 1, z), net.minecraft.init.Blocks.STONE.getDefaultState());
+                    for (int yy = EY; yy < EY + 5; yy++) set(w, new BlockPos(x, yy, z), net.minecraft.init.Blocks.AIR.getDefaultState());
+                }
+                made[0] = place.apply(w);
+            });
+            command("time set 6000");
+            lock(EX + (ECOLS - 1) * 2 + 0.5, EY + 9, EZ - 7, 0f, 38f);
+            tracer(false);
+            wait(60);
+        });
+        step(() -> shot(name + "-minecraft", img -> van[0] = img));
+        step(() -> { tracer(true); wait(40); });
+        step(() -> shot(name + "-traced", tr -> {
+            Camera cam = PathTracer.INSTANCE.lastCam;
+            if (cam == null || van[0] == null) { fail(name, "no pictures"); return; }
+            int tile = 96;
+            BufferedImage sheet = new BufferedImage(ECOLS * tile, ((n + ECOLS - 1) / ECOLS) * (tile * 2 + 14), BufferedImage.TYPE_INT_RGB);
+            Graphics2D g = sheet.createGraphics();
+            int ok = 0, bad = 0;
+            for (int i = 0; i < n; i++) {
+                Object o = made[0].get(i);
+                String label = o instanceof Entity ? (o instanceof net.minecraft.entity.item.EntityItem ? String.valueOf(((net.minecraft.entity.item.EntityItem) o).getItem().getItem().getRegistryName())
+                        : String.valueOf(net.minecraft.entity.EntityList.getKey((Entity) o))) : String.valueOf(o);
+                double wx = EX + (i % ECOLS) * 4 + 0.5, wz = EZ + (i / ECOLS) * 4 + 0.5;
+                double h = o instanceof Entity ? Math.max(0.4, Math.min(3, ((Entity) o).height)) : 1;
+                int[] c = project(cam, wx, EY + h * 0.5, wz, tr.getWidth(), tr.getHeight());
+                int[] top = project(cam, wx, EY + h, wz, tr.getWidth(), tr.getHeight());
+                if (c == null) continue;
+                int half = Math.max(12, top == null ? 30 : (int) (Math.abs(top[1] - c[1]) * 1.6) + 8);
+                String problem = null;
+                if (!(o instanceof Entity)) problem = "couldn't be made";
+                else {
+                    // mobs are traced from their model boxes: none means Minecraft draws it over the traced world
+                    if (!(o instanceof net.minecraft.entity.item.EntityItem) && EntityCapture.boxesFor(o) == 0) problem = "not traced (no model boxes)";
+                    if (problem == null) {
+                        double[] a = average(van[0], c[0], c[1], Math.max(2, half / 5)), b = average(tr, c[0], c[1], Math.max(2, half / 5));
+                        if (!skyish(a)) problem = colourProblem(a, b);
+                        if (problem != null && problem.startsWith("purple") && !checker(tr, c[0], c[1], Math.max(2, half / 5))) problem = null;
+                    }
+                }
+                int tx = (i % ECOLS) * tile, ty = (i / ECOLS) * (tile * 2 + 14);
+                g.drawImage(van[0], tx, ty, tx + tile, ty + tile, c[0] - half, c[1] - half, c[0] + half, c[1] + half, null);
+                g.drawImage(tr, tx, ty + tile, tx + tile, ty + 2 * tile, c[0] - half, c[1] - half, c[0] + half, c[1] + half, null);
+                g.setColor(problem != null ? Color.RED : Color.WHITE);
+                if (problem != null) { bad++; g.drawRect(tx, ty, tile - 1, tile * 2 - 1); warn(label, problem); } else ok++;
+                String l = label.substring(label.indexOf(':') + 1);
+                g.drawString(l.length() > 15 ? l.substring(0, 15) : l, tx + 2, ty + 2 * tile + 11);
+            }
+            g.dispose();
+            try { ImageIO.write(sheet, "png", new File(dir, name + "-compare.png")); } catch (Exception ignored) {}
+            line(name + ": " + ok + " look right, " + bad + " flagged (" + name + "-compare.png)");
+            if (bad == 0) pass(name, ok + " of " + n); else if (bad > n / 3) fail(name, bad + " of " + n + " flagged"); else warn(name, bad + " of " + n + " flagged");
+        }));
     }
 }

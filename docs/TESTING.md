@@ -43,7 +43,7 @@ While the folder `.minecraft/tekkitpt-live` exists, the game reads `commands.txt
 
 Performance is measured the whole time: while the folder is there, `tekkitpt-live/perf.csv` gets a line every 2 seconds (fps, average and worst frame, Vulkan GPU and CPU time, send and trace-call time, hand-off, resolution, render distance, position, and which test part is running), and every test report has a PERF line per part.
 
-Autostart: a file `tekkitpt-live/autostart` makes the game go from the title screen straight into the tracer's test world, run the test parts named in it (`vulkan` if it's empty; any of gallery, lights, mobs, menus, keys, presets, vulkan, dims), copy the report and `vk-blocks-compare.png` into `tekkitpt-live`, and stay there taking commands. Rename or delete `autostart` for normal play.
+Autostart: a file `tekkitpt-live/autostart` makes the game go from the title screen straight into the tracer's test world, run the test parts named in it (`vulkan` if it's empty; any of gallery, lights, mobs, items, menus, keys, presets, vulkan, dims; `full` for everything: every block state, every mob, every item, every dimension), copy the report and `vk-blocks-compare.png` into `tekkitpt-live`, and stay there taking commands. Rename or delete `autostart` for normal play.
 
 | Command | What it does |
 |---|---|
