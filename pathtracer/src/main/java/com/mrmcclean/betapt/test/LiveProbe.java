@@ -92,10 +92,15 @@ public final class LiveProbe {
         if (queue.isEmpty() && settle == 0 && shotName == null && poll % 10 == 0 && frames > 0) { /* idle */ }
     }
 
+    private long lastFrameNanos;
+    private double realFrameMs;
     @SubscribeEvent
     public void render(TickEvent.RenderTickEvent e) {
         if (e.phase != TickEvent.Phase.END) return;
-        frameSum += PathTracer.INSTANCE.frameMs; frames++;
+        long nowF = System.nanoTime();
+        realFrameMs = lastFrameNanos == 0 ? 0 : (nowF - lastFrameNanos) / 1e6;
+        lastFrameNanos = nowF;
+        frameSum += realFrameMs; frames++;
         perfRecord();
         if (settle > 0) { settle--; return; }
         if (shotName != null) {
@@ -113,7 +118,7 @@ public final class LiveProbe {
     // ---- perf.csv: while the live folder is there, one line every 2 seconds the whole time the game runs
     private long perfStart; private double pSum, pWorst; private int pN;
     private void perfRecord() {
-        double ms = PathTracer.INSTANCE.frameMs;
+        double ms = realFrameMs;
         if (ms > 0 && ms < 5000) { pSum += ms; pN++; pWorst = Math.max(pWorst, ms); }
         long now = System.nanoTime();
         if (perfStart == 0) { perfStart = now; return; }
@@ -199,6 +204,12 @@ public final class LiveProbe {
                 log("set " + a[1] + " = " + f.get(PathTracer.INSTANCE));
                 break;
             }
+            case "profile": { // profile <seconds> [label]: where the game's own thread spends its time (sampled every 2 ms)
+                int secs = a.length > 1 ? Integer.parseInt(a[1]) : 8;
+                String label = a.length > 2 ? a[2] : "now";
+                profile(Thread.currentThread(), secs, label);
+                break;
+            }
             case "reload": mc.renderGlobal.loadRenderers(); log("chunk renderers reloaded"); break;
             case "glreset": {
                 org.lwjgl.opengl.GL20.glUseProgram(0);
@@ -222,6 +233,66 @@ public final class LiveProbe {
             case "gui": mc.displayGuiScreen(null); mc.setIngameFocus(); log("screen closed"); break;
             default: log("unknown command: " + l);
         }
+    }
+
+    /** Public: queue commands (the pack test's autostart adds its profiling run). */
+    public void queue(String... commands) { for (String c : commands) queue.add(c); }
+
+    /**
+     * A sampling profiler for the game's thread: every 2 ms its stack is read; the report counts, per method, how often
+     * it was the one running (self) and, per mod or package, how often it was anywhere on the stack (inclusive), so
+     * a frame's cost can be put on Minecraft, a mod or the tracer. Runs beside the game; the game goes on meanwhile.
+     */
+    private void profile(Thread game, int secs, String label) {
+        log("profiling " + secs + " s (" + label + ")...");
+        Thread t = new Thread(() -> {
+            Map<String, Integer> self = new HashMap<>(), incl = new HashMap<>();
+            int samples = 0;
+            long end = System.nanoTime() + secs * 1_000_000_000L;
+            long f0 = frames; double fs0 = frameSum;
+            while (System.nanoTime() < end) {
+                StackTraceElement[] st = game.getStackTrace();
+                if (st.length > 0) {
+                    samples++;
+                    String top = null;
+                    for (StackTraceElement el : st) {
+                        String c = el.getClassName();
+                        if (top == null && !c.startsWith("java.") && !c.startsWith("sun.") && !c.startsWith("jdk.")) top = c + "." + el.getMethodName();
+                    }
+                    if (top == null) top = st[0].getClassName() + "." + st[0].getMethodName();
+                    // a native GL call counts with the line that called it
+                    if (top.startsWith("org.lwjgl.")) for (StackTraceElement el : st) { if (!el.getClassName().startsWith("org.lwjgl.") && !el.getClassName().startsWith("java.")) { top = top.substring(top.lastIndexOf('.', top.lastIndexOf('.') - 1) + 1) + " <- " + el.getClassName() + "." + el.getMethodName(); break; } }
+                    self.merge(top, 1, Integer::sum);
+                    Set<String> seen = new HashSet<>();
+                    for (StackTraceElement el : st) {
+                        String c = el.getClassName();
+                        String[] parts = c.split("\\.");
+                        String pkg = parts.length >= 3 ? parts[0] + "." + parts[1] + "." + parts[2] : c;
+                        if (c.startsWith("net.minecraft.") && parts.length >= 4) pkg = "net.minecraft." + parts[2] + "." + parts[3];
+                        if (seen.add(pkg)) incl.merge(pkg, 1, Integer::sum);
+                        String m = c.substring(c.lastIndexOf('.') + 1) + "." + el.getMethodName();
+                        if (seen.add("m:" + m)) incl.merge("  " + m, 1, Integer::sum);
+                    }
+                }
+                try { Thread.sleep(2); } catch (InterruptedException ex) { break; }
+            }
+            StringBuilder out = new StringBuilder();
+            long fr = frames - f0;
+            final int n = samples;
+            out.append(String.format(Locale.ROOT, "== profile %s: %d samples over %d s, %d frames (%.1f ms a frame)%n", label, samples, secs, fr, fr > 0 ? (frameSum - fs0) / fr : 0));
+            out.append("-- running (self), % of samples\n");
+            self.entrySet().stream().sorted((x, y) -> y.getValue() - x.getValue()).limit(30)
+                    .forEach(en -> out.append(String.format(Locale.ROOT, "%5.1f%%  %s%n", 100.0 * en.getValue() / Math.max(1, n), en.getKey())));
+            out.append("-- on the stack (inclusive): packages, then methods\n");
+            incl.entrySet().stream().filter(en -> !en.getKey().startsWith("  ")).sorted((x, y) -> y.getValue() - x.getValue()).limit(25)
+                    .forEach(en -> out.append(String.format(Locale.ROOT, "%5.1f%%  %s%n", 100.0 * en.getValue() / Math.max(1, n), en.getKey())));
+            incl.entrySet().stream().filter(en -> en.getKey().startsWith("  ")).sorted((x, y) -> y.getValue() - x.getValue()).limit(60)
+                    .forEach(en -> out.append(String.format(Locale.ROOT, "%5.1f%%  %s%n", 100.0 * en.getValue() / Math.max(1, n), en.getKey().trim())));
+            try { Files.write(new File(dir(), "profile-" + label + ".txt").toPath(), out.toString().getBytes(StandardCharsets.UTF_8)); } catch (Exception ignored) {}
+            log("profile " + label + " written: profile-" + label + ".txt");
+        }, "Tekkit PT profiler");
+        t.setDaemon(true);
+        t.start();
     }
 
     private void server(java.util.function.Consumer<MinecraftServer> job) {

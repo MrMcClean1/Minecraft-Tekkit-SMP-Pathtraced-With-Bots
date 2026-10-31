@@ -38,6 +38,10 @@ public final class Atlas {
 
     private static int builtAtlas, builtW, builtH, readFbo, drawFbo, frame;
     private static int[] copies = new int[0]; // per animated tile: srcX, srcY, srcW, srcH, dstX, dstY
+    private static TextureAtlasSprite[] animSprites = new TextureAtlasSprite[0]; // the sprite of each copy
+    private static int[] animLast = new int[0];                                  // its frame when last copied (-1: copy)
+    private static java.lang.reflect.Field frameField, tickField, metaField;
+    private static long lastCopyTick = Long.MIN_VALUE;
     private static int copyCount;
     private static int[] cells;               // grid tile per 8 x 8 atlas pixels, -1 none
     private static int cellsW, cellsH;
@@ -82,6 +86,7 @@ public final class Atlas {
         GL11.glBindTexture(GL11.GL_TEXTURE_2D, prev);
 
         int[] cp = new int[n * 6];
+        TextureAtlasSprite[] sprites = new TextureAtlasSprite[16];
         int cpn = 0;
         bindFbos(atlas);
         for (int t = 0; t < n; t++) {
@@ -95,11 +100,15 @@ public final class Atlas {
             for (int cy = sy / 8; cy < Math.min(cellsH, (sy + sh + 7) / 8); cy++)
                 for (int cx = sx / 8; cx < Math.min(cellsW, (sx + sw + 7) / 8); cx++) cells[cy * cellsW + cx] = t;
             if (s.hasAnimationMetadata() || s.getFrameCount() > 1) {
-                cp[cpn * 6] = sx; cp[cpn * 6 + 1] = sy; cp[cpn * 6 + 2] = sw; cp[cpn * 6 + 3] = sh; cp[cpn * 6 + 4] = dx; cp[cpn * 6 + 5] = dy; cpn++;
+                cp[cpn * 6] = sx; cp[cpn * 6 + 1] = sy; cp[cpn * 6 + 2] = sw; cp[cpn * 6 + 3] = sh; cp[cpn * 6 + 4] = dx; cp[cpn * 6 + 5] = dy;
+                if (sprites.length <= cpn) sprites = java.util.Arrays.copyOf(sprites, Math.max(16, cpn * 2));
+                sprites[cpn] = s; cpn++;
             }
         }
         unbindFbos();
         copies = cp; copyCount = cpn;
+        animSprites = java.util.Arrays.copyOf(sprites, cpn);
+        animLast = new int[cpn]; java.util.Arrays.fill(animLast, -1);
 
         ByteBuffer px = BufferUtils.createByteBuffer(gw * gh * 4);
         GL11.glBindTexture(GL11.GL_TEXTURE_2D, gridTexture);
@@ -161,15 +170,42 @@ public final class Atlas {
                 || org.lwjgl.opengl.GL45.glGetTextureLevelParameteri(atlas, 0, GL11.GL_TEXTURE_WIDTH) != builtW
                 || org.lwjgl.opengl.GL45.glGetTextureLevelParameteri(atlas, 0, GL11.GL_TEXTURE_HEIGHT) != builtH)) stale = true;
         if (stale) { frame++; return gridTexture; }
-        if ((frame++ & 1) == 0 && copyCount > 0) {
-            bindFbos(atlas);
+        frame++;
+        // Animated tiles change at most once a game tick (TextureMap.updateAnimations), and most of them far less often
+        // (a frame lasts several ticks): copy only the sprites whose frame changed, once per tick. Copying all of them
+        // (1,279 in Tekkit) every other frame was over a thousand blits a frame, several ms of the game's own thread.
+        long tick = mc.world != null ? mc.world.getTotalWorldTime() : frame;
+        if (tick != lastCopyTick && copyCount > 0) {
+            lastCopyTick = tick;
+            boolean bound = false;
             for (int i = 0; i < copyCount; i++) {
+                int f = frameOf(animSprites[i]);
+                if (f == animLast[i] && f != Integer.MIN_VALUE) continue;
+                animLast[i] = f;
+                if (!bound) { bindFbos(atlas); bound = true; }
                 int sx = copies[i * 6], sy = copies[i * 6 + 1], sw = copies[i * 6 + 2], sh = copies[i * 6 + 3], dx = copies[i * 6 + 4], dy = copies[i * 6 + 5];
                 GL30.glBlitFramebuffer(sx, sy, sx + sw, sy + sh, dx, dy, dx + TILE, dy + TILE, GL11.GL_COLOR_BUFFER_BIT, GL11.GL_NEAREST);
             }
-            unbindFbos();
+            if (bound) unbindFbos();
         }
         return gridTexture;
+    }
+
+    /** The sprite's current animation frame (with its tick within the frame for interpolated ones), or MIN_VALUE: always copy. */
+    private static int frameOf(TextureAtlasSprite s) {
+        try {
+            if (frameField == null) {
+                frameField = net.minecraftforge.fml.relauncher.ReflectionHelper.findField(TextureAtlasSprite.class, "frameCounter", "field_110973_g");
+                tickField = net.minecraftforge.fml.relauncher.ReflectionHelper.findField(TextureAtlasSprite.class, "tickCounter", "field_110983_h");
+                metaField = net.minecraftforge.fml.relauncher.ReflectionHelper.findField(TextureAtlasSprite.class, "animationMetadata", "field_110982_k");
+            }
+            int f = frameField.getInt(s);
+            // interpolated ones (water, lava) blend between frames every tick
+            Object m = metaField.get(s);
+            if (m instanceof net.minecraft.client.resources.data.AnimationMetadataSection && ((net.minecraft.client.resources.data.AnimationMetadataSection) m).isInterpolate())
+                return f * 1000 + tickField.getInt(s);
+            return f;
+        } catch (Throwable t) { return Integer.MIN_VALUE; }
     }
 
     private static void dump(ByteBuffer px, int w, int h) {
