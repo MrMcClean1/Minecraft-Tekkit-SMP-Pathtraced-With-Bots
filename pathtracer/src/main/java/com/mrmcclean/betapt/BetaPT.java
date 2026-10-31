@@ -31,6 +31,7 @@ public class BetaPT {
         net.minecraftforge.common.MinecraftForge.EVENT_BUS.register(com.mrmcclean.betapt.client.PtHooks.INSTANCE);
         com.mrmcclean.betapt.test.PackTest.arm(net.minecraft.client.Minecraft.getMinecraft());
         net.minecraftforge.common.MinecraftForge.EVENT_BUS.register(com.mrmcclean.betapt.test.PackTest.INSTANCE);
+        net.minecraftforge.common.MinecraftForge.EVENT_BUS.register(com.mrmcclean.betapt.test.LiveProbe.INSTANCE);
         LOGGER.info("Tekkit Path Tracer {} loaded.", version);
     }
 }

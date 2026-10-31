@@ -5,6 +5,8 @@
 ## 2.0.1
 
 - Vulkan path tracer test: `vulkan` in `tekkitpt-test/run` checks about 48 tricky blocks traced against Minecraft's picture (colour, brightness, shape and texture), lights at midnight, noise and smearing, frame time and Distant Horizons, and saves `vk-blocks-compare.png` (docs/TESTING.md). Also part of the tracer's quick and full tests.
+- Live probe and autostart test: with `.minecraft/tekkitpt-live/autostart`, the game goes straight into the tracer's test world, runs the Vulkan block check and stays there taking commands from `commands.txt` (pictures, Minecraft-vs-traced pairs, camera, server commands, pixel colours, perf), so the tracer can be looked at and fixed while it runs (docs/TESTING.md).
+- Vulkan test: waits long enough for Minecraft's own picture (it was comparing against an empty sky).
 - Bots on VoxelMap's map: each bot is a waypoint ("[Bot] Ash") on the world map (M) and the minimap, following it. On by default; `showOnMap=false` in tekkitbots.cfg turns it off.
 
 ## 2.0.0 (full release)

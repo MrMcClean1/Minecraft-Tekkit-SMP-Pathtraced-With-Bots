@@ -37,6 +37,25 @@ What the newer bot sections check:
 - **Machines:** a pump's chunk is kept loaded, then let go when the pump is gone; the radius rules for BuildCraft, IC2 and Forestry.
 - **Extras:** haggling over a trade, chores on and off, the technician's machine job, `/f claimbase`, the othersChests / allowGrief settings, "set up a base".
 
+## Live probe and autostart test (for fixing the tracer with Claude)
+
+While the folder `.minecraft/tekkitpt-live` exists, the game reads `commands.txt` from it every half second, runs the commands and deletes the file. Answers go to `log.txt`, pictures to `shot-<name>.png`. The game keeps running when you alt-tab away.
+
+Autostart: a file `tekkitpt-live/autostart` makes the game go from the title screen straight into the tracer's test world, run the test parts named in it (`vulkan` if it's empty; any of gallery, lights, mobs, menus, keys, presets, vulkan, dims), copy the report and `vk-blocks-compare.png` into `tekkitpt-live`, and stay there taking commands. Rename or delete `autostart` for normal play.
+
+| Command | What it does |
+|---|---|
+| `shot <name>` | picture of the screen as it is |
+| `both <name>` | Minecraft's own picture, then the traced one from the same view |
+| `tracer on` / `tracer off` | switch the tracer |
+| `look <x> <y> <z> <yaw> <pitch>` | put the camera there and hold it; `free` lets go |
+| `wait <frames>` | let frames render first |
+| `cmd <command>` | a server command (`time set 18000`, `setblock ...`) |
+| `pixel <name> <x> <y> [radius]` | average colour at a point of an earlier picture |
+| `perf` | frame time, GPU and CPU time, hand-off, stages |
+| `info` | position, what you look at, the tracer's state |
+| `gui` | close the pause menu or chat |
+
 ## Vulkan path tracer test (quick, about 2 minutes on the GPU)
 
 For the Vulkan tracer's bugs. Put `vulkan` in a file `.minecraft/tekkitpt-test/run` (or `-Dtekkitpt.test=vulkan`) and start the game. It makes the tracer's test world and checks:
