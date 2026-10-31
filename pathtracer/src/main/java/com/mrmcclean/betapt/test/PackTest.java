@@ -59,7 +59,7 @@ public final class PackTest {
     private PackTest() {}
 
     private static final String WORLD = "TekkitPTTest";
-    private static final int COLS = 10, ROWS = 6, SPACING = 2, FLOOR_Y = 100;
+    private static final int COLS = 12, ROWS = 8, SPACING = 2, FLOOR_Y = 100;
     private boolean armed, quick = true, running, done;
     private int state, ticks, settle;
     private final ArrayDeque<Runnable> steps = new ArrayDeque<>();
@@ -103,6 +103,25 @@ public final class PackTest {
 
     public static boolean running() { return INSTANCE.running; }
     public static String part() { return INSTANCE.perfSection; }
+
+    // ---- how far along: steps done against steps known (parts add their pages as they start, so it can step back a little)
+    private int stepsDone, lastPct = -1;
+    private long lastProgressWrite;
+    public static int percent() { PackTest t = INSTANCE; int total = t.stepsDone + t.steps.size() + t.added.size(); return total == 0 ? 0 : Math.min(99, t.stepsDone * 100 / total); }
+    private void progress(Minecraft mc) {
+        stepsDone++;
+        int pct = percent();
+        long now = System.nanoTime();
+        if (pct == lastPct && now - lastProgressWrite < 5_000_000_000L) return;
+        lastPct = pct; lastProgressWrite = now;
+        double el = (now - startNanos) / 1e9;
+        String eta = pct >= 3 ? String.format(Locale.ROOT, ", about %.0f min left", el / pct * (100 - pct) / 60) : "";
+        String text = String.format(Locale.ROOT, "Path tracer test %d%% - %s - %.0f min%s", pct, perfSection, el / 60, eta);
+        try { org.lwjgl.opengl.Display.setTitle(text); } catch (Throwable ignored) {}
+        File live = new File(mc.gameDir, "tekkitpt-live");
+        if (live.isDirectory()) try { java.nio.file.Files.write(new File(live, "progress.txt").toPath(), (text + "\n").getBytes("UTF-8")); } catch (Exception ignored) {}
+        if (pct % 10 == 0) BetaPT.LOGGER.info("PACKTEST progress: {}", text);
+    }
 
     /** The live probe's autostart: these parts (default the Vulkan check), then the game stays in the test world for commands. */
     public static void armForLive(String parts) {
@@ -168,6 +187,7 @@ public final class PackTest {
             if (settle > 0 || shotName != null) return;
             current = steps.poll();
             if (current == null) { finish(mc); return; }
+            progress(mc);
             inStep = true;
             try { current.run(); }
             catch (Throwable t) { fail("step crashed", t.toString()); BetaPT.LOGGER.error("Pack test step failed", t); }
@@ -273,6 +293,9 @@ public final class PackTest {
         mc.gameSettings.clouds = savedClouds;
         tracer(true);
         perfFlush();
+        try { org.lwjgl.opengl.Display.setTitle("Minecraft 1.12.2"); } catch (Throwable ignored) {}
+        File lv = new File(mc.gameDir, "tekkitpt-live");
+        if (lv.isDirectory()) try { java.nio.file.Files.write(new File(lv, "progress.txt").toPath(), "Path tracer test 100% - done\n".getBytes("UTF-8")); } catch (Exception ignored) {}
         line(String.format(Locale.ROOT, "Done in %.0f s: %d passed, %d failed, %d warnings", (System.nanoTime() - startNanos) / 1e9, pass, fail, warn));
         try { java.nio.file.Files.write(new File(dir, "report.txt").toPath(), report.toString().getBytes("UTF-8")); } catch (Exception ignored) {}
         File live = new File(mc.gameDir, "tekkitpt-live");
@@ -446,12 +469,14 @@ public final class PackTest {
                 }
             });
             double cx = bx + (COLS - 1) * SPACING / 2.0 + 0.5, cz = bz + (ROWS - 1) * SPACING / 2.0 + 0.5;
-            lock(cx, y + 18, cz + 0.01, 180f, 89f); // not straight down: 90 exactly confuses some renderers' culling
+            lock(cx, y + 22, cz + 0.01, 180f, 89f); // not straight down: 90 exactly confuses some renderers' culling
             tracer(false);
-            wait(60); // Minecraft's renderer rebuilds the changed chunks
+            // only the page's chunks rebuilt by Minecraft's renderer (much faster than waiting for it to notice)
+            try { Minecraft.getMinecraft().renderGlobal.markBlockRangeForRenderUpdate(bx - 2, y - 1, bz - 2, bx + COLS * SPACING + 2, y + 4, bz + ROWS * SPACING + 2); } catch (Throwable ignored) {}
+            wait(30);
         });
         vanillaShot("gallery-" + page + "-minecraft", first, n, vanilla, 0);
-        step(() -> { tracer(true); wait(30); });
+        step(() -> { tracer(true); wait(16); });
         step(() -> shot("gallery-" + page + "-traced", img -> compareGallery(page, first, n, vanilla[0], img)));
     }
 
@@ -468,7 +493,7 @@ public final class PackTest {
         return img -> {
             out[0] = img;
             Camera cam = PathTracer.INSTANCE.lastCam;
-            if (cam == null || tries >= 8) return;
+            if (cam == null || tries >= 3) return;
             int sky = 0, seen = 0;
             for (int i = 0; i < n; i++) {
                 int pg = first / (COLS * ROWS);
@@ -481,7 +506,7 @@ public final class PackTest {
             if (seen > 0 && sky * 2 > seen) { // not drawn yet: wait, then the same shot again before anything else
                 // still nothing on the second look: have Minecraft's renderer (Nothirium in Tekkit) rebuild every chunk
                 if (tries == 1) try { Minecraft.getMinecraft().renderGlobal.loadRenderers(); } catch (Throwable ignored) {}
-                wait(40);
+                wait(tries == 0 ? 30 : 60);
                 steps.addFirst(() -> shot(name, vanillaCheck(name, first, n, out, tries + 1)));
             }
         };
@@ -535,6 +560,8 @@ public final class PackTest {
 
     /** Why a traced colour (b) doesn't match Minecraft's (a), or null. Lighting differs, so it's hue and how bright. */
     private static String colourProblem(double[] a, double[] b) {
+        // Minecraft's own picture shows its missing-texture purple there: the block is broken in Minecraft too, nothing to compare
+        if (a[0] > 0.3 && a[2] > 0.3 && a[1] < 0.15 && Math.abs(a[0] - a[2]) < 0.15) return null;
         double la = lum(a), lb = lum(b);
         boolean purple = b[0] > 0.6 && b[2] > 0.6 && b[1] < 0.35 && !(a[0] > 0.6 && a[2] > 0.6 && a[1] < 0.35);
         if (purple) return "purple/black (no texture found) where Minecraft draws " + hex(a);
@@ -942,8 +969,8 @@ public final class PackTest {
             double cx = x0 + (cols - 1) * sp / 2.0 + 0.5, cz = z0 + (rows - 1) * sp / 2.0 + 0.5;
             lock(cx + 7, y + 8, cz + 10, 145f, 38f);
             tracer(false);
-            try { mc.renderGlobal.loadRenderers(); } catch (Throwable ignored) {}
-            wait(240); // Minecraft's renderer (Nothirium) has to build the area from scratch: a few seconds
+            try { mc.renderGlobal.markBlockRangeForRenderUpdate(x0 - 4, y - 1, z0 - 4, x0 + cols * sp + 4, y + 4, z0 + rows * sp + 4); } catch (Throwable ignored) {}
+            wait(90); // Minecraft's renderer rebuilds the area (looked at again below if it hasn't yet)
         });
         vkVanillaShot(x0, z0, y, cols, sp, 0);
         step(() -> { tracer(true); wait(45); });
@@ -1017,8 +1044,8 @@ public final class PackTest {
                 if (skyish(average(img, c[0], c[1], 2))) sky++;
             }
             if (seen > 0 && sky * 2 > seen) {
-                if (tries == 1) try { Minecraft.getMinecraft().renderGlobal.loadRenderers(); } catch (Throwable ignored) {}
-                wait(150);
+                if (tries == 0) try { Minecraft.getMinecraft().renderGlobal.loadRenderers(); } catch (Throwable ignored) {}
+                wait(120);
                 steps.addFirst(() -> shot("vk-blocks-minecraft", vkVanillaCheck(x0, z0, y, cols, sp, tries + 1)));
             }
         };
@@ -1166,6 +1193,28 @@ public final class PackTest {
 
     private static final int EX = 900, EY = FLOOR_Y + 70, EZ = 0;
 
+    /** Minecraft's picture of an entity page; looked at again (up to 3 times) while its floor isn't drawn yet (chunks still building, so mobs are culled too). */
+    private java.util.function.Consumer<BufferedImage> entityVanilla(String name, int n, BufferedImage[] van, int tries) {
+        return img -> {
+            van[0] = img;
+            Camera cam = PathTracer.INSTANCE.lastCam;
+            if (cam == null || tries >= 3) return;
+            int empty = 0, seen = 0;
+            for (int i = 0; i < n; i++) {
+                int[] f = project(cam, EX + (i % ECOLS) * 4 + 2.0, EY - 0.02, EZ + (i / ECOLS) * 4 + 2.0, img.getWidth(), img.getHeight());
+                if (f == null) continue;
+                seen++;
+                double[] c = average(img, f[0], f[1], 2);
+                if (skyish(c) || lum(c) < 0.03 || (c[1] > c[0] + 0.05 && c[1] > c[2] + 0.05)) empty++; // sky, void or the grass far below: not the stone floor
+            }
+            if (seen > 0 && empty * 2 > seen) {
+                if (tries == 0) try { Minecraft.getMinecraft().renderGlobal.loadRenderers(); } catch (Throwable ignored) {}
+                wait(60);
+                steps.addFirst(() -> shot(name + "-minecraft", entityVanilla(name, n, van, tries + 1)));
+            }
+        };
+    }
+
     /** One page of mobs or items: placed, Minecraft's picture, the traced one, each compared and put in a sheet. */
     private void entityPage(String name, int n, java.util.function.Function<WorldServer, List<Object>> place) {
         final List<Object>[] made = new List[1];
@@ -1182,10 +1231,11 @@ public final class PackTest {
             command("time set 6000");
             lock(EX + (ECOLS - 1) * 2 + 0.5, EY + 9, EZ - 7, 0f, 38f);
             tracer(false);
-            wait(60);
+            try { Minecraft.getMinecraft().renderGlobal.markBlockRangeForRenderUpdate(EX - 4, EY - 1, EZ - 4, EX + ECOLS * 4 + 4, EY + 5, EZ + 20); } catch (Throwable ignored) {}
+            wait(30);
         });
-        step(() -> shot(name + "-minecraft", img -> van[0] = img));
-        step(() -> { tracer(true); wait(40); });
+        step(() -> shot(name + "-minecraft", entityVanilla(name, n, van, 0)));
+        step(() -> { tracer(true); wait(20); });
         step(() -> shot(name + "-traced", tr -> {
             Camera cam = PathTracer.INSTANCE.lastCam;
             if (cam == null || van[0] == null) { fail(name, "no pictures"); return; }
@@ -1207,7 +1257,9 @@ public final class PackTest {
                 if (!(o instanceof Entity)) problem = "couldn't be made";
                 else {
                     // mobs are traced from their model boxes: none means Minecraft draws it over the traced world
-                    if (!(o instanceof net.minecraft.entity.item.EntityItem) && EntityCapture.boxesFor(o) == 0) problem = "not traced (no model boxes)";
+                    // the boxes are recorded for the client's copy of the mob (the one made here is the server's)
+                    Entity client = Minecraft.getMinecraft().world == null ? null : Minecraft.getMinecraft().world.getEntityByID(((Entity) o).getEntityId());
+                    if (!(o instanceof net.minecraft.entity.item.EntityItem) && (client == null || EntityCapture.boxesFor(client) == 0)) problem = client == null ? "not on the client (didn't spawn there)" : "not traced (no model boxes)";
                     if (problem == null) {
                         double[] a = average(van[0], c[0], c[1], Math.max(2, half / 5)), b = average(tr, c[0], c[1], Math.max(2, half / 5));
                         if (!skyish(a)) problem = colourProblem(a, b); else unseen++;
