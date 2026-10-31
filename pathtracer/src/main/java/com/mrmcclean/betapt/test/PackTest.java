@@ -103,6 +103,16 @@ public final class PackTest {
 
     public static boolean running() { return INSTANCE.running; }
 
+    /** The live probe's autostart: these parts (default the Vulkan check), then the game stays in the test world for commands. */
+    public static void armForLive(String parts) {
+        PackTest t = INSTANCE;
+        if (t.armed || t.done) return;
+        System.setProperty("tekkitpt.test.only", parts.isEmpty() ? "vulkan" : parts);
+        System.setProperty("tekkitpt.test.stay", "true");
+        t.armed = true; t.quick = true;
+        BetaPT.LOGGER.info("Pack test armed by the live probe ({}): it starts at the title screen and stays in the world", parts.isEmpty() ? "vulkan" : parts);
+    }
+
     // ------------------------------------------------------------------ the driver
 
     @SubscribeEvent
@@ -240,6 +250,13 @@ public final class PackTest {
         tracer(true);
         line(String.format(Locale.ROOT, "Done in %.0f s: %d passed, %d failed, %d warnings", (System.nanoTime() - startNanos) / 1e9, pass, fail, warn));
         try { java.nio.file.Files.write(new File(dir, "report.txt").toPath(), report.toString().getBytes("UTF-8")); } catch (Exception ignored) {}
+        File live = new File(mc.gameDir, "tekkitpt-live");
+        if (live.isDirectory()) try {
+            java.nio.file.Files.write(new File(live, "log.txt").toPath(), String.format(Locale.ROOT, "test done: %d passed, %d failed, %d warnings; report and pictures in %s\n", pass, fail, warn, dir.getAbsolutePath()).getBytes("UTF-8"),
+                    java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
+            java.nio.file.Files.write(new File(live, "report.txt").toPath(), report.toString().getBytes("UTF-8"));
+            for (File f : dir.listFiles()) if (f.getName().startsWith("vk-blocks-compare") || f.getName().endsWith("-flagged.png")) java.nio.file.Files.copy(f.toPath(), new File(live, f.getName()).toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        } catch (Exception ignored) {}
         if (!Boolean.getBoolean("tekkitpt.test.stay")) mc.shutdown(); // in the pack's full quick test this part is the last
     }
 
@@ -896,7 +913,8 @@ public final class PackTest {
             double cx = x0 + (cols - 1) * sp / 2.0 + 0.5, cz = z0 + (rows - 1) * sp / 2.0 + 0.5;
             lock(cx + 7, y + 8, cz + 10, 145f, 38f);
             tracer(false);
-            wait(90);
+            try { mc.renderGlobal.loadRenderers(); } catch (Throwable ignored) {}
+            wait(240); // Minecraft's renderer (Nothirium) has to build the area from scratch: a few seconds
         });
         vkVanillaShot(x0, z0, y, cols, sp, 0);
         step(() -> { tracer(true); wait(45); });
@@ -971,7 +989,7 @@ public final class PackTest {
             }
             if (seen > 0 && sky * 2 > seen) {
                 if (tries == 1) try { Minecraft.getMinecraft().renderGlobal.loadRenderers(); } catch (Throwable ignored) {}
-                wait(40);
+                wait(150);
                 steps.addFirst(() -> shot("vk-blocks-minecraft", vkVanillaCheck(x0, z0, y, cols, sp, tries + 1)));
             }
         };

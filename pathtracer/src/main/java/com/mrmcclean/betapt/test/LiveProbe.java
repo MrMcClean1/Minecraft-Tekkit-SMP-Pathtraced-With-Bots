@@ -1,0 +1,179 @@
+package com.mrmcclean.betapt.test;
+
+import com.mrmcclean.betapt.BetaPT;
+import com.mrmcclean.betapt.render.PathTracer;
+import com.mrmcclean.betapt.render.VkBridge;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.entity.EntityPlayerSP;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.util.ScreenShotHelper;
+import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
+import net.minecraftforge.fml.common.gameevent.TickEvent;
+
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.*;
+
+/**
+ * Remote eyes for working on the tracer: while the folder .minecraft/tekkitpt-live exists, the game reads
+ * commands.txt there (one command a line), runs them in order and deletes the file; answers go to log.txt and
+ * pictures to shot-<name>.png. Nothing happens without that folder.
+ *
+ * Commands:
+ *   shot <name>                 picture of what's on screen now (traced or not, as it is)
+ *   both <name>                 Minecraft's own picture, then the traced one, same view (<name>-minecraft, <name>-traced)
+ *   tracer on|off               switch the tracer
+ *   look <x> <y> <z> <yaw> <pitch>   put the camera there (flying), held until "free"
+ *   free                        let go of the camera
+ *   wait <frames>               let that many frames render first
+ *   cmd <command>               a server command, as an operator (time set 18000, setblock ..., tp ...)
+ *   pixel <name> <x> <y> [r]    average colour around a point of an earlier picture
+ *   perf                        frame time, GPU time, hand-off and stages
+ *   info                        where you are, what you look at, the tracer's state
+ *   gui                         close any open screen (pause menu, chat)
+ *
+ * Autostart: a file tekkitpt-live/autostart makes the game go from the title screen straight into the tracer's test
+ * world, run the test parts named in it (vulkan if it's empty; any of gallery,lights,mobs,menus,keys,presets,vulkan,dims)
+ * and stay there taking commands. The report and the comparison pictures are copied into tekkitpt-live.
+ */
+public final class LiveProbe {
+    public static final LiveProbe INSTANCE = new LiveProbe();
+    private LiveProbe() {}
+
+    private final Deque<String> queue = new ArrayDeque<>();
+    private final Map<String, BufferedImage> shots = new HashMap<>();
+    private int settle, poll;
+    private String shotName; private Runnable afterShot;
+    private boolean locked; private double lx, ly, lz; private float lyaw, lpitch;
+    private double frameSum; private int frames;
+    private boolean autostarted;
+
+    private File dir() { return new File(Minecraft.getMinecraft().gameDir, "tekkitpt-live"); }
+
+    private void log(String s) {
+        BetaPT.LOGGER.info("LIVE {}", s);
+        try { Files.write(new File(dir(), "log.txt").toPath(), (s + "\n").getBytes(StandardCharsets.UTF_8), java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND); } catch (Exception ignored) {}
+    }
+
+    @SubscribeEvent
+    public void tick(TickEvent.ClientTickEvent e) {
+        if (e.phase != TickEvent.Phase.END) return;
+        Minecraft mc = Minecraft.getMinecraft();
+        if (++poll % 10 == 0 && queue.isEmpty()) {
+            File d = dir();
+            if (!d.isDirectory()) return;
+            mc.gameSettings.pauseOnLostFocus = false; // alt-tabbed away, the game keeps running for the commands
+            File c = new File(d, "commands.txt");
+            if (c.isFile()) try {
+                for (String l : Files.readAllLines(c.toPath(), StandardCharsets.UTF_8)) if (!l.trim().isEmpty() && !l.startsWith("#")) queue.add(l.trim());
+                if (!c.delete()) c.renameTo(new File(d, "commands-" + System.currentTimeMillis() + ".done"));
+                log("-- " + queue.size() + " commands");
+            } catch (Exception ex) { log("couldn't read commands.txt: " + ex); }
+        }
+        // autostart: with tekkitpt-live/autostart there, the game goes from the title screen into the test world, runs
+        // the parts named in that file (the Vulkan block check if it's empty) and stays there for commands
+        if (!autostarted && mc.currentScreen != null && (mc.currentScreen.getClass().getSimpleName().contains("MainMenu") || mc.currentScreen.getClass().getName().contains("custommainmenu"))) {
+            autostarted = true;
+            File a = new File(dir(), "autostart");
+            if (a.isFile()) try {
+                PackTest.armForLive(new String(Files.readAllBytes(a.toPath()), StandardCharsets.UTF_8).trim());
+                log("autostart: into the test world");
+            } catch (Exception ex) { log("autostart failed: " + ex); }
+        }
+        if (locked && mc.player != null) { mc.player.setPositionAndRotation(lx, ly, lz, lyaw, lpitch); mc.player.motionX = mc.player.motionY = mc.player.motionZ = 0; }
+        if (settle > 0 || shotName != null) return;
+        while (!queue.isEmpty() && settle == 0 && shotName == null) {
+            String l = queue.poll();
+            try { run(mc, l); } catch (Throwable t) { log("ERROR " + l + ": " + t); }
+        }
+        if (queue.isEmpty() && settle == 0 && shotName == null && poll % 10 == 0 && frames > 0) { /* idle */ }
+    }
+
+    @SubscribeEvent
+    public void render(TickEvent.RenderTickEvent e) {
+        if (e.phase != TickEvent.Phase.END) return;
+        frameSum += PathTracer.INSTANCE.frameMs; frames++;
+        if (settle > 0) { settle--; return; }
+        if (shotName != null) {
+            Minecraft mc = Minecraft.getMinecraft();
+            BufferedImage img = ScreenShotHelper.createScreenshot(mc.displayWidth, mc.displayHeight, mc.getFramebuffer());
+            shots.put(shotName, img);
+            try { ImageIO.write(img, "png", new File(dir(), "shot-" + shotName + ".png")); } catch (Exception ignored) {}
+            log("shot " + shotName + " " + img.getWidth() + "x" + img.getHeight() + " saved as shot-" + shotName + ".png");
+            shotName = null;
+            Runnable r = afterShot; afterShot = null;
+            if (r != null) r.run();
+        }
+    }
+
+    private void run(Minecraft mc, String l) {
+        String[] a = l.split("\\s+");
+        switch (a[0].toLowerCase(Locale.ROOT)) {
+            case "shot": shotName = a.length > 1 ? a[1] : "now"; break;
+            case "both": {
+                String n = a.length > 1 ? a[1] : "view";
+                PathTracer.INSTANCE.enabled = false;
+                settle = 120; // Minecraft's renderer rebuilds the chunks the tracer had been drawing over
+                shotName = n + "-minecraft";
+                afterShot = () -> { PathTracer.INSTANCE.enabled = true; queue.addFirst("shot " + n + "-traced"); queue.addFirst("wait 45"); };
+                break;
+            }
+            case "tracer": PathTracer.INSTANCE.enabled = a.length < 2 || !a[1].equalsIgnoreCase("off"); log("tracer " + (PathTracer.INSTANCE.enabled ? "on" : "off")); break;
+            case "wait": settle = Integer.parseInt(a[1]); break;
+            case "look": {
+                lx = Double.parseDouble(a[1]); ly = Double.parseDouble(a[2]); lz = Double.parseDouble(a[3]);
+                lyaw = a.length > 4 ? Float.parseFloat(a[4]) : 0; lpitch = a.length > 5 ? Float.parseFloat(a[5]) : 0;
+                locked = true;
+                server(sv -> { net.minecraft.entity.player.EntityPlayerMP p = sv.getPlayerList().getPlayers().get(0);
+                    p.capabilities.allowFlying = true; p.capabilities.isFlying = true; p.sendPlayerAbilities(); p.connection.setPlayerLocation(lx, ly, lz, lyaw, lpitch); });
+                settle = 20;
+                log("camera at " + l.substring(5));
+                break;
+            }
+            case "free": locked = false; log("camera free"); break;
+            case "cmd": {
+                String c = l.substring(4).trim();
+                server(sv -> sv.getCommandManager().executeCommand(sv, c));
+                log("ran /" + c);
+                settle = 5;
+                break;
+            }
+            case "pixel": {
+                BufferedImage img = shots.get(a[1]);
+                if (img == null) { log("no picture " + a[1]); break; }
+                int x = Integer.parseInt(a[2]), y = Integer.parseInt(a[3]), r = a.length > 4 ? Integer.parseInt(a[4]) : 2;
+                long sr = 0, sg = 0, sb = 0, n = 0;
+                for (int yy = Math.max(0, y - r); yy <= Math.min(img.getHeight() - 1, y + r); yy++)
+                    for (int xx = Math.max(0, x - r); xx <= Math.min(img.getWidth() - 1, x + r); xx++) { int c = img.getRGB(xx, yy); sr += c >> 16 & 255; sg += c >> 8 & 255; sb += c & 255; n++; }
+                log(String.format(Locale.ROOT, "pixel %s %d,%d: #%02X%02X%02X", a[1], x, y, sr / Math.max(1, n), sg / Math.max(1, n), sb / Math.max(1, n)));
+                break;
+            }
+            case "perf": {
+                PathTracer pt = PathTracer.INSTANCE;
+                log(String.format(Locale.ROOT, "perf: %.1f ms a frame over %d frames, %s, Vulkan %.2f ms GPU %.2f ms CPU (send %.2f, trace call %.2f), hand-off %s, stages %s",
+                        frameSum / Math.max(1, frames), frames, pt.vkActive ? "Vulkan" : "OpenGL", VkBridge.liveGpuMs, VkBridge.liveCpuMs, VkBridge.liveSendMs, VkBridge.liveTraceCallMs, VkBridge.syncMode(), pt.stageSummary()));
+                frameSum = 0; frames = 0;
+                break;
+            }
+            case "info": {
+                EntityPlayerSP p = mc.player;
+                String look = mc.objectMouseOver == null ? "nothing" : mc.objectMouseOver.typeOfHit == net.minecraft.util.math.RayTraceResult.Type.BLOCK
+                        ? mc.world.getBlockState(mc.objectMouseOver.getBlockPos()) + " at " + mc.objectMouseOver.getBlockPos() : String.valueOf(mc.objectMouseOver.entityHit);
+                log(p == null ? "not in a world" : String.format(Locale.ROOT, "at %.1f %.1f %.1f yaw %.0f pitch %.0f dim %d, looking at %s; tracer %s (%s), window %dx%d",
+                        p.posX, p.posY, p.posZ, p.rotationYaw, p.rotationPitch, p.dimension, look, PathTracer.INSTANCE.enabled ? "on" : "off", PathTracer.INSTANCE.vkActive ? "Vulkan" : "OpenGL", mc.displayWidth, mc.displayHeight));
+                break;
+            }
+            case "gui": mc.displayGuiScreen(null); mc.setIngameFocus(); log("screen closed"); break;
+            default: log("unknown command: " + l);
+        }
+    }
+
+    private void server(java.util.function.Consumer<MinecraftServer> job) {
+        MinecraftServer sv = Minecraft.getMinecraft().getIntegratedServer();
+        if (sv == null) { log("no single-player server (commands need a single-player world)"); return; }
+        try { sv.addScheduledTask(() -> job.accept(sv)).get(); } catch (Exception ex) { log("server: " + ex); }
+    }
+}
