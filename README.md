@@ -56,8 +56,8 @@ The bots understand orders, item requests, team-ups, trades and questions. The f
 Each mod is its own Gradle project (RetroFuturaGradle):
 
 ```
-cd pathtracer && ./gradlew build     # build/libs/tekkitpt-0.1.0.jar
-cd bots && ./gradlew build           # build/libs/tekkitbots-0.1.0.jar
+cd pathtracer && ./gradlew build     # build/libs/tekkitpt-2.0.0.jar
+cd bots && ./gradlew build           # build/libs/tekkitbots-2.0.0.jar
 cd betasurvival && ./gradlew build   # build/libs/betasurvival-1.0.1.jar
 ```
 

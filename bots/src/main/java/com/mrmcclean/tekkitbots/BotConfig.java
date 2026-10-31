@@ -118,6 +118,7 @@ public final class BotConfig {
     // protection
     public static boolean protectClaims = true;
     public static boolean protectPlayerBuilds = true; // bots never break or take from what someone else placed
+    public static boolean learnChores = true;          // offer to keep a stack ready of what a player keeps asking for
     public static boolean allowGrief = false;          // true: nothing outside claims is protected (bots and players)
     public static boolean playerGriefProtection = false; // true: players can't break blocks a non-teammate placed, even outside claims
     public static String othersChests = "team", othersMachines = "team"; // never | team | anyone: bots using chests and machines other players placed
@@ -241,6 +242,7 @@ public final class BotConfig {
 
         protectClaims = cfg.getBoolean("protectClaims", p, protectClaims, "Only a faction (and its allies) builds in its claims.");
         protectPlayerBuilds = cfg.getBoolean("protectPlayerBuilds", p, protectPlayerBuilds, "Bots never break or take from blocks other players placed.");
+        learnChores = cfg.getBoolean("learnChores", "behaviour", learnChores, "Bots notice what a player keeps asking for (3 times) and offer to keep a stack ready (\"keep me stocked\").");
         allowGrief = cfg.getBoolean("allowGrief", p, allowGrief, "Grief allowed: outside claims, bots may break and take what other players placed (protectPlayerBuilds and playerGriefProtection are ignored). Claims still hold.");
         playerGriefProtection = cfg.getBoolean("playerGriefProtection", p, playerGriefProtection, "Players can't break blocks someone outside their faction placed, even outside claims (operators in creative can).");
         othersChests = cfg.getString("othersChests", p, othersChests, "Bots open chests other players placed: never, team (their faction and allies' placements) or anyone.", new String[]{"never", "team", "anyone"});

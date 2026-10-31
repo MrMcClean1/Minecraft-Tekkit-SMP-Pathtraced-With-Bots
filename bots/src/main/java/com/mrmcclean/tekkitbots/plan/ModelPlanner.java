@@ -66,6 +66,7 @@ public final class ModelPlanner {
             JsonObject o = new JsonParser().parse(j).getAsJsonObject();
             int pick = o.get("pick").getAsInt() - 1;
             if (pick < 0 || pick >= opts.size()) return;
+            b.planAnswers++;
             Option op = opts.get(pick);
             String why = o.has("why") ? o.get("why").getAsString() : "";
             String move = o.has("move") ? o.get("move").getAsString() : "normal";

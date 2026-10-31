@@ -8,8 +8,8 @@ Get the jars from the GitHub release, or build them (see the main README). Then 
 
 | Jar | Side | What it is |
 |---|---|---|
-| `tekkitpt-0.1.0.jar` | client | Tekkit Path Tracer: path-traced lighting, shadows and reflections (Vulkan ray tracing or OpenGL 4.3 compute) |
-| `tekkitbots-0.1.0.jar` | server (and single player) | Tekkit Bots: AI players |
+| `tekkitpt-2.0.0.jar` | client | Tekkit Path Tracer: path-traced lighting, shadows and reflections (Vulkan ray tracing or OpenGL 4.3 compute) |
+| `tekkitbots-2.0.0.jar` | server (and single player) | Tekkit Bots: AI players |
 | `betasurvival-1.0.1.jar` | both | Beta 1.7.3 survival rules: no sprinting, no hunger, food heals at once |
 
 Optional extras:
@@ -39,17 +39,45 @@ Pack configs that the path tracer needs changed, already done in the MultiMC ins
 - `config/renderlib.cfg`: `opengldebugoutput enabled=false`
 - `config/entityculling.json`: `openglBasedCulling=false`
 
-## Keys (path tracer)
+## Keys
+
+No two mods share a key in this pack (except ones that only work in different places, like JEI's keys in menus and the same letters in the world). New instances fix this by themselves at the first title screen. For an instance made before 2.0.0, close the game and run this once (it keeps a copy of the old `options.txt`, and only moves keys still on their old defaults):
+
+```
+python tools/keybinds.py "%USERPROFILE%\Desktop\MultiMC\instances\TekkitSMP\.minecraft\options.txt"
+```
+
+Our mods:
 
 | Key | Action |
 |---|---|
-| F7 | Path tracer on/off |
-| Home | View |
-| F9 | Denoiser |
-| F10 | Look |
-| F4 | Presets |
+| H | Bot menu (tap), quick order wheel (hold, move the mouse to an order, let go) |
+| J | Quest book |
+| Y | Music player |
+| F6 | Path tracer on/off |
+| F12 | Path tracer view |
+| End | Path tracer denoiser |
+| F10 | Path tracer look |
+| Insert | Path tracer presets |
 
-Keys another mod already uses move to free ones at first start. A chat message says which. In Tekkit SMP that's F6, F12, End, F10 and Insert.
+Moved from other mods' defaults so nothing fights:
+
+| Key | Action | Was |
+|---|---|---|
+| B | Baubles (alone now) | also the bot menu and a narrator toggle (Ctrl+B still toggles the narrator) |
+| Middle click | Inventory Tweaks sort (R is JEI's recipe key) | R |
+| click the search box | JEI search | F (F swaps the hovered item to your off hand) |
+| [ and ] | Thaumcraft caster focus, goggles lens | F, J |
+| P | Galacticraft spaceship inventory | F |
+| = and - | Minimap zoom, full screen | Z, X |
+| Delete | Minimap waypoint | N |
+| Alt + arrow keys, Alt + Right Shift | Railcraft train: faster, slower, reverse, whistle; mode | Alt + . , / N M (Left Alt alone is Chisels & Bits' mode) |
+| numpad . | Railcraft cart bed | Down |
+| Caps Lock, F8 | Jetpack toggle and mode switch | V, M |
+| ; ` \\ Right Alt | Hub expand, side inventory, Translocators crafting grid, the "ALT Key" binding | X, C, C, Left Alt |
+| numpad 8, 5, 9, 7 | The other music player mod's keys (WAILA has numpad 1-4 and 0) | numpad 1-4 |
+
+`python tools/keybinds.py --check` lists any clash (after adding mods, say).
 
 Settings: Options > Video Settings > Path Tracer...
 

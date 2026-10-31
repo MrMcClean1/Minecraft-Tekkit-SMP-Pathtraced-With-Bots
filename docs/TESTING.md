@@ -2,25 +2,32 @@
 
 Each mod has an in-game test that builds a world, checks itself and writes a report. Use these after updating the pack or the mods.
 
-## Full quick test (everything, about 20 minutes)
+## Full quick test (everything in one run)
 
-One run checks the bots, Beta Survival and Beta combat. Add these JVM arguments to the TekkitSMP instance in MultiMC (Edit > Settings > Java > JVM arguments), start the game, and leave it:
+One run checks the whole pack: the path tracer, Distant Horizons behind it, Pack Music, the bots (with the bot menu, machine loading, /craft and the model planner when Ollama is running), Beta Survival and Beta combat. Start it either way:
+
+- Make an empty file `.minecraft/tekkitsmp-test/run` in the TekkitSMP instance and start the game. The file is used up, so the next start is normal.
+- Or add `-Dtekkitsmp.test=quick` to the instance's JVM arguments (Edit > Settings > Java), and take it out afterwards.
+
+Leave the game alone while it runs. In order:
+
+1. Pack Music checks itself at the title screen (tracks found, play, pause, play again, skip, volume, a track switched off for one place, the settings file) and puts your settings back.
+2. The bot test (a fresh survival world, every section), with Beta Survival's and Beta combat's checks when that world starts, then back to the title screen.
+3. The path tracer's quick test (its own creative world: start-up, a few blocks per mod, lights, mobs, menus, every key pair for clashes, presets, dimensions, and Distant Horizons drawing behind the tracer).
+4. The game closes.
+
+The bots go first: a world made after the tracer's flat test world came out with different terrain, and two portal checks failed there.
+
+Then:
 
 ```
--Dtekkitbots.test=quick -Dbetasurvival.selftest=true
+python tools/test-summary.py "%USERPROFILE%\Desktop\MultiMC\instances\TekkitSMP\.minecraft\logs\latest.log"
 ```
 
-The game makes the `TekkitBotsTest` world, runs every bot section (Recovery, Learning, Machines and Extras included), runs the Beta Survival and Beta combat checks on a stand-in player when the world starts, and closes when it's done. Then:
+It prints each part's passes and failures (and anything skipped, like the model check with Ollama off) and exits 1 if anything failed or didn't finish. Each part also writes its own report (`tekkitpt-test/` and `tekkitbots-test/`).
 
-```
-python tools/test-summary.py "C:\path\to\MultiMC\instances\TekkitSMP\.minecraft\logs\latest.log"
-```
+Outside this run:
 
-It prints each part's passes, every failure, and exits 1 if anything failed. Take the JVM arguments out again afterwards.
-
-Two more, outside this run:
-
-- **Path tracer:** `-Dtekkitpt.test=quick` (its own run, below; it needs the GPU).
 - **Model prompts:** `tools/modelcheck` against a running Ollama (`ModelCheck2`, see its README), about a minute on a GPU.
 
 What the newer bot sections check:

@@ -24,7 +24,11 @@ final class SelfTest {
         BetaSurvival.LOG.info("Self test: {} {}", ok ? "PASS" : "FAIL", what);
     }
 
+    private static boolean ran;
+
     static void run(MinecraftServer server, BetaSurvival mod) {
+        if (ran) return; // once a game (the full test opens more than one world)
+        ran = true;
         WorldServer w = server.getWorld(0);
         FakePlayer p = new FakePlayer(w, new GameProfile(UUID.randomUUID(), "BetaSurvivalTest"));
         p.setPosition(0, 100, 0);

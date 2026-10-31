@@ -51,6 +51,27 @@ localmodel {
 }
 ```
 
+## The model on another PC (worked example)
+
+The smartest setup for a Pi server: the Pi runs Minecraft, your gaming PC runs the model, and the bots on the Pi ask the PC over your network.
+
+On the PC (Windows):
+
+1. Install Ollama, then in PowerShell: `ollama pull bonsai-2:9b`
+2. Let other machines reach it: `setx OLLAMA_HOST 0.0.0.0`, then quit Ollama from the tray and start it again.
+3. Allow it through the firewall once: `New-NetFirewallRule -DisplayName "Ollama" -Direction Inbound -Protocol TCP -LocalPort 11434 -Action Allow` (PowerShell as administrator).
+4. Find the PC's address: `ipconfig` (the IPv4 address, say 192.0.2.50). Give the PC a fixed address in your router so it doesn't change.
+
+On the Pi, in `config/tekkitbots.cfg`, `servermodel` section:
+
+    S:url=http://192.0.2.50:11434
+    S:model=bonsai-2:9b
+    B:enabled=true
+
+Or while the server runs: `/bot model use bonsai-2:9b http://192.0.2.50:11434`. Check from the Pi with `curl http://192.0.2.50:11434/api/tags`.
+
+When the PC is off or asleep, the bots notice the model isn't answering and use their scripted chat and fixed priorities until it's back. The same works for LM Studio (`api=openai`, port 1234) and for a single-player game pointing at another machine.
+
 ## All the settings
 
 | Setting | Default | |

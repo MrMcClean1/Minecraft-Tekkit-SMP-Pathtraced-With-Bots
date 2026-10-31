@@ -20,8 +20,14 @@ public final class DistantHorizonsBridge {
     private DistantHorizonsBridge() {}
     private static Boolean present;
     private static Method head, tail;
-    private static boolean failed;
+    private static boolean failed, loggedCause;
+    private static int failsInARow;
     public static String mode = System.getProperty("betapt.dhMode", "far");
+
+    /** For the pack test: mode, hooks and failures. */
+    public static String status() {
+        return "mode " + mode + ", hooks " + (head != null || tail != null ? "found" : "not looked up yet") + (failed ? ", stopped after repeated failures" : failsInARow > 0 ? ", failing " + failsInARow + " frames" : "");
+    }
 
     public static boolean active() {
         if (present == null) present = Loader.isModLoaded("distanthorizons");
@@ -46,6 +52,7 @@ public final class DistantHorizonsBridge {
 
     /** DH's part of renderBlockLayer for this layer. */
     public static void render(RenderGlobal rg, BlockRenderLayer layer, double partial, int pass, Entity view) {
+        if (failed) return;
         try {
             if (head == null && tail == null) {
                 for (Method m : RenderGlobal.class.getDeclaredMethods()) {
@@ -59,9 +66,16 @@ public final class DistantHorizonsBridge {
             }
             if (head != null) head.invoke(rg, layer, partial, pass, view, new CallbackInfoReturnable<Integer>("renderBlockLayer", true, 0));
             if (tail != null) tail.invoke(rg, layer, partial, pass, view, new CallbackInfoReturnable<Integer>("renderBlockLayer", true, 0));
+            failsInARow = 0;
         } catch (Throwable e) {
-            failed = true;
-            com.mrmcclean.betapt.BetaPT.LOGGER.warn("Distant Horizons far terrain stopped while path tracing: {}", e.toString());
+            // DH isn't ready for the first frames after joining a world: skip the frame, try again, and only give
+            // up when it keeps failing (a few seconds' worth of frames)
+            Throwable c = e instanceof java.lang.reflect.InvocationTargetException && e.getCause() != null ? e.getCause() : e;
+            if (!loggedCause) { loggedCause = true; com.mrmcclean.betapt.BetaPT.LOGGER.warn("Distant Horizons far terrain skipped a frame while path tracing (trying again)", c); }
+            if (++failsInARow > 600) {
+                failed = true;
+                com.mrmcclean.betapt.BetaPT.LOGGER.warn("Distant Horizons far terrain stopped while path tracing: {}", c.toString());
+            }
         }
     }
 }

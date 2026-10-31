@@ -86,6 +86,9 @@ public final class PackTest {
             t.armed = true;
             try { t.quick = !new String(java.nio.file.Files.readAllBytes(run.toPath())).trim().equalsIgnoreCase("full"); } catch (Exception ignored) {}
             if (!run.delete()) run.renameTo(new File(run.getParentFile(), "run-" + System.currentTimeMillis() + ".used"));
+        } else if (!System.getProperty("tekkitsmp.test", "").isEmpty() || new File(new File(mc.gameDir, "tekkitsmp-test"), "run").isFile()) {
+            if (System.getProperty("tekkitsmp.test", "").isEmpty()) System.setProperty("tekkitsmp.test", "quick");
+            t.armed = true; t.quick = true; // the pack's full quick test: after the bots' part
         } else if (BetaPTConfig.modtest) {
             t.armed = true;
             t.quick = BetaPTConfig.modtestQuick;
@@ -106,6 +109,8 @@ public final class PackTest {
         if (state == 0) {
             GuiScreen s = mc.currentScreen;
             if (s == null || !(s.getClass().getSimpleName().contains("MainMenu") || s.getClass().getName().contains("custommainmenu"))) return;
+            // the pack's full quick test: the bots' part goes first, then this one
+            if (!System.getProperty("tekkitsmp.test", "").isEmpty() && net.minecraftforge.fml.common.Loader.isModLoaded("tekkitbots") && !Boolean.getBoolean("tekkitsmp.test.botsDone")) return;
             state = 1;
             running = true;
             startNanos = System.nanoTime();
@@ -231,7 +236,7 @@ public final class PackTest {
         tracer(true);
         line(String.format(Locale.ROOT, "Done in %.0f s: %d passed, %d failed, %d warnings", (System.nanoTime() - startNanos) / 1e9, pass, fail, warn));
         try { java.nio.file.Files.write(new File(dir, "report.txt").toPath(), report.toString().getBytes("UTF-8")); } catch (Exception ignored) {}
-        if (!Boolean.getBoolean("tekkitpt.test.stay")) mc.shutdown();
+        if (!Boolean.getBoolean("tekkitpt.test.stay")) mc.shutdown(); // in the pack's full quick test this part is the last
     }
 
     // ------------------------------------------------------------------ the parts
@@ -252,7 +257,11 @@ public final class PackTest {
         if (only.isEmpty() || only.contains("keys")) step(this::keys);
         if (only.isEmpty() || only.contains("presets")) presets();
         if (only.isEmpty() || only.contains("dims")) dimensions(mc);
-        step(() -> { tracer(true); line(""); });
+        step(() -> {
+            if (net.minecraftforge.fml.common.Loader.isModLoaded("distanthorizons"))
+                check(com.mrmcclean.betapt.compat.DistantHorizonsBridge.active(), "Distant Horizons far terrain behind the tracer", com.mrmcclean.betapt.compat.DistantHorizonsBridge.status());
+            tracer(true); line("");
+        });
     }
 
     // ---- start-up
@@ -718,10 +727,29 @@ public final class PackTest {
             List<String> clash = new ArrayList<>();
             for (net.minecraft.client.settings.KeyBinding o : mc.gameSettings.keyBindings)
                 if (o != k && o.getKeyCode() == k.getKeyCode() && k.getKeyCode() != 0 && o.getKeyModifier() == k.getKeyModifier()) clash.add(o.getKeyDescription());
-            String keyName = org.lwjgl.input.Keyboard.getKeyName(k.getKeyCode());
+            String keyName = k.getDisplayName();
             if (clash.isEmpty()) pass("key " + k.getKeyDescription(), keyName);
             else warn("key " + k.getKeyDescription(), keyName + " is also " + clash + " (change one in Options > Controls)");
         }
+        // the pack's own keys (bots, music) and every other clash: two keys that work in the same place on one key
+        java.util.Set<String> ours = new java.util.HashSet<>(java.util.Arrays.asList("Tekkit Bots", "Pack Music", "Path Tracer"));
+        net.minecraft.client.settings.KeyBinding[] all = mc.gameSettings.keyBindings;
+        int others = 0;
+        java.lang.reflect.Method shared = null; // Tekkit Bots' list of keys that share on purpose (menus vs world, mounts)
+        try { shared = Class.forName("com.mrmcclean.tekkitbots.client.PackKeys").getMethod("sharedOnPurpose", net.minecraft.client.settings.KeyBinding.class, net.minecraft.client.settings.KeyBinding.class); } catch (Throwable ignored) {}
+        for (int i = 0; i < all.length; i++) for (int j = i + 1; j < all.length; j++) {
+            net.minecraft.client.settings.KeyBinding a = all[i], b = all[j];
+            if (a.getKeyCode() == 0 || !a.conflicts(b)) continue;
+            // Forge counts a key bound to Ctrl/Shift/Alt itself as clashing with every Ctrl+/Shift+/Alt+ key: not a real clash
+            java.util.Set<Integer> mods = new java.util.HashSet<>(java.util.Arrays.asList(29, 157, 42, 54, 56, 184));
+            if ((mods.contains(a.getKeyCode()) && b.getKeyModifier() != net.minecraftforge.client.settings.KeyModifier.NONE)
+                    || (mods.contains(b.getKeyCode()) && a.getKeyModifier() != net.minecraftforge.client.settings.KeyModifier.NONE)) continue;
+            try { if (shared != null && (Boolean) shared.invoke(null, a, b)) continue; } catch (Throwable ignored) {}
+            String what = a.getKeyDescription() + " and " + b.getKeyDescription() + " on " + a.getDisplayName();
+            if (ours.contains(a.getKeyCategory()) || ours.contains(b.getKeyCategory())) { others++; fail("keys clash", what); }
+            else { others++; warn("other mods' keys clash", what + " (python tools/keybinds.py moves these)"); }
+        }
+        if (others == 0) pass("no two keys clash", all.length + " keys");
     }
 
     // ---- presets

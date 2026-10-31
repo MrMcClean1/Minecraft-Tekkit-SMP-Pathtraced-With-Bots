@@ -27,7 +27,7 @@ import org.lwjgl.input.Keyboard;
  * skip, volume, shuffle and the gap between tracks are on the music screen (Y, or the Music button on the title and
  * pause screens). Records in jukeboxes play as normal.
  */
-@Mod(modid = PackMusic.MOD_ID, name = "Pack Music", version = "1.0.0", clientSideOnly = true, acceptableRemoteVersions = "*")
+@Mod(modid = PackMusic.MOD_ID, name = "Pack Music", version = "2.0.0", clientSideOnly = true, acceptableRemoteVersions = "*")
 public class PackMusic {
     public static final String MOD_ID = "packmusic";
     public static final Logger LOG = LogManager.getLogger("Pack Music");
@@ -48,7 +48,10 @@ public class PackMusic {
 
     @SubscribeEvent
     public void tick(TickEvent.ClientTickEvent e) {
-        if (e.phase == TickEvent.Phase.END) Player.INSTANCE.tick(Minecraft.getMinecraft());
+        if (e.phase != TickEvent.Phase.END) return;
+        Minecraft mc = Minecraft.getMinecraft();
+        if (!SelfTest.done && mc.currentScreen != null && (mc.currentScreen.getClass().getSimpleName().contains("MainMenu") || mc.currentScreen.getClass().getName().contains("custommainmenu")) && SelfTest.wanted(mc)) SelfTest.run(mc);
+        Player.INSTANCE.tick(mc);
     }
 
     @SubscribeEvent
@@ -69,6 +72,9 @@ public class PackMusic {
 
     @SubscribeEvent
     public void guiInit(GuiScreenEvent.InitGuiEvent.Post e) {
+        // the self test runs as the title screen opens, before another test can leave it on the next tick
+        Minecraft mc = Minecraft.getMinecraft();
+        if (!SelfTest.done && (e.getGui().getClass().getSimpleName().contains("MainMenu") || e.getGui().getClass().getName().contains("custommainmenu")) && SelfTest.wanted(mc)) SelfTest.run(mc);
         if (e.getGui() instanceof GuiMainMenu) e.getButtonList().add(new GuiButton(BUTTON_ID, 2, 2, 60, 20, "Music"));
         else if (e.getGui() instanceof GuiIngameMenu) e.getButtonList().add(new GuiButton(BUTTON_ID, e.getGui().width - 62, 2, 60, 20, "Music"));
     }

@@ -25,7 +25,7 @@ import org.apache.logging.log4j.Logger;
  * config/betasurvival.cfg (or Mods > Beta Survival > Config). On a server the server's settings decide; install the
  * mod on clients too so the food bar is hidden and sprinting doesn't flicker.
  */
-@Mod(modid = BetaSurvival.MOD_ID, name = "Beta Survival", version = "1.1.0", acceptableRemoteVersions = "*")
+@Mod(modid = BetaSurvival.MOD_ID, name = "Beta Survival", version = "2.0.0", acceptableRemoteVersions = "*")
 public class BetaSurvival {
     public static final String MOD_ID = "betasurvival";
     public static final Logger LOG = LogManager.getLogger("Beta Survival");

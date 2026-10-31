@@ -266,6 +266,12 @@ public final class Chat {
         if (has(t, "you can swear", "swearing is fine", "i don't mind swearing", "i dont mind swearing")) { Talk.noSwearing.remove(who); v.say(pick(b, "Ha, alright.", "Noted.")); return; }
         // standing chores: "haul ore home", "keep mining", "keep chopping wood"; "stop the chores"
         if (has(t, "stop the chore", "stop your chore", "no more chores", "stop hauling", "stop that chore", "forget the chores", "forget my routines")) { b.chores.clear(); v.say(pick(b, "Okay, no more chores.", "Chores stopped.")); return; }
+        if (b.offeredStock != null && who.equals(b.offeredStockTo) && has(t, "keep me stocked", "keep some ready", "stock me up", "yes keep", "keep it stocked")) {
+            b.chores.put("stock|" + b.offeredStock + "|" + who, 16);
+            b.talk.diary("keeping " + b.offeredStock + " ready for " + from.getName());
+            b.offeredStock = null;
+            v.say(pick(b, "Will do. I'll keep a stack ready.", "Sure, I'll keep some on hand for you.")); return;
+        }
         if (has(t, "haul ore", "haul the ore", "bring ore home", "bring the ore home", "bring ores home", "put the ore in the chest", "keep the chest stocked", "haul ores", "haul it home")) {
             b.chores.put("haul", 1); v.say(b.memory.place("chest", b.dim()) == null ? "Sure, once I know where my chest is." : pick(b, "Will do: ore goes in the chest.", "I'll keep hauling it home.")); return;
         }
@@ -412,7 +418,15 @@ public final class Chat {
                 v.reply(from, "give", o.count + " " + w.name());
                 return;
             }
-            if (!w.example.isEmpty() && !BotManager.INSTANCE.isBot(from)) b.experience.wasAsked(who, w.example.getItem().getRegistryName() + ":" + w.example.getMetadata());
+            if (!w.example.isEmpty() && !BotManager.INSTANCE.isBot(from)) {
+                String spec = w.example.getItem().getRegistryName() + ":" + w.example.getMetadata();
+                b.experience.wasAsked(who, spec);
+                // learned chores: the third time a player asks for the same thing, offer to keep some ready
+                if (com.mrmcclean.tekkitbots.BotConfig.learnChores && spec.equals(b.experience.favourite(who)) && !b.chores.containsKey("stock|" + spec + "|" + who) && !spec.equals(b.offeredStock)) {
+                    b.offeredStock = spec; b.offeredStockTo = who;
+                    say(b, "You keep asking me for " + w.name() + ". Want me to keep some ready for you? Say \"keep me stocked\".", true, from);
+                }
+            }
             Bot.Order o = new Bot.Order(Bot.Order.Kind.OBTAIN, forWho); o.want = w; o.count = n; o.deliver = deliver;
             order(b, o);
             v.reply(from, "obtain", n + " " + w.name());

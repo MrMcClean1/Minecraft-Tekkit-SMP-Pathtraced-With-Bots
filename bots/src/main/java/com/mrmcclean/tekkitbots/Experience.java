@@ -42,6 +42,10 @@ public final class Experience {
             double avg = (double) s.ticks / s.ok;
             f *= Math.max(0.5, Math.min(3, avg / estimatedTicks));
         }
+        // a little optimism for ways it has hardly tried, so one bad try doesn't rule a way out for good (a bandit's
+        // exploration bonus: fades as the tries add up)
+        int n = s.ok + s.failed;
+        f *= 1 - 0.25 / Math.sqrt(1 + n);
         return Math.max(0.5, Math.min(8, f));
     }
 

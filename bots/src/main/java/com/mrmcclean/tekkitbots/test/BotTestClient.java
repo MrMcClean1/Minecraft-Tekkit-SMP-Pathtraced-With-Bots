@@ -18,11 +18,20 @@ import java.io.File;
 public final class BotTestClient {
     public static final BotTestClient INSTANCE = new BotTestClient();
     public static final String WORLD = "TekkitBotsTest";
-    private boolean armed, started;
+    private boolean armed, started, chained;
 
     public static void install() {
         net.minecraftforge.common.MinecraftForge.EVENT_BUS.register(INSTANCE);
-        TekkitBots.clientQuit = () -> Minecraft.getMinecraft().shutdown();
+        // in the pack's full quick test the path tracer's part comes next: back to the title screen instead of closing
+        TekkitBots.clientQuit = () -> {
+            Minecraft m = Minecraft.getMinecraft();
+            if (!INSTANCE.chained || !net.minecraftforge.fml.common.Loader.isModLoaded("tekkitpt")) { m.shutdown(); return; }
+            m.addScheduledTask(() -> {
+                if (m.world != null) { m.world.sendQuittingDisconnectingPacket(); m.loadWorld(null); }
+                m.displayGuiScreen(new net.minecraft.client.gui.GuiMainMenu());
+                System.setProperty("tekkitsmp.test.botsDone", "true");
+            });
+        };
         Minecraft mc = Minecraft.getMinecraft();
         BotTest.clientOpenBook = json -> mc.addScheduledTask(() -> { if (mc.currentScreen != null) mc.displayGuiScreen(null); com.mrmcclean.tekkitbots.client.GuiQuestBook.show(json); });
         BotTest.clientBookOpen = () -> mc.currentScreen instanceof com.mrmcclean.tekkitbots.client.GuiQuestBook;
@@ -30,7 +39,9 @@ public final class BotTestClient {
             try { javax.imageio.ImageIO.write(net.minecraft.util.ScreenShotHelper.createScreenshot(mc.displayWidth, mc.displayHeight, mc.getFramebuffer()), "png", f); }
             catch (Throwable t) { TekkitBots.LOG.warn("screenshot failed", t); }
         });
-        BotTest.clientClose = () -> mc.addScheduledTask(() -> { if (mc.currentScreen instanceof com.mrmcclean.tekkitbots.client.GuiQuestBook) mc.displayGuiScreen(null); });
+        BotTest.clientClose = () -> mc.addScheduledTask(() -> { if (mc.currentScreen instanceof com.mrmcclean.tekkitbots.client.GuiQuestBook || mc.currentScreen instanceof com.mrmcclean.tekkitbots.client.GuiBotMenu) mc.displayGuiScreen(null); });
+        BotTest.clientOpenMenu = com.mrmcclean.tekkitbots.client.GuiBotMenu::openForTest;
+        BotTest.clientMenuShown = com.mrmcclean.tekkitbots.client.GuiBotMenu::shownForTest;
         arm();
     }
 
@@ -38,6 +49,15 @@ public final class BotTestClient {
         Minecraft mc = Minecraft.getMinecraft();
         String prop = System.getProperty("tekkitbots.test", "");
         File run = new File(new File(mc.gameDir, "tekkitbots-test"), "run");
+        // the pack's full quick test (-Dtekkitsmp.test=quick or the file .minecraft/tekkitsmp-test/run): the bots go
+        // first (Beta Survival checks itself when their world starts), then the path tracer's part, which closes the game
+        File all = new File(new File(mc.gameDir, "tekkitsmp-test"), "run");
+        if (!System.getProperty("tekkitsmp.test", "").isEmpty() || all.isFile()) {
+            if (System.getProperty("tekkitsmp.test", "").isEmpty()) System.setProperty("tekkitsmp.test", "quick");
+            if (prop.isEmpty()) { prop = "quick"; System.setProperty("tekkitbots.test", "quick"); }
+            System.setProperty("betasurvival.selftest", "true");
+            INSTANCE.chained = true;
+        }
         if (!prop.isEmpty() && !prop.equals("false")) INSTANCE.armed = true;
         else if (run.isFile()) {
             INSTANCE.armed = true;
@@ -58,6 +78,7 @@ public final class BotTestClient {
         GuiScreen s = mc.currentScreen;
         if (s == null || !(s.getClass().getSimpleName().contains("MainMenu") || s.getClass().getName().contains("custommainmenu"))) return;
         started = true;
+        if (chained) { File all = new File(new File(mc.gameDir, "tekkitsmp-test"), "run"); if (all.isFile() && !all.delete()) all.renameTo(new File(all.getParentFile(), "run-" + System.currentTimeMillis() + ".used")); }
         mc.gameSettings.pauseOnLostFocus = false;
         BotTest.deleteDir(new File(new File(mc.gameDir, "saves"), WORLD));
         WorldSettings ws = new WorldSettings(20251026L, GameType.SURVIVAL, true, false, WorldType.DEFAULT);

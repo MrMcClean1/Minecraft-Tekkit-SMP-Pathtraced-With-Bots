@@ -90,7 +90,7 @@ public final class Bot {
     public com.mrmcclean.tekkitbots.act.Recover.Death lastDeath;
     /** The model's latest pick (plan.ModelPlanner), and how it said to move: 0 normal, 1 careful, 2 fast. */
     public com.mrmcclean.tekkitbots.plan.ModelPlanner.Plan plan;
-    public boolean planAsked; public long lastPlanAsk = -100000; public int planCount, moveStyle;
+    public boolean planAsked; public long lastPlanAsk = -100000; public int planCount, planAnswers, moveStyle;
     /** The last few things it tried and how they went, for the model. */
     public final java.util.LinkedList<String> outcomes = new java.util.LinkedList<>();
     private BlockPos watchPos; private long watchAt;
@@ -181,6 +181,20 @@ public final class Bot {
                 voice.orderDone(o);
             }
         }
+    }
+
+    /** The nearest such block a teammate (a bot on the same side, same dimension) remembers seeing, if it's still there. */
+    public BlockPos teamKnows(java.util.function.Predicate<net.minecraft.block.state.IBlockState> what, BlockPos from, double r) {
+        com.mrmcclean.tekkitbots.faction.Factions fs = com.mrmcclean.tekkitbots.faction.Factions.get();
+        BlockPos best = null; double bd = r * r;
+        for (Bot o : BotManager.INSTANCE.all()) {
+            if (o == this || o.entity == null || o.dim() != dim() || !fs.sameSide(o.uuid, uuid)) continue;
+            BlockPos p = o.memory.nearest(dim(), what, from, r);
+            if (p == null || p.distanceSq(from) >= bd) continue;
+            if (entity.world.isBlockLoaded(p) && !what.test(entity.world.getBlockState(p))) { o.memory.forgetAt(dim(), p); continue; }
+            best = p; bd = p.distanceSq(from);
+        }
+        return best;
     }
 
     public void setTask(Task t, int priority) {
@@ -357,8 +371,8 @@ public final class Bot {
                 com.mrmcclean.tekkitbots.faction.Factions.Faction theirs = fs.of(p.getUniqueID());
                 if (theirs == null || theirs == mine || fs.allied(mine, theirs) || fs.enemies(mine, theirs)) continue;
                 int op = opinion.getOrDefault(p.getUniqueID(), 0);
-                if (op > 30) { com.mrmcclean.tekkitbots.social.Chat.say(this, "You lot from " + theirs.name + " have been good to us. Want " + mine.name + " and " + theirs.name + " to be allies? Say \"accept alliance\".", true, p); break; }
-                if (op < -40) { com.mrmcclean.tekkitbots.social.Chat.say(this, "Keep your " + theirs.name + " friends off " + mine.name + "'s land.", true, p); break; }
+                if (op > 30) { diplomacy(p, "propose an alliance between " + mine.name + " (your team) and " + theirs.name + " (theirs); they've been good to you", "You lot from " + theirs.name + " have been good to us. Want " + mine.name + " and " + theirs.name + " to be allies?", " Say \"accept alliance\"."); break; }
+                if (op < -40) { diplomacy(p, "warn them to keep " + theirs.name + " (their team) off " + mine.name + "'s (your team's) land; they've treated you badly", "Keep your " + theirs.name + " friends off " + mine.name + "'s land.", ""); break; }
             }
         }
 
@@ -428,7 +442,17 @@ public final class Bot {
     private final Map<UUID, Long> offeredTo = new HashMap<>();
     /** Standing chores players set ("haul ore home"): kind -> minutes between runs. */
     public final Map<String, Integer> chores = new LinkedHashMap<>();
+    public String offeredStock; public UUID offeredStockTo;
     private long lastChore, lastDiplomacy;
+
+    /** A diplomatic line in the bot's own words when the model is there (the scripted one otherwise); the fixed part (how to answer) always added. */
+    private void diplomacy(EntityPlayer p, String intent, String scripted, String fixed) {
+        if (!com.mrmcclean.tekkitbots.social.LocalModel.ready()) { com.mrmcclean.tekkitbots.social.Chat.say(this, scripted + fixed, true, p); return; }
+        String sys = "You speak for a Minecraft bot named " + name + " (" + personality.describe() + ") to a player from another team. Write one short sentence, in character, no quotes. Never threaten real harm.";
+        com.mrmcclean.tekkitbots.social.LocalModel.ask(sys, "Talking to " + p.getName() + ". You want to " + intent + ".", 60, 0, null,
+                a -> { String l = com.mrmcclean.tekkitbots.social.LocalModel.clean(a); com.mrmcclean.tekkitbots.social.Chat.say(this, (l.isEmpty() || l.length() > 160 ? scripted : l) + fixed, true, p); },
+                () -> com.mrmcclean.tekkitbots.social.Chat.say(this, scripted + fixed, true, p));
+    }
     /** Why the last block it wanted to break was off limits (a claim, someone's build), for explaining. */
     public String lastDenied = ""; private long lastDeniedSaid;
 
@@ -441,6 +465,16 @@ public final class Bot {
             int haul = 0;
             for (net.minecraft.item.ItemStack st : entity.inventory.mainInventory) if (!st.isEmpty() && isHaul(st)) haul += st.getCount();
             if (chest != null && haul >= 16) return new com.mrmcclean.tekkitbots.act.Store(chest);
+        }
+        // learned chores: keep a stack of what a player keeps asking for
+        for (Map.Entry<String, Integer> e : chores.entrySet()) {
+            if (!e.getKey().startsWith("stock|")) continue;
+            String[] k = e.getKey().split("\\|");
+            String[] id = k[1].split(":");
+            net.minecraft.item.Item it = id.length >= 2 ? net.minecraft.item.Item.getByNameOrId(id[0] + ":" + id[1]) : null;
+            if (it == null) continue;
+            Want w = Want.of(new net.minecraft.item.ItemStack(it, 1, id.length > 2 ? Integer.parseInt(id[2]) : 0));
+            if (body.count(w) < e.getValue()) return new Obtain(w, e.getValue());
         }
         if (chores.containsKey("mine")) return new Obtain(Want.of(Items.COAL), body.count(Want.of(Items.COAL)) + 16);
         if (chores.containsKey("wood")) return new Obtain(Want.ore("logWood"), body.count(Want.ore("logWood")) + 16);
