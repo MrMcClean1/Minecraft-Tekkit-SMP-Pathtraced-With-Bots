@@ -2,9 +2,8 @@
 
 ## Open from the full test (10/31)
 
-- Strong colours come out paler traced (orange concrete #C97142 against Minecraft's #B75703; chisel antiblock and Galacticraft's blue solar panel much greyer). The tonemap keeps hue (it works on brightness), so suspect the spatial denoiser blending the grey floor into small blocks, or sky reflections on matte blocks. Check with the probe: one large orange block, denoiser on and off.
+- Done: paler colours were the test measuring block edges (a large orange floor traces vivid); fruit leaves fixed (base tint); missing-texture faces use the particle texture.
 - Mobs drawn by their own renderers instead of model boxes aren't traced (Minecraft draws them over the traced world): Twilight Forest's Snow Queen, Knight Phantoms, Lich minions, Thaumcraft taint, butterflies, Aether whirlwinds.
-- Fruit leaves (Forestry, ExtraTrees) traced in the fruit's colour instead of green leaves with fruit.
 
 ## Open: Minecraft draws no terrain once the tracer has been on (10/31)
 

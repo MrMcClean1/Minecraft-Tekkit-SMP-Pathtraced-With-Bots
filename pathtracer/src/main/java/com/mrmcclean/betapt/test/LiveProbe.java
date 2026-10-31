@@ -135,7 +135,7 @@ public final class LiveProbe {
         pSum = 0; pN = 0; pWorst = 0;
     }
 
-    private void run(Minecraft mc, String l) {
+    private void run(Minecraft mc, String l) throws Exception {
         String[] a = l.split("\\s+");
         switch (a[0].toLowerCase(Locale.ROOT)) {
             case "shot": shotName = a.length > 1 ? a[1] : "now"; break;
@@ -190,6 +190,13 @@ public final class LiveProbe {
                         ? mc.world.getBlockState(mc.objectMouseOver.getBlockPos()) + " at " + mc.objectMouseOver.getBlockPos() : String.valueOf(mc.objectMouseOver.entityHit);
                 log(p == null ? "not in a world" : String.format(Locale.ROOT, "at %.1f %.1f %.1f yaw %.0f pitch %.0f dim %d, looking at %s; tracer %s (%s), window %dx%d",
                         p.posX, p.posY, p.posZ, p.rotationYaw, p.rotationPitch, p.dimension, look, PathTracer.INSTANCE.enabled ? "on" : "off", PathTracer.INSTANCE.vkActive ? "Vulkan" : "OpenGL", mc.displayWidth, mc.displayHeight));
+                break;
+            }
+            case "set": { // set <PathTracer field> <value>: a setting of the tracer while it runs (denoise false, renderScale 0.75...)
+                java.lang.reflect.Field f = PathTracer.class.getField(a[1]);
+                Object v = f.getType() == boolean.class ? (Object) Boolean.parseBoolean(a[2]) : f.getType() == int.class ? (Object) Integer.parseInt(a[2]) : f.getType() == float.class ? (Object) Float.parseFloat(a[2]) : (Object) Double.parseDouble(a[2]);
+                f.set(PathTracer.INSTANCE, v);
+                log("set " + a[1] + " = " + f.get(PathTracer.INSTANCE));
                 break;
             }
             case "reload": mc.renderGlobal.loadRenderers(); log("chunk renderers reloaded"); break;
