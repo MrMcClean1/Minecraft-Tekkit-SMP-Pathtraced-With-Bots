@@ -109,6 +109,11 @@ public final class EntityCapture {
         net.minecraft.client.renderer.tileentity.TileEntityRendererDispatcher.staticPlayerY = oy;
         net.minecraft.client.renderer.tileentity.TileEntityRendererDispatcher.staticPlayerZ = oz;
         net.minecraft.client.renderer.RenderHelper.enableStandardItemLighting();
+        // every model here is drawn relative to (ox, oy, oz): its boxes go back into the world from that same point.
+        // From the camera's matrix position (read at another moment of the frame) a still chest, sign or engine moved by
+        // the camera's motion between the two, a little every frame: the jiggle.
+        double keepX = camX, keepY = camY, keepZ = camZ;
+        camX = ox; camY = oy; camZ = oz;
         long t0 = System.nanoTime();
         boolean third = mc.gameSettings.thirdPersonView != 0;
         net.minecraft.util.math.Vec3d look = cam.getLook(partial);
@@ -134,6 +139,7 @@ public final class EntityCapture {
             endEntity();
         }
         net.minecraft.client.renderer.RenderHelper.disableStandardItemLighting();
+        camX = keepX; camY = keepY; camZ = keepZ;
         dryNanos += System.nanoTime() - t0; dryFrames++;
     }
 
