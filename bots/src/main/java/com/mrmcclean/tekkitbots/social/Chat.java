@@ -334,6 +334,20 @@ public final class Chat {
         }
         if (has(t, "help me", " help ", "save me", "i'm being attacked", "im being attacked")) { order(b, new Bot.Order(Bot.Order.Kind.HELP, who)); v.reply(from, "help"); return; }
         if (has(t, "build a base", "set up a base", "make a base", "set up a workshop", "build a workshop", "set up your machines")) { order(b, new Bot.Order(Bot.Order.Kind.BASE, who)); v.reply(from, "ok"); return; }
+        if (has(t, "build", "construct", "put up") && (t.contains("castle") || t.contains("tower") || t.contains(" wall") || t.contains(" fort") || t.contains("house"))) {
+            String w = t.contains("castle") || t.contains(" fort") ? "castle" : t.contains("tower") ? "tower" : t.contains(" wall") ? "wall" : "house";
+            Bot.Order o = new Bot.Order(Bot.Order.Kind.PLAN, who);
+            o.plan = com.mrmcclean.tekkitbots.plan.Blueprint.of(w, amount(t, 9));
+            int f = net.minecraft.util.math.MathHelper.floor(from.rotationYaw * 4.0F / 360.0F + 0.5D) & 3;
+            int[] c = com.mrmcclean.tekkitbots.plan.Blueprint.place(new int[]{-(o.plan.width / 2), 0, 2, 0}, net.minecraft.util.math.MathHelper.floor(from.posX), net.minecraft.util.math.MathHelper.floor(from.posY + 0.01), net.minecraft.util.math.MathHelper.floor(from.posZ), f);
+            o.at = new BlockPos(c[0], c[1], c[2]); o.facing = f;
+            order(b, o); v.say("Building a " + o.plan.name + " in front of you. I'll get the stone and wood it needs."); return;
+        }
+        if (has(t, "stop farming", "leave the farm")) { order(b, new Bot.Order(Bot.Order.Kind.FOLLOW, who)); v.say("I'll leave the farm be."); return; }
+        if (has(t, "farm here", "start a farm", "make a farm", "plant wheat", "plant crops", "grow wheat", "grow food", "tend the farm", "harvest the wheat", "be a farmer", "go farm", "do some farming")) {
+            Bot.Order o = new Bot.Order(Bot.Order.Kind.FARM, who); o.at = new BlockPos(from);
+            order(b, o); v.say("I'll farm the 9 by 9 around here: till it, plant wheat and harvest it when it's ripe."); return;
+        }
         if (has(t, "build a house", "build a home", "build a shelter", "build a hut", "make a house", "build yourself")) { order(b, new Bot.Order(Bot.Order.Kind.BUILD, who)); v.reply(from, "ok"); return; }
         if (has(t, " explore", "go exploring", "scout")) { order(b, new Bot.Order(Bot.Order.Kind.EXPLORE, who)); v.reply(from, "ok"); return; }
         if (has(t, "go to bed", "go to sleep", " sleep ")) { order(b, new Bot.Order(Bot.Order.Kind.SLEEP, who)); v.reply(from, "ok"); return; }
