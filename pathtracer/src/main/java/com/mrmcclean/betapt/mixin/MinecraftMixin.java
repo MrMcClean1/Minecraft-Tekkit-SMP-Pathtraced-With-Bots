@@ -20,10 +20,18 @@ public abstract class MinecraftMixin {
     @Shadow public int displayWidth;
     @Shadow public int displayHeight;
     @Shadow private boolean fullscreen;
+    private static final boolean CLEANROOM = cleanroom();
+    private static boolean cleanroom() {
+        try { Class.forName("com.cleanroommc.common.CleanroomVersion", false, MinecraftMixin.class.getClassLoader()); return true; } catch (Throwable t) {}
+        return System.getProperty("java.specification.version", "1.8").compareTo("9") >= 0 && !System.getProperty("java.specification.version").startsWith("1.");
+    }
 
     @Inject(method = "setInitialDisplayMode", at = @At("HEAD"))
     private void tekkitpt$screenSize(CallbackInfo ci) {
         if (!PtCore.windowFit || fullscreen) return;
+        // Cleanroom (Java 21+): its SDL window puts the title bar above y = 0 when placed by hand, hiding minimize and
+        // maximize. There the window opens at the launcher size and Cleanroom's own WINDOW_START_MAXIMIZED fills the screen.
+        if (CLEANROOM) return;
         DisplayMode d = Display.getDesktopDisplayMode();
         if (d == null || d.getWidth() < 640 || d.getHeight() < 480) return;
         int w = d.getWidth(), h = d.getHeight(), x = 0, y = 0;
