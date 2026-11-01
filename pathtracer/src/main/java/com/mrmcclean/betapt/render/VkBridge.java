@@ -28,24 +28,50 @@ public final class VkBridge {
 
     private static final String NATIVES = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("win") ? "windows" : "linux";
     private static final String[] FILES = {"betapt-vk", "lwjgl", "lwjgl-natives-" + NATIVES, "lwjgl-vulkan", "lwjgl-opengl", "lwjgl-opengl-natives-" + NATIVES};
+    /** Cleanroom: the game's LWJGL 3 is used, so only our code and the Vulkan bindings of the game's version. */
+    private static final String[] SHARED_FILES = {"betapt-vk", "lwjgl-vulkan-shared"};
     private static URLClassLoader loader;
+
+    /**
+     * The game's own LWJGL 3 (Cleanroom on Java 21+), or null on Forge's LWJGL 2. With LWJGL 3 already running,
+     * loading a second copy of its native library (lwjgl.dll, another version) into the same process makes both
+     * call into whichever copy Windows mapped first: memory gets corrupted and the game dies minutes later without
+     * a crash report. So there the Vulkan tracer runs on the game's LWJGL instead.
+     */
+    static ClassLoader gameLwjgl3() {
+        try {
+            Class<?> v = Class.forName("org.lwjgl.Version", false, VkBridge.class.getClassLoader());
+            int major = (Integer) v.getField("VERSION_MAJOR").get(null);
+            return major >= 3 ? v.getClassLoader() : null;
+        } catch (Throwable t) {
+            return null; // LWJGL 2 has no org.lwjgl.Version with that field
+        }
+    }
 
     /** Unpacks the Vulkan side once and opens its class loader. */
     private static synchronized ClassLoader loader() throws Exception {
         if (loader != null) return loader;
         Path dir = BetaPTConfig.gameDir().resolve("betapt").resolve("vk");
         Files.createDirectories(dir);
-        URL[] urls = new URL[FILES.length];
-        for (int i = 0; i < FILES.length; i++) {
-            Path target = dir.resolve(FILES[i] + ".jar");
-            try (InputStream s = VkBridge.class.getResourceAsStream("/assets/betapt/vk/" + FILES[i] + ".bin")) {
-                if (s == null) throw new IllegalStateException("missing " + FILES[i] + " in the mod jar");
+        ClassLoader game = gameLwjgl3();
+        String[] files = game != null ? SHARED_FILES : FILES;
+        URL[] urls = new URL[files.length];
+        for (int i = 0; i < files.length; i++) {
+            Path target = dir.resolve(files[i] + ".jar");
+            try (InputStream s = VkBridge.class.getResourceAsStream("/assets/betapt/vk/" + files[i] + ".bin")) {
+                if (s == null) throw new IllegalStateException("missing " + files[i] + " in the mod jar");
                 Files.copy(s, target, StandardCopyOption.REPLACE_EXISTING);
             }
             urls[i] = target.toUri().toURL();
         }
-        loader = new URLClassLoader(urls, ClassLoader.getSystemClassLoader().getParent()); // Java 8: the extension loader (no game classes)
+        // Java 8: the extension loader (no game classes, our own LWJGL 3); Cleanroom: the game's LWJGL as the parent
+        loader = new URLClassLoader(urls, game != null ? game : ClassLoader.getSystemClassLoader().getParent());
+        com.mrmcclean.betapt.BetaPT.LOGGER.info("Vulkan tracer: {}", game != null ? "using the game's LWJGL " + lwjglVersion(game) : "our own LWJGL 3 (the game runs LWJGL 2)");
         return loader;
+    }
+
+    private static String lwjglVersion(ClassLoader l) {
+        try { return String.valueOf(Class.forName("org.lwjgl.Version", false, l).getMethod("getVersion").invoke(null)); } catch (Throwable t) { return "3"; }
     }
 
     /**
@@ -54,6 +80,7 @@ public final class VkBridge {
      */
     private interface Call<T> { T run() throws Exception; }
     private static <T> T withLwjgl3(Call<T> c) throws Exception {
+        if (gameLwjgl3() != null) return c.run(); // the game's LWJGL 3: its own settings are the right ones
         String lwjgl2Path = System.getProperty("org.lwjgl.librarypath");
         System.clearProperty("org.lwjgl.librarypath");
         try {
