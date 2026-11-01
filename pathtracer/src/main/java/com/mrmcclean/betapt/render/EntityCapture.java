@@ -613,7 +613,7 @@ public final class EntityCapture {
 
     /** One quad as {4 corners x, y, z, mean u, v, u0, v0, u1, v1, r, g, b, a}, corners through m if given. */
     private static float[] readQuad(ByteBuffer bb, int q, int stride, int pos, int uv, int col, double[] m) {
-        float[] out = new float[22];
+        float[] out = new float[30];
         float u0 = 1e9f, v0 = 1e9f, u1 = -1e9f, v1 = -1e9f, us = 0, vs = 0, r = 0, g = 0, b = 0, a = 0;
         for (int k = 0; k < 4; k++) {
             int o = (q * 4 + k) * stride;
@@ -624,6 +624,7 @@ public final class EntityCapture {
             }
             out[k * 3] = (float) x; out[k * 3 + 1] = (float) y; out[k * 3 + 2] = (float) z;
             float u = bb.getFloat(o + uv), v = bb.getFloat(o + uv + 4);
+            out[22 + k * 2] = u; out[23 + k * 2] = v;
             us += u / 4; vs += v / 4;
             u0 = Math.min(u0, u); v0 = Math.min(v0, v); u1 = Math.max(u1, u); v1 = Math.max(v1, v);
             if (col >= 0) { r += (bb.get(o + col) & 255) / 1020f; g += (bb.get(o + col + 1) & 255) / 1020f; b += (bb.get(o + col + 2) & 255) / 1020f; a += (bb.get(o + col + 3) & 255) / 1020f; }
@@ -658,6 +659,7 @@ public final class EntityCapture {
         if (Math.max(worldE, worldF) < 0.03) return; // text, sparks: too small to matter
         float[] c = atlas ? atlasColour(p[12], p[13]) : regionColour(tex, p[14], p[15], p[16], p[17]);
         if (c == null || c[3] < 0.1) return; // all see-through there
+        if (atlas && c[3] < 0.97 && cutout(mv, p, el, fl, nx / nl, ny / nl, nz / nl, colLen(mv, nx / nl, ny / nl, nz / nl), cr0, cg0, cb0, ca0)) { quadBoxes++; return; }
         double nWorld = colLen(mv, nx / nl, ny / nl, nz / nl);
         double t = (1 / 64.0) / Math.max(1e-6, nWorld);
         // the box's own frame: x along the first edge, y along the second, z across, from the first corner
@@ -667,6 +669,62 @@ public final class EntityCapture {
                 Math.pow(Math.min(1, p[18] * cr0), 2.2) * c[0], Math.pow(Math.min(1, p[19] * cg0), 2.2) * c[1], Math.pow(Math.min(1, p[20] * cb0), 2.2) * c[2],
                 Math.min(1, p[21] * ca0 * c[3]));
         quadBoxes++;
+    }
+
+    /**
+     * A quad showing a sprite with see-through parts (an item's face: a sword, a torch, a sapling): one thin box
+     * per run of solid texels along each row, each in its own colour, so the traced item has the sprite's shape
+     * and colours instead of a solid square in its average colour. False when the quad can't be read that way.
+     */
+    private static boolean cutout(double[] mv, float[] p, double el, double fl, double nx, double ny, double nz, double nWorld, float cr, float cg, float cb, float ca) {
+        int tile = Atlas.tileAtUV(p[12], p[13]);
+        float[] r = Atlas.tileUv(tile);
+        int[] px = BlockPalette.ATLAS;
+        if (r == null || px == null || r[2] <= r[0] || r[3] <= r[1]) return false;
+        int ts = Atlas.TILE;
+        // corners 0, 1, 3 in sprite texels; position = corner 0 + s * edge e + t * edge f, so solve texel -> (s, t)
+        double u0 = (p[22] - r[0]) / (r[2] - r[0]) * ts, v0 = (p[23] - r[1]) / (r[3] - r[1]) * ts;
+        double u1 = (p[24] - r[0]) / (r[2] - r[0]) * ts, v1 = (p[25] - r[1]) / (r[3] - r[1]) * ts;
+        double u3 = (p[28] - r[0]) / (r[2] - r[0]) * ts, v3 = (p[29] - r[1]) / (r[3] - r[1]) * ts;
+        double au = u1 - u0, av = v1 - v0, bu = u3 - u0, bv = v3 - v0, det = au * bv - av * bu;
+        if (Math.abs(det) < 1) return false; // less than a texel: the average colour is right
+        int tx0 = (int) Math.floor(Math.max(0, Math.min(Math.min(u0, u1), u3) + 1e-3)), tx1 = (int) Math.ceil(Math.min(ts, Math.max(Math.max(u0, u1), u3) - 1e-3));
+        int ty0 = (int) Math.floor(Math.max(0, Math.min(Math.min(v0, v1), v3) + 1e-3)), ty1 = (int) Math.ceil(Math.min(ts, Math.max(Math.max(v0, v1), v3) - 1e-3));
+        int gx = (tile & (Atlas.COLS - 1)) * ts, gy = (tile >> Atlas.SHIFT) * ts;
+        double t = (1 / 64.0) / Math.max(1e-6, nWorld);
+        double[] frame = {(p[3] - p[0]) / el, (p[4] - p[1]) / el, (p[5] - p[2]) / el, 0, (p[9] - p[0]) / fl, (p[10] - p[1]) / fl, (p[11] - p[2]) / fl, 0, nx, ny, nz, 0, p[0], p[1], p[2], 1};
+        double[] m = mul(mv, frame);
+        int boxes0 = boxCount;
+        for (int y = ty0; y < ty1; y++) {
+            int x = tx0;
+            while (x < tx1) {
+                int c = px[(gy + y) * BlockPalette.ATLAS_W + gx + x];
+                if ((c >>> 24) < 128) { x++; continue; }
+                // a run of solid texels close in colour
+                int x2 = x + 1;
+                while (x2 < tx1) { int d = px[(gy + y) * BlockPalette.ATLAS_W + gx + x2]; if ((d >>> 24) < 128 || near(c, d) > 40) break; x2++; }
+                double lr = 0, lg = 0, lb = 0;
+                for (int k = x; k < x2; k++) { int d = px[(gy + y) * BlockPalette.ATLAS_W + gx + k]; lr += Math.pow((d >> 16 & 255) / 255.0, 2.2); lg += Math.pow((d >> 8 & 255) / 255.0, 2.2); lb += Math.pow((d & 255) / 255.0, 2.2); }
+                int n = x2 - x;
+                // the run's texel rectangle -> (s, t) on the quad
+                double sMin = 1e9, sMax = -1e9, tMin = 1e9, tMax = -1e9;
+                for (int k = 0; k < 4; k++) {
+                    double du = ((k & 1) == 0 ? x : x2) - u0, dv = ((k & 2) == 0 ? y : y + 1) - v0;
+                    double s = (du * bv - dv * bu) / det, tt = (au * dv - av * du) / det;
+                    sMin = Math.min(sMin, s); sMax = Math.max(sMax, s); tMin = Math.min(tMin, tt); tMax = Math.max(tMax, tt);
+                }
+                if (boxCount >= MAX_BOXES) return true;
+                addFlatBox(m, Math.max(0, sMin) * el, Math.max(0, tMin) * fl, -t / 2, Math.min(1, sMax) * el, Math.min(1, tMax) * fl, t / 2,
+                        Math.pow(Math.min(1, p[18] * cr), 2.2) * lr / n, Math.pow(Math.min(1, p[19] * cg), 2.2) * lg / n, Math.pow(Math.min(1, p[20] * cb), 2.2) * lb / n,
+                        Math.min(1, p[21] * ca));
+                x = x2;
+            }
+        }
+        return boxCount > boxes0;
+    }
+
+    private static int near(int a, int b) {
+        return Math.abs((a >> 16 & 255) - (b >> 16 & 255)) + Math.abs((a >> 8 & 255) - (b >> 8 & 255)) + Math.abs((a & 255) - (b & 255));
     }
 
     // ---- display lists (a renderer that draws its quads once into a list and calls the list each frame) ----

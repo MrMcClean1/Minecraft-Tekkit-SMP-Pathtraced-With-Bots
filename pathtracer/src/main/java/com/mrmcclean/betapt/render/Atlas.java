@@ -44,6 +44,9 @@ public final class Atlas {
     private static long lastCopyTick = Long.MIN_VALUE;
     private static int copyCount;
     private static int[] cells;               // grid tile per 8 x 8 atlas pixels, -1 none
+    private static float[] tileUv = new float[0]; // each tile's sprite in Minecraft's atlas: min u, v, max u, v
+    /** The sprite's texture-coordinate rectangle in Minecraft's atlas (null if no such tile). */
+    public static float[] tileUv(int t) { return t < 0 || t * 4 + 3 >= tileUv.length ? null : new float[]{tileUv[t * 4], tileUv[t * 4 + 1], tileUv[t * 4 + 2], tileUv[t * 4 + 3]}; }
     private static int cellsW, cellsH;
     private static final java.util.IdentityHashMap<TextureAtlasSprite, Integer> TILES = new java.util.IdentityHashMap<>();
     private static final java.util.HashMap<String, Integer> BY_NAME = new java.util.HashMap<>();
@@ -71,6 +74,7 @@ public final class Atlas {
         list.add(0, missing); // tile 0: the purple "no texture" square
         TILES.clear(); BY_NAME.clear();
         int n = list.size();
+        float[] uvs = new float[n * 4];
         gridRows = Math.max(1, (n + COLS - 1) / COLS);
         int gw = COLS * TILE, gh = gridRows * TILE;
         cellsW = Math.max(1, aw / 8); cellsH = Math.max(1, ah / 8);
@@ -92,6 +96,7 @@ public final class Atlas {
         for (int t = 0; t < n; t++) {
             TextureAtlasSprite s = list.get(t);
             TILES.put(s, t);
+            uvs[t * 4] = s.getMinU(); uvs[t * 4 + 1] = s.getMinV(); uvs[t * 4 + 2] = s.getMaxU(); uvs[t * 4 + 3] = s.getMaxV();
             BY_NAME.put(s.getIconName(), t);
             int sx = s.getOriginX(), sy = s.getOriginY(), sw = s.getIconWidth(), sh = s.getIconHeight();
             if (sw <= 0 || sh <= 0 || sx < 0 || sy < 0 || sx + sw > aw || sy + sh > ah) continue;
@@ -106,6 +111,7 @@ public final class Atlas {
             }
         }
         unbindFbos();
+        tileUv = uvs;
         copies = cp; copyCount = cpn;
         animSprites = java.util.Arrays.copyOf(sprites, cpn);
         animLast = new int[cpn]; java.util.Arrays.fill(animLast, -1);
