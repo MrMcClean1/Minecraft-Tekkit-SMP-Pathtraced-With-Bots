@@ -371,6 +371,14 @@ public final class VkBridge {
         return out;
     }
 
+    /**
+     * The game is closing: shut Vulkan down now, while the OpenGL context and window still exist. Left to the end of
+     * the process, the driver's own threads were still running as the window went away, and the game crashed on exit.
+     */
+    public static void shutdown() {
+        try { closeLive(); } catch (Throwable ignored) {}
+    }
+
     private static void closeLive() throws Exception {
         if (live != null) mClose.invoke(live);
         live = null;

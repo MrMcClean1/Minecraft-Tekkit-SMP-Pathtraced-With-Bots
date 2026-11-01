@@ -269,6 +269,11 @@ public final class PackTest {
     private void command(String c) {
         MinecraftServer sv = Minecraft.getMinecraft().getIntegratedServer();
         try { sv.addScheduledTask(() -> sv.getCommandManager().executeCommand(sv, c)).get(); } catch (Exception ignored) {}
+        // the client hears the new time only with the server's next time packet (once a second): at Java 25's frame
+        // rates a picture taken 40 frames later could still be at the old time of day
+        if (c.startsWith("time set ")) {
+            try { Minecraft.getMinecraft().world.setWorldTime(Long.parseLong(c.substring(9).trim())); } catch (Exception ignored) {}
+        }
     }
 
     /** The camera at this spot and angle, held there every tick (the server's copy of you too, for chunk loading). */

@@ -83,6 +83,7 @@ public final class EntityCapture {
 
     /** Start of Beta's entity pass. */
     public static void begin() {
+        skinFrame++;
         boxCount = 0;
         entityCount = 0;
         active = true;
@@ -435,7 +436,11 @@ public final class EntityCapture {
 
     // ---- skins: every mob texture copied into one texture array the tracer can read ----
     // 64 x 64 layers: Beta's 64 x 32 mob skins fill the top half, today's 64 x 64 player skins (MojangFix) all of it
-    private static final int SKIN_W = 64, SKIN_H = 64, MAX_SKINS = 128;
+    private static final int SKIN_W = 64, SKIN_H = 64, MAX_SKINS = 256; // VkLive.MAX_SKINS must match
+    // which texture each layer holds and the frame it was last drawn with: when all layers are taken, the one unused
+    // longest goes to the new texture (Tekkit has hundreds of mob, armour and overlay textures)
+    private static final int[] layerTex = new int[MAX_SKINS], layerLastUse = new int[MAX_SKINS];
+    private static int skinFrame;
     private static int skinArray, skinCount;
     private static final Map<Integer, Integer> skinLayers = new HashMap<>(); // GL texture -> layer (-1: not a skin)
     private static final int[] skinRows = new int[MAX_SKINS];              // rows of its layer each texture fills
@@ -469,15 +474,25 @@ public final class EntityCapture {
     private static int skinLayerOfBoundTexture() {
         int tex = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
         Integer known = skinLayers.get(tex);
-        if (known != null) return known;
+        if (known != null) { if (known >= 0) layerLastUse[known] = skinFrame; return known; }
         int layer = -1;
         int w = GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_WIDTH);
         int h = GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_HEIGHT);
         // any size: Beta maps a model's texture coordinates onto the whole texture, so a bigger one (an HD pack, the
         // Aether's whale) is the same layout scaled up, and copySkin scales it back down to a layer
-        if (w > 0 && h > 0 && w <= 1024 && h <= 1024 && h * 2 >= w && (!freeLayers.isEmpty() || skinCount < MAX_SKINS - 1)) { // the last layer is the held item's
+        boolean skinShaped = w > 0 && h > 0 && w <= 1024 && h <= 1024 && h * 2 >= w;
+        if (skinShaped && freeLayers.isEmpty() && skinCount >= MAX_SKINS - 1) {
+            // all taken: reuse the layer unused longest, if it hasn't been drawn for a second or so
+            int old = -1;
+            for (int i = 0; i < MAX_SKINS - 1; i++) if (skinFrame - layerLastUse[i] > 30 && (old < 0 || layerLastUse[i] < layerLastUse[old])) old = i;
+            if (old < 0) return -1; // every layer is on screen right now: flat colour this frame, tried again next
+            skinLayers.remove(layerTex[old]);
+            freeLayers.add(old);
+        }
+        if (skinShaped && (!freeLayers.isEmpty() || skinCount < MAX_SKINS - 1)) { // the last layer is the held item's
             ensureSkinArray();
             layer = !freeLayers.isEmpty() ? freeLayers.poll() : skinCount++;
+            layerTex[layer] = tex; layerLastUse[layer] = skinFrame;
             skinVersion++;
             skinRows[layer] = Math.max(1, Math.min(SKIN_H, Math.round(SKIN_W * (float) h / w)));
             copySkin(tex, layer, skinRows[layer]);
