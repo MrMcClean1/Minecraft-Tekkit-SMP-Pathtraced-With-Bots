@@ -32,7 +32,7 @@ public final class EntityCapture {
 
     public static boolean active;               // true only during the dry capture pass
     public static boolean suppressModels;       // true during Beta's real entity pass: boxes are path traced instead
-    private static final int MAX_ENTITIES = 256, MAX_BOXES = 4096;
+    private static final int MAX_ENTITIES = 256, MAX_BOXES = 8192; // VkLive.MAX_MOB_BOXES must match
     private static final double MAX_DISTANCE = 160;
     /** Tile entities (chests, machines) are drawn again each frame to record them: only the ones near, and in front. */
     private static final double TE_DISTANCE = 48, MOB_DISTANCE = 96;
@@ -203,11 +203,13 @@ public final class EntityCapture {
     public static void beginEntity(net.minecraft.entity.Entity entity, float tickDelta, double x, double y, double z) {
         entityBrightness = 1f;
         nextKey = entity == null ? 0 : System.identityHashCode(entity);
+        pendingItem = entity instanceof net.minecraft.entity.item.EntityItem || entity instanceof net.minecraft.entity.item.EntityItemFrame;
         beginEntity(x, y, z);
     }
 
     public static void beginEntity(double x, double y, double z) {
         inEntity = false;
+        itemEntity = pendingItem; pendingItem = false; // tile entities come straight here: not items
         boolean ber = nextBer;
         nextBer = false;
         if (!active || entityCount >= MAX_ENTITIES) return;
@@ -564,6 +566,8 @@ public final class EntityCapture {
     }
 
     private static boolean heldLayerUsed;
+    /** The entity being recorded is a dropped item or an item frame: its item drawn texel by texel. */
+    private static boolean itemEntity, pendingItem;
 
     /** The block an item places, or null. */
     public static net.minecraft.block.Block heldBlock(int itemId) {
@@ -681,7 +685,8 @@ public final class EntityCapture {
         if (Math.max(worldE, worldF) < 0.03) return; // text, sparks: too small to matter
         float[] c = atlas ? atlasColour(p[12], p[13]) : regionColour(tex, p[14], p[15], p[16], p[17]);
         if (c == null || c[3] < 0.1) return; // all see-through there
-        if (atlas && c[3] < 0.97 && cutout(mv, p, el, fl, nx / nl, ny / nl, nz / nl, colLen(mv, nx / nl, ny / nl, nz / nl), cr0, cg0, cb0, ca0)) { quadBoxes++; return; }
+        boolean itemSized = Math.max(worldE, worldF) < 0.6; // a held item's face, not a machine's side
+        if (atlas && (c[3] < 0.97 || itemEntity || itemSized) && cutout(mv, p, el, fl, nx / nl, ny / nl, nz / nl, colLen(mv, nx / nl, ny / nl, nz / nl), cr0, cg0, cb0, ca0)) { quadBoxes++; return; }
         double nWorld = colLen(mv, nx / nl, ny / nl, nz / nl);
         double t = (1 / 64.0) / Math.max(1e-6, nWorld);
         // the box's own frame: x along the first edge, y along the second, z across, from the first corner
@@ -716,6 +721,11 @@ public final class EntityCapture {
         double t = (1 / 64.0) / Math.max(1e-6, nWorld);
         double[] frame = {(p[3] - p[0]) / el, (p[4] - p[1]) / el, (p[5] - p[2]) / el, 0, (p[9] - p[0]) / fl, (p[10] - p[1]) / fl, (p[11] - p[2]) / fl, 0, nx, ny, nz, 0, p[0], p[1], p[2], 1};
         double[] m = mul(mv, frame);
+        // texel by texel, runs of the same colour as one box; a busy texture (a block's face) merges near colours,
+        // and one too busy even then keeps the single average-coloured box
+        int tol = 8;
+        for (; tol <= 64; tol *= 2) if (runs(px, gx, gy, tx0, tx1, ty0, ty1, tol) <= 72) break;
+        if (tol > 64) return false;
         int boxes0 = boxCount;
         for (int y = ty0; y < ty1; y++) {
             int x = tx0;
@@ -724,7 +734,7 @@ public final class EntityCapture {
                 if ((c >>> 24) < 128) { x++; continue; }
                 // a run of solid texels close in colour
                 int x2 = x + 1;
-                while (x2 < tx1) { int d = px[(gy + y) * BlockPalette.ATLAS_W + gx + x2]; if ((d >>> 24) < 128 || near(c, d) > 40) break; x2++; }
+                while (x2 < tx1) { int d = px[(gy + y) * BlockPalette.ATLAS_W + gx + x2]; if ((d >>> 24) < 128 || near(c, d) > tol) break; x2++; }
                 double lr = 0, lg = 0, lb = 0;
                 for (int k = x; k < x2; k++) { int d = px[(gy + y) * BlockPalette.ATLAS_W + gx + k]; lr += Math.pow((d >> 16 & 255) / 255.0, 2.2); lg += Math.pow((d >> 8 & 255) / 255.0, 2.2); lb += Math.pow((d & 255) / 255.0, 2.2); }
                 int n = x2 - x;
@@ -743,6 +753,19 @@ public final class EntityCapture {
             }
         }
         return boxCount > boxes0;
+    }
+
+    private static int runs(int[] px, int gx, int gy, int tx0, int tx1, int ty0, int ty1, int tol) {
+        int n = 0;
+        for (int y = ty0; y < ty1; y++)
+            for (int x = tx0; x < tx1; ) {
+                int c = px[(gy + y) * BlockPalette.ATLAS_W + gx + x];
+                if ((c >>> 24) < 128) { x++; continue; }
+                int x2 = x + 1;
+                while (x2 < tx1) { int d = px[(gy + y) * BlockPalette.ATLAS_W + gx + x2]; if ((d >>> 24) < 128 || near(c, d) > tol) break; x2++; }
+                n++; x = x2;
+            }
+        return n;
     }
 
     private static int near(int a, int b) {
