@@ -83,6 +83,7 @@ public final class Atlas {
 
         if (gridTexture == 0) gridTexture = GL11.glGenTextures();
         GL11.glBindTexture(GL11.GL_TEXTURE_2D, gridTexture);
+        GlSafe.unpack(4);
         GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA8, gw, gh, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, (ByteBuffer) null);
         GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_NEAREST);
         GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_NEAREST);
@@ -118,7 +119,7 @@ public final class Atlas {
 
         ByteBuffer px = BufferUtils.createByteBuffer(gw * gh * 4);
         GL11.glBindTexture(GL11.GL_TEXTURE_2D, gridTexture);
-        GL11.glPixelStorei(GL11.GL_PACK_ALIGNMENT, 1);
+        GlSafe.pack(1);
         GL11.glGetTexImage(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, px);
         GL11.glBindTexture(GL11.GL_TEXTURE_2D, prev);
         BetaPT.LOGGER.info("Block textures: {} sprites from the {}x{} atlas into a {}x{} grid ({} animated)", n, aw, ah, gw, gh, cpn);

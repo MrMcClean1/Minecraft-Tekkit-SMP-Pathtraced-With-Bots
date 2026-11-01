@@ -12,7 +12,7 @@ import org.apache.logging.log4j.Logger;
  * The Beta Path Tracer on Minecraft 1.12.2 / Forge (Tekkit SMP). Client only: a server never loads it.
  * The OpenGL side starts when the first frame is drawn (EntityRendererMixin), once the window exists.
  */
-@Mod(modid = BetaPT.MOD_ID, name = "Tekkit Path Tracer", version = "2.0.9", clientSideOnly = true, acceptableRemoteVersions = "*",
+@Mod(modid = BetaPT.MOD_ID, name = "Tekkit Path Tracer", version = "2.0.10", clientSideOnly = true, acceptableRemoteVersions = "*",
         guiFactory = "com.mrmcclean.betapt.gui.PtGuis")
 public class BetaPT {
     public static final String MOD_ID = "tekkitpt";

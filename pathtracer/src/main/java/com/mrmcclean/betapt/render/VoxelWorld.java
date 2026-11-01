@@ -286,6 +286,7 @@ public final class VoxelWorld {
             }
         }
         grassData.flip();
+        GlSafe.unpack(4);
         foliageData.flip();
         GL11.glBindTexture(GL11.GL_TEXTURE_2D, grassTexture);
         GL11.glTexSubImage2D(GL11.GL_TEXTURE_2D, 0, sx * 16, sz * 16, 16, 16, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, grassData);
@@ -355,6 +356,7 @@ public final class VoxelWorld {
             }
         }
         chunkData.flip();
+        GlSafe.unpack(4);
         GL12.glTexSubImage3D(GL12.GL_TEXTURE_3D, 0, sx * 16, 0, sz * 16, 16, HEIGHT, 16,
                 GL30.GL_RED_INTEGER, GL11.GL_UNSIGNED_SHORT, chunkData);
         brickData.clear();
