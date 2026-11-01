@@ -114,8 +114,10 @@ public final class Bot {
 
     /** Something a player asked for. */
     public static final class Order {
-        public enum Kind { FOLLOW, STAY, COME, HOME, OBTAIN, GIVE, EXPLORE, BUILD, BASE, HELP, SLEEP, FREE }
+        public enum Kind { FOLLOW, STAY, COME, HOME, OBTAIN, GIVE, EXPLORE, BUILD, BASE, HELP, SLEEP, FREE, PLAN, FARM }
         public final Kind kind; public final UUID from; public Want want; public int count; public boolean deliver;
+        /** PLAN: what to build and where; FARM: the field's middle. */
+        public com.mrmcclean.tekkitbots.plan.Blueprint plan; public net.minecraft.util.math.BlockPos at; public int facing;
         public Order(Kind kind, UUID from) { this.kind = kind; this.from = from; }
         public String describe() {
             switch (kind) {
@@ -515,6 +517,12 @@ public final class Bot {
                     if (age > 1) return Status.DONE;
                     if (b.body.throwawayCount() < Home.BuildShelter.blocksNeeded()) return start(new Obtain(Want.of(new ItemStack(Blocks.COBBLESTONE)), Home.BuildShelter.blocksNeeded()));
                     return start(new Home.BuildShelter());
+                case PLAN:
+                    if (age > 1) return Status.DONE;
+                    return start(new com.mrmcclean.tekkitbots.act.Construct.BuildPlan(order.plan, order.at, order.facing));
+                case FARM:
+                    if (age > 1) return Status.DONE;
+                    return start(new com.mrmcclean.tekkitbots.act.Construct.Farm(order.at));
                 case EXPLORE:
                     if (age > 1) return Status.DONE;
                     return start(new Explore(128));
