@@ -123,6 +123,18 @@ public final class PackTest {
         if (pct % 10 == 0) BetaPT.LOGGER.info("PACKTEST progress: {}", text);
     }
 
+    /** The Effects menu's Test button: arm now (the test starts at the title screen), not just on the next launch. */
+    public static void armFromMenu(boolean full) {
+        PackTest t = INSTANCE;
+        if (t.running) return;
+        t.armed = true; t.quick = !full; t.done = false; t.state = 0;
+        BetaPT.LOGGER.info("Pack test armed from the menu ({}): it starts at the title screen", full ? "full" : "quick");
+        net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getMinecraft();
+        if (mc.player != null) mc.player.sendMessage(new net.minecraft.util.text.TextComponentString("Path tracer test armed: it starts when you go back to the title screen (Save and Quit)."));
+    }
+
+    public static void disarm() { if (!INSTANCE.running) INSTANCE.armed = false; }
+
     /** The live probe's autostart: these parts (default the Vulkan check), then the game stays in the test world for commands. */
     public static void armForLive(String parts) {
         PackTest t = INSTANCE;

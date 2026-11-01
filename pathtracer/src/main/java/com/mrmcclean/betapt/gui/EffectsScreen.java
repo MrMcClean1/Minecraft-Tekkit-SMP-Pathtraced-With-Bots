@@ -32,8 +32,11 @@ public class EffectsScreen extends GuiScreen {
         GuiButton particles = new GuiButton(10, this.width / 2 - 100, top + 120, 200, 20, "Particles, rain: Minecraft");
         particles.enabled = false; // traced light on particles isn't on 1.12 yet
         this.buttonList.add(particles);
-        this.buttonList.add(new GuiButton(200, this.width / 2 - 100, top + 144, 200, 20, "Done"));
+        this.buttonList.add(new GuiButton(11, this.width / 2 - 100, top + 144, 200, 20, dhText()));
+        this.buttonList.add(new GuiButton(200, this.width / 2 - 100, top + 168, 200, 20, "Done"));
     }
+
+    private static String dhText() { return "Far terrain (Distant Horizons): " + ("off".equalsIgnoreCase(com.mrmcclean.betapt.compat.DistantHorizonsBridge.mode) ? "OFF" : "ON"); }
 
     private static String onOff(boolean b) { return b ? "ON" : "OFF"; }
 
@@ -93,9 +96,13 @@ public class EffectsScreen extends GuiScreen {
                 if (next == com.mrmcclean.betapt.config.BetaPTConfig.TestMode.MULTIPLAYER || next == com.mrmcclean.betapt.config.BetaPTConfig.TestMode.BENCHMARK)
                     next = com.mrmcclean.betapt.config.BetaPTConfig.TestMode.OFF;
                 com.mrmcclean.betapt.config.BetaPTConfig.setTestMode(next);
+                if (next == com.mrmcclean.betapt.config.BetaPTConfig.TestMode.QUICK || next == com.mrmcclean.betapt.config.BetaPTConfig.TestMode.FULL)
+                    com.mrmcclean.betapt.test.PackTest.armFromMenu(next == com.mrmcclean.betapt.config.BetaPTConfig.TestMode.FULL);
+                else com.mrmcclean.betapt.test.PackTest.disarm();
                 b.displayString = testText();
                 return;
             }
+            case 11 -> { com.mrmcclean.betapt.compat.DistantHorizonsBridge.mode = "off".equalsIgnoreCase(com.mrmcclean.betapt.compat.DistantHorizonsBridge.mode) ? "far" : "off"; b.displayString = dhText(); return; }
             case 200 -> { this.mc.displayGuiScreen(this.parent); return; }
             default -> { return; }
         }
