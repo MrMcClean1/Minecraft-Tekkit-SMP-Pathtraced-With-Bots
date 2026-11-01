@@ -397,7 +397,7 @@ apply from: 'gradle/scripts/extra.gradle'
 // Windows natives for players; Linux ones too, for the cloud tests (Mesa's lavapipe has ray queries).
 def lwjgl3Version = '3.3.6'
 sourceSets { vk }
-configurations { lwjgl3 { transitive = false } }
+configurations { lwjgl3 { transitive = false }; lwjgl3shared { transitive = false } }
 dependencies {
     vkCompileOnly "org.lwjgl:lwjgl:$lwjgl3Version"
     vkCompileOnly "org.lwjgl:lwjgl-vulkan:$lwjgl3Version"
@@ -412,6 +412,9 @@ dependencies {
     lwjgl3 "org.lwjgl:lwjgl-opengl:$lwjgl3Version"
     lwjgl3 "org.lwjgl:lwjgl-opengl:$lwjgl3Version:natives-windows"
     lwjgl3 "org.lwjgl:lwjgl-opengl:$lwjgl3Version:natives-linux"
+    // Cleanroom (Java 21+) already runs LWJGL 3.4.3: there the Vulkan code uses the game's own LWJGL and only
+    // needs the Vulkan bindings of that version (a second LWJGL native library in the same process crashes)
+    lwjgl3shared "org.lwjgl:lwjgl-vulkan:3.4.3"
 }
 def vkJar = tasks.register('vkJar', Jar) {
     archiveFileName.set('betapt-vk.bin')
@@ -427,5 +430,9 @@ tasks.named('processResources', ProcessResources) {
             String os = name.contains('natives-windows') ? '-natives-windows' : name.contains('natives-linux') ? '-natives-linux' : ''
             (name.startsWith('lwjgl-opengl') ? 'lwjgl-opengl' : name.startsWith('lwjgl-vulkan') ? 'lwjgl-vulkan' : 'lwjgl') + os + '.bin'
         }
+    }
+    from(configurations.lwjgl3shared) {
+        into('assets/betapt/vk')
+        rename { String name -> 'lwjgl-vulkan-shared.bin' }
     }
 }
