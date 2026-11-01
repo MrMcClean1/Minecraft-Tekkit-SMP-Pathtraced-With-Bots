@@ -107,6 +107,19 @@ public final class PackTest {
     // ---- how far along: steps done against steps known (parts add their pages as they start, so it can step back a little)
     private int stepsDone, lastPct = -1;
     private long lastProgressWrite;
+    private String lastText = "";
+
+    /** The test on screen, top left: what it's doing and how far along, so it's clear the game should be left alone. */
+    @SubscribeEvent
+    public void overlay(net.minecraftforge.client.event.RenderGameOverlayEvent.Text e) {
+        if (!armed || done) return;
+        Minecraft mc = Minecraft.getMinecraft();
+        String line = running ? "TEST RUNNING " + percent() + "%: " + lastText : state == 0 && !System.getProperty("tekkitsmp.test", "").isEmpty() && !Boolean.getBoolean("tekkitsmp.test.botsDone")
+                ? "TEST RUNNING: bots part first, then the path tracer (" + (quick ? "quick" : "full") + ")" : "TEST ARMED (" + (quick ? "quick" : "full") + "): starts at the title screen";
+        e.getLeft().add(0, "\u00a7e" + line);
+        e.getLeft().add(1, "\u00a77Leave the game alone; it closes itself when done.");
+    }
+
     public static int percent() { PackTest t = INSTANCE; int total = t.stepsDone + t.steps.size() + t.added.size(); return total == 0 ? 0 : Math.min(99, t.stepsDone * 100 / total); }
     private void progress(Minecraft mc) {
         stepsDone++;
@@ -117,6 +130,7 @@ public final class PackTest {
         double el = (now - startNanos) / 1e9;
         String eta = pct >= 3 ? String.format(Locale.ROOT, ", about %.0f min left", el / pct * (100 - pct) / 60) : "";
         String text = String.format(Locale.ROOT, "Path tracer test %d%% - %s - %.0f min%s", pct, perfSection, el / 60, eta);
+        lastText = text;
         try { org.lwjgl.opengl.Display.setTitle(text); } catch (Throwable ignored) {}
         File live = new File(mc.gameDir, "tekkitpt-live");
         if (live.isDirectory()) try { java.nio.file.Files.write(new File(live, "progress.txt").toPath(), (text + "\n").getBytes("UTF-8")); } catch (Exception ignored) {}
