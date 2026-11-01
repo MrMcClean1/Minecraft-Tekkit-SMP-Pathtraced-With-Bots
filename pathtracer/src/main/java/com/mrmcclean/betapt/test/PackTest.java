@@ -179,6 +179,7 @@ public final class PackTest {
             String stamp = new java.text.SimpleDateFormat("yyyy-MM-dd_HH.mm.ss").format(new Date());
             dir = new File(new File(mc.gameDir, "tekkitpt-test"), stamp);
             dir.mkdirs();
+            exitHook(mc);
             line("Tekkit Path Tracer pack test (" + (quick ? "quick" : "full") + "), " + stamp);
             line("Tracer " + BetaPT.version + ", window " + mc.displayWidth + "x" + mc.displayHeight);
             deleteDir(new File(new File(mc.gameDir, "saves"), WORLD));
@@ -399,8 +400,11 @@ public final class PackTest {
             line("");
             line("== Block gallery (" + (quick ? "a few per mod" : "every block state") + ")");
             Map<String, Integer> perMod = new TreeMap<>();
+            Set<String> crashed = crashList(mc);
+            int crashSkipped = 0;
             for (Block b : Block.REGISTRY) {
                 if (b == null || b.getRegistryName() == null || b == net.minecraft.init.Blocks.AIR) continue;
+                if (crashed.contains(b.getRegistryName().toString())) { crashSkipped++; continue; }
                 String mod = b.getRegistryName().getNamespace();
                 int have = perMod.getOrDefault(mod, 0);
                 if (quick && have >= ("minecraft".equals(mod) ? 6 : 3)) continue;
@@ -413,14 +417,16 @@ public final class PackTest {
                     } catch (Throwable ignored) {}
                 }
                 if (fragile(b, mc)) { skippedFragile++; continue; }
-                for (IBlockState st : states) galleryStates.add(st);
+                for (IBlockState st : states) if (!fragileState(st, mc)) galleryStates.add(st);
                 perMod.put(mod, have + 1);
             }
             line(galleryStates.size() + " block states from " + perMod.size() + " mods" + (skippedFragile > 0 ? " (" + skippedFragile + " blocks left out that crash when placed bare, without the item's data)" : ""));
+            if (crashSkipped > 0) line(crashSkipped + " blocks left out that were on the page when an earlier run died (" + GALLERY_CRASHED + ")");
             int pages = (galleryStates.size() + COLS * ROWS - 1) / (COLS * ROWS);
             for (int p = 0; p < pages; p++) { final int page = p; galleryPage(page); }
             step(() -> {
-                line(String.format(Locale.ROOT, "Gallery: %d blocks checked, %d flagged, %d not drawn by Minecraft in time (not compared)", galleryChecked, galleryFlagged, gallerySkipped));
+                breadcrumb(null);
+            line(String.format(Locale.ROOT, "Gallery: %d blocks checked, %d flagged, %d not drawn by Minecraft in time (not compared)", galleryChecked, galleryFlagged, gallerySkipped));
                 int dyn = 0;
                 for (boolean d : BlockTable.DYNAMIC) if (d) dyn++;
                 line(String.format(Locale.ROOT, "Blocks traced from the world (tile entity models): %d IDs, %d looks so far", dyn, BlockTable.dynamicRows()));
@@ -453,6 +459,63 @@ public final class PackTest {
             return true;
         }
     }
+    /** One state of a block (Project Red's machine2 has metas with no tile entity class: they throw every tick). */
+    private static boolean fragileState(IBlockState st, Minecraft mc) {
+        try {
+            if (!st.getBlock().hasTileEntity(st)) return false;
+            return st.getBlock().createTileEntity(mc.world, st) == null;
+        } catch (Throwable e) { return true; }
+    }
+
+    // ---- a run that dies outright (no crash report: the JVM itself went down) names the gallery page it was on,
+    // and the next run leaves those blocks out instead of dying in the same place
+    private static final String GALLERY_PAGE = "gallery-on-page.txt", GALLERY_CRASHED = "gallery-crashed.txt";
+    private void breadcrumb(List<IBlockState> page) {
+        File base = new File(Minecraft.getMinecraft().gameDir, "tekkitpt-test");
+        File f = new File(base, GALLERY_PAGE);
+        if (page == null) { f.delete(); return; }
+        Set<String> names = new TreeSet<>();
+        for (IBlockState st : page) if (st.getBlock().getRegistryName() != null) names.add(st.getBlock().getRegistryName().toString());
+        try (java.io.FileOutputStream o = new java.io.FileOutputStream(f)) {
+            o.write(String.join("\n", names).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            o.getFD().sync();
+        } catch (Exception ignored) {}
+    }
+    private Set<String> crashList(Minecraft mc) {
+        File base = new File(mc.gameDir, "tekkitpt-test"), page = new File(base, GALLERY_PAGE), list = new File(base, GALLERY_CRASHED);
+        Set<String> out = new TreeSet<>();
+        try {
+            if (page.isFile()) {
+                List<String> died = java.nio.file.Files.readAllLines(page.toPath());
+                line("The last run died on a gallery page with: " + String.join(", ", died));
+                java.nio.file.Files.write(list.toPath(), died, java.nio.charset.StandardCharsets.UTF_8, java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
+                page.delete();
+            }
+            if (list.isFile()) for (String l : java.nio.file.Files.readAllLines(list.toPath())) if (!l.trim().isEmpty()) out.add(l.trim());
+        } catch (Exception ignored) {}
+        return out;
+    }
+
+    /** If anything closes the JVM mid-test (a mod calling System.exit or halt), write down who: the log alone ends silently. */
+    private boolean hooked;
+    private void exitHook(Minecraft mc) {
+        if (hooked) return;
+        hooked = true;
+        final File out = new File(new File(mc.gameDir, "tekkitpt-test"), "last-exit.txt");
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            if (!running || done) return;
+            // a normal JVM exit (you closed the game, or a mod called System.exit) is written down below; only a run that
+            // dies without exiting (a native crash) leaves the gallery page behind for the next run to skip
+            new File(out.getParentFile(), GALLERY_PAGE).delete();
+            StringBuilder sb = new StringBuilder("JVM shut down while the test was running, " + new Date() + "\n");
+            for (Map.Entry<Thread, StackTraceElement[]> e : Thread.getAllStackTraces().entrySet()) {
+                sb.append("\n").append(e.getKey().getName()).append('\n');
+                for (StackTraceElement el : e.getValue()) sb.append("    at ").append(el).append('\n');
+            }
+            try { java.nio.file.Files.write(out.toPath(), sb.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)); } catch (Exception ignored) {}
+        }, "tekkitpt-exit-log"));
+    }
+
     private static boolean purple(double[] c) { return c[0] > 0.45 && c[2] > 0.45 && c[1] < 0.3; }
     /** Minecraft's missing texture: magenta and black squares side by side. */
     private static boolean checker(BufferedImage img, int cx, int cy, int r) {
@@ -488,6 +551,7 @@ public final class PackTest {
         final int first = page * COLS * ROWS, n = Math.min(COLS * ROWS, galleryStates.size() - first);
         final BufferedImage[] vanilla = new BufferedImage[1];
         step(() -> {
+            breadcrumb(galleryStates.subList(first, first + n));
             server(w -> {
                 // clear the page area, a dirt floor, then the blocks on it
                 for (int x = bx - 2; x < bx + COLS * SPACING + 2; x++)
