@@ -6,7 +6,10 @@ import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.client.renderer.RenderGlobal;
 import net.minecraft.entity.Entity;
 import net.minecraft.util.BlockRenderLayer;
+import net.minecraft.client.renderer.texture.DynamicTexture;
+import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
@@ -54,6 +57,39 @@ public abstract class EntityRendererMixin {
         if (!PtHooks.active()) return rg.renderBlockLayer(layer, partialTicks, pass, entity);
         // Distant Horizons' far terrain is drawn by the tracer, under its picture (DistantHorizonsBridge.renderBehind)
         return 0;
+    }
+
+    // ---- your hand and held item: Minecraft draws them over the traced picture, so they get the traced light
+    @Shadow @Final private int[] lightmapColors;
+    @Shadow @Final private DynamicTexture lightmapTexture;
+    private final int[] tekkitpt$lightmap = new int[256];
+    private boolean tekkitpt$handLit;
+
+    /**
+     * Minecraft lights the hand from the world's light levels through its 16x16 lightmap. While it draws the hand,
+     * every lightmap entry becomes the traced light where the hand is (the probe in front of the camera), so a held
+     * pickaxe is as bright as the wall next to it: dim in a cave the tracer shows dim, warm by a torch, not the
+     * flat light-level look. The real lightmap goes back right after.
+     */
+    @Inject(method = "renderHand", at = @At("HEAD"))
+    private void tekkitpt$handStart(float partialTicks, int pass, CallbackInfo ci) {
+        com.mrmcclean.betapt.render.PathTracer pt = com.mrmcclean.betapt.render.PathTracer.INSTANCE;
+        tekkitpt$handLit = PtHooks.active() && pt.handLightValid && !pt.tracesHand(net.minecraft.client.Minecraft.getMinecraft())
+                && lightmapColors != null && lightmapColors.length >= 256;
+        if (!tekkitpt$handLit) return;
+        System.arraycopy(lightmapColors, 0, tekkitpt$lightmap, 0, 256);
+        int r = Math.round(Math.min(1f, pt.handLight[0]) * 255), g = Math.round(Math.min(1f, pt.handLight[1]) * 255), b = Math.round(Math.min(1f, pt.handLight[2]) * 255);
+        int c = 0xFF000000 | r << 16 | g << 8 | b;
+        java.util.Arrays.fill(lightmapColors, 0, 256, c);
+        lightmapTexture.updateDynamicTexture();
+    }
+
+    @Inject(method = "renderHand", at = @At("RETURN"))
+    private void tekkitpt$handEnd(float partialTicks, int pass, CallbackInfo ci) {
+        if (!tekkitpt$handLit) return;
+        tekkitpt$handLit = false;
+        System.arraycopy(tekkitpt$lightmap, 0, lightmapColors, 0, 256);
+        lightmapTexture.updateDynamicTexture();
     }
 
     @Inject(method = "updateCameraAndRender", at = @At("HEAD"))
