@@ -421,13 +421,12 @@ public final class EntityCapture {
     /** Every skin copied in so far, ARGB, 64 x 64 per layer, layers one after the other (for the Vulkan tracer). */
     public static int[] skinPixels() {
         if (skinArray == 0 || (skinCount == 0 && !heldLayerUsed)) return new int[0];
-        java.nio.ByteBuffer px = BufferUtils.createByteBuffer(SKIN_W * SKIN_H * 4 * MAX_SKINS);
-        int bound = GL11.glGetInteger(org.lwjgl.opengl.GL30.GL_TEXTURE_BINDING_2D_ARRAY);
-        GL11.glBindTexture(org.lwjgl.opengl.GL30.GL_TEXTURE_2D_ARRAY, skinArray);
+        int layers = heldLayerUsed ? skinCap : skinCount;
+        // only the layers in use (the array has room for up to 1024: reading all of it would be 16 MB each time)
+        java.nio.ByteBuffer px = BufferUtils.createByteBuffer(SKIN_W * SKIN_H * 4 * layers);
         GlSafe.pack(1);
-        GL11.glGetTexImage(org.lwjgl.opengl.GL30.GL_TEXTURE_2D_ARRAY, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, px);
-        GL11.glBindTexture(org.lwjgl.opengl.GL30.GL_TEXTURE_2D_ARRAY, bound);
-        int[] out = new int[SKIN_W * SKIN_H * (heldLayerUsed ? MAX_SKINS : skinCount)];
+        org.lwjgl.opengl.GL45.glGetTextureSubImage(skinArray, 0, 0, 0, 0, SKIN_W, SKIN_H, layers, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, px);
+        int[] out = new int[SKIN_W * SKIN_H * layers];
         for (int i = 0; i < out.length; i++)
             out[i] = (px.get(i * 4 + 3) & 255) << 24 | (px.get(i * 4) & 255) << 16 | (px.get(i * 4 + 1) & 255) << 8 | (px.get(i * 4 + 2) & 255);
         return out;
@@ -436,7 +435,14 @@ public final class EntityCapture {
 
     // ---- skins: every mob texture copied into one texture array the tracer can read ----
     // 64 x 64 layers: Beta's 64 x 32 mob skins fill the top half, today's 64 x 64 player skins (MojangFix) all of it
-    private static final int SKIN_W = 64, SKIN_H = 64, MAX_SKINS = 256; // VkLive.MAX_SKINS must match
+    /**
+     * Room for mob textures: one 64 x 64 layer each in a texture array made once (16 KB a layer, so 1024 of them is
+     * 16 MB of video memory). The array's size is fixed when it's made, which is why there's a limit at all; 1024
+     * (or the most the graphics card allows) is far more than even Tekkit's mobs, armour and overlays need, and
+     * when they do run out the layer unused longest is reused. VkLive.MAX_SKINS must match.
+     */
+    private static final int SKIN_W = 64, SKIN_H = 64, MAX_SKINS = 1024;
+    private static int skinCap = MAX_SKINS;
     // which texture each layer holds and the frame it was last drawn with: when all layers are taken, the one unused
     // longest goes to the new texture (Tekkit has hundreds of mob, armour and overlay textures)
     private static final int[] layerTex = new int[MAX_SKINS], layerLastUse = new int[MAX_SKINS];
@@ -465,7 +471,8 @@ public final class EntityCapture {
             skinArray = GL11.glGenTextures();
             int bound = GL11.glGetInteger(org.lwjgl.opengl.GL30.GL_TEXTURE_BINDING_2D_ARRAY);
             GL11.glBindTexture(org.lwjgl.opengl.GL30.GL_TEXTURE_2D_ARRAY, skinArray);
-            org.lwjgl.opengl.GL42.glTexStorage3D(org.lwjgl.opengl.GL30.GL_TEXTURE_2D_ARRAY, 1, GL11.GL_RGBA8, SKIN_W, SKIN_H, MAX_SKINS);
+            skinCap = Math.max(64, Math.min(MAX_SKINS, GL11.glGetInteger(org.lwjgl.opengl.GL30.GL_MAX_ARRAY_TEXTURE_LAYERS)));
+            org.lwjgl.opengl.GL42.glTexStorage3D(org.lwjgl.opengl.GL30.GL_TEXTURE_2D_ARRAY, 1, GL11.GL_RGBA8, SKIN_W, SKIN_H, skinCap);
             GL11.glTexParameteri(org.lwjgl.opengl.GL30.GL_TEXTURE_2D_ARRAY, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_NEAREST);
             GL11.glTexParameteri(org.lwjgl.opengl.GL30.GL_TEXTURE_2D_ARRAY, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_NEAREST);
             GL11.glBindTexture(org.lwjgl.opengl.GL30.GL_TEXTURE_2D_ARRAY, bound);
@@ -481,15 +488,15 @@ public final class EntityCapture {
         // any size: Beta maps a model's texture coordinates onto the whole texture, so a bigger one (an HD pack, the
         // Aether's whale) is the same layout scaled up, and copySkin scales it back down to a layer
         boolean skinShaped = w > 0 && h > 0 && w <= 1024 && h <= 1024 && h * 2 >= w;
-        if (skinShaped && freeLayers.isEmpty() && skinCount >= MAX_SKINS - 1) {
+        if (skinShaped && freeLayers.isEmpty() && skinCount >= skinCap - 1) {
             // all taken: reuse the layer unused longest, if it hasn't been drawn for a second or so
             int old = -1;
-            for (int i = 0; i < MAX_SKINS - 1; i++) if (skinFrame - layerLastUse[i] > 30 && (old < 0 || layerLastUse[i] < layerLastUse[old])) old = i;
+            for (int i = 0; i < skinCap - 1; i++) if (skinFrame - layerLastUse[i] > 30 && (old < 0 || layerLastUse[i] < layerLastUse[old])) old = i;
             if (old < 0) return -1; // every layer is on screen right now: flat colour this frame, tried again next
             skinLayers.remove(layerTex[old]);
             freeLayers.add(old);
         }
-        if (skinShaped && (!freeLayers.isEmpty() || skinCount < MAX_SKINS - 1)) { // the last layer is the held item's
+        if (skinShaped && (!freeLayers.isEmpty() || skinCount < skinCap - 1)) { // the last layer is the held item's
             ensureSkinArray();
             layer = !freeLayers.isEmpty() ? freeLayers.poll() : skinCount++;
             layerTex[layer] = tex; layerLastUse[layer] = skinFrame;
