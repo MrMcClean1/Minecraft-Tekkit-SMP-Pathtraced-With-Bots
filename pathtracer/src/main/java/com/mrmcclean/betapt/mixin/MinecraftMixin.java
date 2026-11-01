@@ -26,6 +26,12 @@ public abstract class MinecraftMixin {
         return System.getProperty("java.specification.version", "1.8").compareTo("9") >= 0 && !System.getProperty("java.specification.version").startsWith("1.");
     }
 
+    /** Closing: Vulkan first, while the window and OpenGL are still there (see VkBridge.shutdown). */
+    @Inject(method = "shutdownMinecraftApplet", at = @At("HEAD"))
+    private void tekkitpt$shutdown(CallbackInfo ci) {
+        com.mrmcclean.betapt.render.VkBridge.shutdown();
+    }
+
     @Inject(method = "setInitialDisplayMode", at = @At("HEAD"))
     private void tekkitpt$screenSize(CallbackInfo ci) {
         if (!PtCore.windowFit || fullscreen) return;
