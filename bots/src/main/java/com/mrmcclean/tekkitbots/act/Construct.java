@@ -86,7 +86,7 @@ public final class Construct {
                 int need = Math.min(left(pb[3]), 192);
                 return start(new Obtain(want(pb[3]), b.body.count(want(pb[3])) + need));
             }
-            // reach: 4 blocks out and up to 9 above its feet, the same as the Beta and Alpha bots
+            // reach: 6 blocks out and up to 9 above its feet, the same as the Beta and Alpha bots
             double dx = pos.getX() + 0.5 - b.entity.posX, dz = pos.getZ() + 0.5 - b.entity.posZ, up = pos.getY() + 0.5 - b.entity.posY;
             BlockPos feet = b.body.feet();
             if (pos.getX() == feet.getX() && pos.getZ() == feet.getZ() && (pos.getY() == feet.getY() || pos.getY() == feet.getY() + 1)) {
@@ -95,7 +95,7 @@ public final class Construct {
                 b.nav.moveTo(step, 0.5, false);
                 return Status.RUNNING;
             }
-            if (Math.sqrt(dx * dx + dz * dz) > 4 || up > 9.5 || up < -3) {
+            if (Math.sqrt(dx * dx + dz * dz) > 6.5 || up > 9.5 || up < -3) {
                 Navigator.Status s = b.nav.moveTo(new BlockPos(pos.getX(), Math.min(feet.getY(), pos.getY()), pos.getZ()), 3, true);
                 if (s == Navigator.Status.FAILED && age > 200 && retried.add(index)) { plan.blocks.add(plan.blocks.remove(index)); }
                 return Status.RUNNING;
