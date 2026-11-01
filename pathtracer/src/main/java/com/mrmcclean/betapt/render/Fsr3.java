@@ -198,6 +198,7 @@ public final class Fsr3 {
         }
         lut.flip();
         GL11.glBindTexture(GL11.GL_TEXTURE_2D, lanczosLut);
+        GlSafe.unpack(1);
         GL11.glTexSubImage2D(GL11.GL_TEXTURE_2D, 0, 0, 0, 128, 1, GL11.GL_RED, GL11.GL_SHORT, lut);
         defaultReactivity = tex(R8, 1, 1, 1);   // no reactive mask: 0
         defaultExposure = tex(GL30.GL_RG32F, 1, 1, 1); // 0 = "already exposed" (Exposure() treats 0 as 1)

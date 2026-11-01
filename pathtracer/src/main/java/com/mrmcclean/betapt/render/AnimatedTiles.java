@@ -84,6 +84,7 @@ final class AnimatedTiles {
         GL11.glReadBuffer(GL30.GL_COLOR_ATTACHMENT0);
         int prevAlign = GL11.glGetInteger(GL11.GL_PACK_ALIGNMENT);
         GL11.glPixelStorei(GL11.GL_PACK_ALIGNMENT, 4);
+        GL11.glPixelStorei(GL11.GL_PACK_ROW_LENGTH, 0); GL11.glPixelStorei(GL11.GL_PACK_SKIP_ROWS, 0); GL11.glPixelStorei(GL11.GL_PACK_SKIP_PIXELS, 0);
         for (int i = 0; i < xy.length / 2; i++)
             GL11.glReadPixels(xy[i * 2], xy[i * 2 + 1], tile, tile, org.lwjgl.opengl.GL12.GL_BGRA, org.lwjgl.opengl.GL12.GL_UNSIGNED_INT_8_8_8_8_REV, (long) i * tile * tile * 4);
         GL11.glPixelStorei(GL11.GL_PACK_ALIGNMENT, prevAlign);

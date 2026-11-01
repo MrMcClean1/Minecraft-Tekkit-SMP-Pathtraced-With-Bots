@@ -423,7 +423,7 @@ public final class EntityCapture {
         java.nio.ByteBuffer px = BufferUtils.createByteBuffer(SKIN_W * SKIN_H * 4 * MAX_SKINS);
         int bound = GL11.glGetInteger(org.lwjgl.opengl.GL30.GL_TEXTURE_BINDING_2D_ARRAY);
         GL11.glBindTexture(org.lwjgl.opengl.GL30.GL_TEXTURE_2D_ARRAY, skinArray);
-        GL11.glPixelStorei(GL11.GL_PACK_ALIGNMENT, 1);
+        GlSafe.pack(1);
         GL11.glGetTexImage(org.lwjgl.opengl.GL30.GL_TEXTURE_2D_ARRAY, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, px);
         GL11.glBindTexture(org.lwjgl.opengl.GL30.GL_TEXTURE_2D_ARRAY, bound);
         int[] out = new int[SKIN_W * SKIN_H * (heldLayerUsed ? MAX_SKINS : skinCount)];
@@ -844,7 +844,7 @@ public final class EntityCapture {
                 int h = GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_HEIGHT);
                 if (w > 0 && h > 0 && w * h <= 1024 * 1024) {
                     IntBuffer px = BufferUtils.createIntBuffer(w * h);
-                    GL11.glPixelStorei(GL11.GL_PACK_ALIGNMENT, 1);
+                    GlSafe.pack(1);
                     GL11.glGetTexImage(GL11.GL_TEXTURE_2D, 0, GL12.GL_BGRA, GL12.GL_UNSIGNED_INT_8_8_8_8_REV, px);
                     t = new int[2 + w * h];
                     t[0] = w; t[1] = h;
@@ -887,7 +887,7 @@ public final class EntityCapture {
             int h = GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_HEIGHT);
             if (w > 0 && h > 0 && w * h <= 1024 * 1024) {
                 ByteBuffer px = BufferUtils.createByteBuffer(w * h * 4);
-                GL11.glPixelStorei(GL11.GL_PACK_ALIGNMENT, 1);
+                GlSafe.pack(1);
                 GL11.glGetTexImage(GL11.GL_TEXTURE_2D, 0, GL12.GL_BGRA, GL11.GL_UNSIGNED_BYTE, px);
                 double r = 0, g = 0, bl = 0, n = 0;
                 for (int i = 0; i < w * h; i++) {
