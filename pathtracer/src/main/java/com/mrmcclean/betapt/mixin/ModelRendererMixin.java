@@ -42,7 +42,10 @@ public abstract class ModelRendererMixin {
         if (rotateAngleX != 0) GlStateManager.rotate(rotateAngleX * (180F / (float) Math.PI), 1, 0, 0);
         if (cubeList != null) for (ModelBox b : cubeList) {
             PtModelBox t = (PtModelBox) b;
-            EntityCapture.addModelBox(b.posX1, b.posY1, b.posZ1, b.posX2, b.posY2, b.posZ2, scale,
+            // the overlay layers (hat, jacket, sleeves, trousers) are grown by delta; 1.12 keeps the box ungrown, so
+            // without it they sat exactly on the skin under them and the two flickered through each other
+            float g = t.tekkitpt$delta();
+            EntityCapture.addModelBox(b.posX1 - g, b.posY1 - g, b.posZ1 - g, b.posX2 + g, b.posY2 + g, b.posZ2 + g, scale,
                     t.tekkitpt$u(), t.tekkitpt$v(), t.tekkitpt$dx(), t.tekkitpt$dy(), t.tekkitpt$dz(), t.tekkitpt$mirror(),
                     Math.round(textureWidth), Math.round(textureHeight));
         }

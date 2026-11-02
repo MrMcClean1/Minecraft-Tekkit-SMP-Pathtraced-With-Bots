@@ -15,10 +15,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class ModelBoxMixin implements PtModelBox {
     @Unique private int tekkitpt$u, tekkitpt$v, tekkitpt$dx, tekkitpt$dy, tekkitpt$dz;
     @Unique private boolean tekkitpt$mirror;
+    @Unique private float tekkitpt$delta;
 
     @Inject(method = "<init>(Lnet/minecraft/client/model/ModelRenderer;IIFFFIIIFZ)V", at = @At("RETURN"))
     private void tekkitpt$init(ModelRenderer renderer, int texU, int texV, float x, float y, float z, int dx, int dy, int dz, float delta, boolean mirror, CallbackInfo ci) {
-        tekkitpt$u = texU; tekkitpt$v = texV; tekkitpt$dx = dx; tekkitpt$dy = dy; tekkitpt$dz = dz; tekkitpt$mirror = mirror;
+        tekkitpt$u = texU; tekkitpt$v = texV; tekkitpt$dx = dx; tekkitpt$dy = dy; tekkitpt$dz = dz; tekkitpt$mirror = mirror; tekkitpt$delta = delta;
     }
 
     @Override public int tekkitpt$u() { return tekkitpt$u; }
@@ -27,4 +28,5 @@ public abstract class ModelBoxMixin implements PtModelBox {
     @Override public int tekkitpt$dy() { return tekkitpt$dy; }
     @Override public int tekkitpt$dz() { return tekkitpt$dz; }
     @Override public boolean tekkitpt$mirror() { return tekkitpt$mirror; }
+    @Override public float tekkitpt$delta() { return tekkitpt$delta; }
 }
