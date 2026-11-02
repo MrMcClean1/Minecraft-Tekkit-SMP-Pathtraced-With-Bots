@@ -834,9 +834,12 @@ public final class PathTracer {
         GL42.glBindImageTexture(0, depthTex, 0, false, 0, GL15.GL_READ_ONLY, GL30.GL_R32F);
         GL30.glBindVertexArray(presentVao);
         if (com.mrmcclean.betapt.compat.DistantHorizonsBridge.active()) {
-            // Distant Horizons' far terrain first, then the traced world over it: everything the rays hit, then the
-            // sky only where DH drew nothing (its depth is still the cleared 1.0). DH's own depth doesn't match the
-            // tracer's, so drawn after the tracer its terrain landed in front of near blocks.
+            // Distant Horizons' far terrain between the traced sky and the traced world: the sky first (depth 1.0),
+            // then DH (its apply pass writes colour only, never depth, so it can't be told apart by depth afterwards),
+            // then everything the rays hit, on top with its own depth.
+            GL11.glDepthFunc(GL11.GL_ALWAYS);
+            GL20.glUniform1i(loc(presentProgram, "uMode"), 2);
+            GL11.glDrawArrays(GL11.GL_TRIANGLES, 0, 3);
             GL11.glClear(GL11.GL_DEPTH_BUFFER_BIT);
             GL30.glBindVertexArray(0);
             GL20.glUseProgram(0);
@@ -855,8 +858,6 @@ public final class PathTracer {
             GL20.glUniform1i(loc(presentProgram, "uMode"), 1);
             GL11.glDrawArrays(GL11.GL_TRIANGLES, 0, 3);
             GL11.glDepthFunc(GL11.GL_LEQUAL);
-            GL20.glUniform1i(loc(presentProgram, "uMode"), 2);
-            GL11.glDrawArrays(GL11.GL_TRIANGLES, 0, 3);
             GL20.glUniform1i(loc(presentProgram, "uMode"), 0);
         } else {
             GL20.glUniform1i(loc(presentProgram, "uMode"), 0);

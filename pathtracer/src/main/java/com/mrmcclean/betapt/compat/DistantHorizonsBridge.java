@@ -41,6 +41,9 @@ public final class DistantHorizonsBridge {
     public static void renderBehind(float partial) {
         net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getMinecraft();
         if (mc.renderGlobal == null || mc.getRenderViewEntity() == null) return;
+        // DH takes its camera from ActiveRenderInfo, which Minecraft only fills after the tracer has run: without
+        // this its matrices were last frame's, or missing on the first frame (a NullPointerException in DH)
+        net.minecraft.client.renderer.ActiveRenderInfo.updateRenderInfo(mc.getRenderViewEntity(), mc.gameSettings.thirdPersonView == 2);
         mc.entityRenderer.enableLightmap();
         try {
             render(mc.renderGlobal, BlockRenderLayer.SOLID, partial, 2, mc.getRenderViewEntity());
