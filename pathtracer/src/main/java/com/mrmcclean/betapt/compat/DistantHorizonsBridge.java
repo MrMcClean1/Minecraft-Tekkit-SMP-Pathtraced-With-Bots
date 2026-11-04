@@ -38,12 +38,22 @@ public final class DistantHorizonsBridge {
      * DH's far terrain, drawn into the cleared depth before the tracer's picture goes on top (PathTracer.present).
      * Minecraft's lightmap is on while it draws, as it is inside renderBlockLayer (unlit, DH's terrain came out black).
      */
+    /**
+     * DH takes its camera from ActiveRenderInfo, which Minecraft fills right after the tracer has run: called at the
+     * start of the tracer's frame (PtHooks.traceWorld), while OpenGL holds exactly the camera Minecraft just set up.
+     * (Read later, inside the tracer's picture, the matrices were no longer the camera's and DH's land was drawn in
+     * the wrong place; never read, they were last frame's, or missing on the first frame.)
+     */
+    public static void captureCamera() {
+        if (!active()) return;
+        net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getMinecraft();
+        if (mc.getRenderViewEntity() == null) return;
+        net.minecraft.client.renderer.ActiveRenderInfo.updateRenderInfo(mc.getRenderViewEntity(), mc.gameSettings.thirdPersonView == 2);
+    }
+
     public static void renderBehind(float partial) {
         net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getMinecraft();
         if (mc.renderGlobal == null || mc.getRenderViewEntity() == null) return;
-        // DH takes its camera from ActiveRenderInfo, which Minecraft only fills after the tracer has run: without
-        // this its matrices were last frame's, or missing on the first frame (a NullPointerException in DH)
-        net.minecraft.client.renderer.ActiveRenderInfo.updateRenderInfo(mc.getRenderViewEntity(), mc.gameSettings.thirdPersonView == 2);
         mc.entityRenderer.enableLightmap();
         try {
             render(mc.renderGlobal, BlockRenderLayer.SOLID, partial, 2, mc.getRenderViewEntity());

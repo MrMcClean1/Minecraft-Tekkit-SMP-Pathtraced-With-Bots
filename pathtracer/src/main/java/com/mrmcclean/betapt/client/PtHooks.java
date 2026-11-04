@@ -33,6 +33,7 @@ public final class PtHooks {
      * own copy of it (GlStateManager) and carries on drawing entities, particles, clouds and the hand straight after.
      */
     public static void traceWorld(float partialTicks) {
+        com.mrmcclean.betapt.compat.DistantHorizonsBridge.captureCamera(); // before anything else touches the matrices
         if (!active()) return;
         Minecraft mc = Minecraft.getMinecraft();
         int fbo = GL11.glGetInteger(GL30.GL_FRAMEBUFFER_BINDING);
