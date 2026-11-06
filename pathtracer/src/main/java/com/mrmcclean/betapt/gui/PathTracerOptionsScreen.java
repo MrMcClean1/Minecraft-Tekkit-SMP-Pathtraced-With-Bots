@@ -152,7 +152,8 @@ public class PathTracerOptionsScreen extends GuiScreen {
             }
             case 8 -> { pt.entityShadows = !pt.entityShadows; b.displayString = mobText(); }
             case 20 -> this.mc.displayGuiScreen(new EffectsScreen(this));
-            case 17 -> { pt.bounces = pt.bounces == 1 ? 2 : 1; b.displayString = bounceText(); }
+            case 17 -> { pt.bounces = pt.bounces % 3 + 1; // 1 -> 2 -> 3 (3: for a fast ray tracing card)
+                b.displayString = bounceText(); }
             case 19 -> { // this dimension's own settings on (a copy of what's showing) or off (back to the shared ones)
                 PtSettings.setOwnSettings(!PtSettings.ownSettings(), dimName());
                 this.initGui();
