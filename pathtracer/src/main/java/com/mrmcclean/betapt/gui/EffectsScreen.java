@@ -33,7 +33,8 @@ public class EffectsScreen extends GuiScreen {
         particles.enabled = false; // traced light on particles isn't on 1.12 yet
         this.buttonList.add(particles);
         this.buttonList.add(new GuiButton(11, this.width / 2 - 100, top + 144, 200, 20, dhText()));
-        this.buttonList.add(new GuiButton(200, this.width / 2 - 100, top + 168, 200, 20, "Done"));
+        this.buttonList.add(new GuiButton(12, this.width / 2 + 5, top + 168, 150, 20, "NVIDIA RTX..."));
+        this.buttonList.add(new GuiButton(200, this.width / 2 - 155, top + 168, 150, 20, "Done"));
     }
 
     private static String dhText() { return "Far terrain (Distant Horizons): " + ("off".equalsIgnoreCase(com.mrmcclean.betapt.compat.DistantHorizonsBridge.mode) ? "OFF" : "ON"); }
@@ -103,6 +104,7 @@ public class EffectsScreen extends GuiScreen {
                 return;
             }
             case 11 -> { com.mrmcclean.betapt.compat.DistantHorizonsBridge.mode = "off".equalsIgnoreCase(com.mrmcclean.betapt.compat.DistantHorizonsBridge.mode) ? "far" : "off"; b.displayString = dhText(); return; }
+            case 12 -> { this.mc.displayGuiScreen(new RtxScreen(this)); return; }
             case 200 -> { this.mc.displayGuiScreen(this.parent); return; }
             default -> { return; }
         }
@@ -121,7 +123,7 @@ public class EffectsScreen extends GuiScreen {
             if (w.id >= 1 && w.id <= 10 && mouseX >= w.x && mouseY >= w.y && mouseX < w.x + bw && mouseY < w.y + 20) hovered = w.id;
         }
         String help = hovered > 0 ? HELP[hovered] : "Presets set these too. Done on the main page saves.";
-        this.drawCenteredString(this.fontRenderer, help, this.width / 2, Math.min(this.height - 10, top + 168), 0xA0A0A0); // under Done
+        this.drawCenteredString(this.fontRenderer, help, this.width / 2, Math.min(this.height - 10, top + 194), 0xA0A0A0); // under Done
         super.drawScreen(mouseX, mouseY, delta);
     }
 }
