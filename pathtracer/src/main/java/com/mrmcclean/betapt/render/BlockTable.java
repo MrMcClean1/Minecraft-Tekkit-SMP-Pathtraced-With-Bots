@@ -198,6 +198,8 @@ public final class BlockTable {
                             int t = Atlas.tileOf(fl.getStill().toString());
                             if (t >= 0) still = t;
                             int c = fl.getColor() & 0xFFFFFF;
+                            // some mods (Forestry's biomass, juices) colour their fluid through the block's colour handler instead
+                            if (c == 0xFFFFFF) try { int bc = mc.getBlockColors().colorMultiplier(st, null, null, 0); if (bc != -1) c = bc & 0xFFFFFF; } catch (Throwable ignored) {}
                             if (c != 0xFFFFFF) { tint = TINT_CONSTANT; tintMask = 63; constTint = c; }
                         } catch (Throwable ignored) {}
                         if (still >= 0) java.util.Arrays.fill(tex, still);
@@ -320,14 +322,28 @@ public final class BlockTable {
         } else {
             for (int side = 0; side < 6; side++)
                 if (cap.faceTile()[side] >= 0) tex[side] = cap.faceTile()[side] & 0xFFFF | (cap.faceOrient()[side] & 7) << 16;
-            if (cap.diagonal * 2 > cap.quads()) {
+            float[] dl = cap.diagLo, dh = cap.diagHi;
+            String regName = String.valueOf(b.getRegistryName());
+            boolean smallCross = dl != null && dh[0] > dl[0] && !regName.startsWith("minecraft:") && !regName.contains("torch") && !b.getClass().getSimpleName().toLowerCase(java.util.Locale.ROOT).contains("torch") && Math.max(dh[0] - dl[0], Math.max(dh[1] - dl[1], dh[2] - dl[2])) < 0.7f;
+            if (cap.diagonal * 2 > cap.quads() && smallCross) {
+                // a small slanted model (crystals, buds): its own size as a box in its texture, not a whole-block X
+                if (cap.crossTile >= 0) java.util.Arrays.fill(tex, cap.crossTile);
+                r.parts = java.util.Collections.singletonList(new Part(clamp01(dl[0]), clamp01(dl[1]), clamp01(dl[2]), clamp01(dh[0]), clamp01(dh[1]), clamp01(dh[2])));
+                r.shape = BOX;
+                r.flags |= FLAG_BOX_UV;
+            } else if (cap.diagonal * 2 > cap.quads()) {
                 r.shape = CROSS;
                 if (cap.crossTile >= 0) java.util.Arrays.fill(tex, cap.crossTile);
             } else {
                 java.util.List<Part> ps = new java.util.ArrayList<>();
                 for (float[] box : cap.boxes()) ps.add(new Part(clamp01(box[0]), clamp01(box[1]), clamp01(box[2]), clamp01(box[3]), clamp01(box[4]), clamp01(box[5]), IF_ALWAYS, -1));
                 boolean thin = false;
-                if (ps.isEmpty()) { ps.addAll(thinParts(cap)); thin = !ps.isEmpty(); }
+                if (ps.isEmpty()) { ps.addAll(thinParts(cap.lone)); thin = !ps.isEmpty(); }
+                if (!cap.plates.isEmpty()) { // crops and other sheet-shaped models: a thin box per sheet
+                    boolean onlySheets = ps.isEmpty() || thin;
+                    for (Part q : thinParts(cap.plates)) if (ps.size() < MAX_BOXES) ps.add(q);
+                    if (onlySheets) thin = true;
+                }
                 thinTinted = thin;
                 if (ps.isEmpty() && bb != null) ps.add(new Part((float) bb.minX, (float) bb.minY, (float) bb.minZ, (float) bb.maxX, (float) bb.maxY, (float) bb.maxZ));
                 ps.sort((x, y) -> Float.compare((y.x1 - y.x0) * (y.y1 - y.y0) * (y.z1 - y.z0), (x.x1 - x.x0) * (x.y1 - x.y0) * (x.z1 - x.z0)));
@@ -518,9 +534,9 @@ public final class BlockTable {
     private static float clamp01(float v) { return Math.max(0, Math.min(1, v)); }
 
     /** Faces with nothing opposite them (ladders, rails, vines, carpets' tops): a thin box against each. */
-    private static java.util.List<Part> thinParts(BlockCapture.Result cap) {
+    private static java.util.List<Part> thinParts(java.util.List<float[]> faces) {
         java.util.List<Part> out = new java.util.ArrayList<>();
-        for (float[] f : cap.lone) {
+        for (float[] f : faces) {
             int axis = (int) f[0];
             float t = 1 / 32f, plane = f[2];
             float lo = Math.max(0, Math.min(1 - t, f[1] > 0 ? plane - t : plane)), hi = lo + t;

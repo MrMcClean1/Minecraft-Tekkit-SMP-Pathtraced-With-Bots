@@ -36,6 +36,10 @@ public final class BlockCapture {
         public int tintedFaces, diagonal, tintIndex = -1, crossTile = -1;
         /** Faces with no face looking the other way over the same rectangle: {axis, dir, plane, a0, b0, a1, b1, tile}. */
         public List<float[]> lone = new ArrayList<>();
+        /** Two-sided flat sheets inside the block (one entry per sheet, same layout as lone). */
+        public List<float[]> plates = new ArrayList<>();
+        /** Bounds of the slanted quads (a cross's size: a small crystal isn't a full-size X). */
+        public float[] diagLo, diagHi;
         Result(int[] faceTile, List<float[]> boxes, int quads, int[] faceOrient) { this.faceTile = faceTile; this.boxes = boxes; this.quads = quads; this.faceOrient = faceOrient; }
         public int[] faceTile() { return faceTile; }
         public int[] faceOrient() { return faceOrient; }
@@ -107,6 +111,7 @@ public final class BlockCapture {
         count = 0;
         lastFailure = "no quads";
         int tinted = 0, diagonal = 0, tintIndex = -1;
+        float[] diagLo = {9, 9, 9}, diagHi = {-9, -9, -9};
         for (BakedQuad q : all) {
             int[] d = q.getVertexData();
             net.minecraft.client.renderer.vertex.VertexFormat fmt = q.getFormat();
@@ -130,7 +135,13 @@ public final class BlockCapture {
             float bx = verts[o + 15] - verts[o], by = verts[o + 16] - verts[o + 1], bz = verts[o + 17] - verts[o + 2];
             float nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
             float len = (float) Math.sqrt(nx * nx + ny * ny + nz * nz);
-            if (len > 1e-6f && Math.max(Math.abs(nx), Math.max(Math.abs(ny), Math.abs(nz))) / len < 0.99f) diagonal++;
+            if (len > 1e-6f && Math.max(Math.abs(nx), Math.max(Math.abs(ny), Math.abs(nz))) / len < 0.99f) {
+                diagonal++;
+                for (int k = 0; k < 4; k++) for (int c = 0; c < 3; c++) {
+                    float v = verts[o + k * 5 + c];
+                    diagLo[c] = Math.min(diagLo[c], v); diagHi[c] = Math.max(diagHi[c], v);
+                }
+            }
         }
         int quads = count / 4, crossTile = -1;
         if (quads == 0) return null;
@@ -166,7 +177,21 @@ public final class BlockCapture {
             if (tl >= 0 && area > best[side]) { best[side] = area; tile[side] = tl; orient[side] = orientation(side, o); }
             faces.add(new float[]{axis, dir, plane, lo0, lo1, hi0, hi1, tl});
         }
+        // two-sided planes inside the block (crops' "#", modded plants): flat sheets, not the walls of a box. Paired
+        // with each other they used to make boxes, so wheat came out as two solid blocks with its picture on every side.
+        List<float[]> solid = new ArrayList<>();
+        for (float[] f : faces) {
+            boolean twoSided = false;
+            if (f[2] > 0.01f && f[2] < 0.99f)
+                for (float[] g : faces) if (g != f && g[0] == f[0] && g[1] != f[1] && Math.abs(g[2] - f[2]) <= 1e-4f && same(g, f)) { twoSided = true; break; }
+            if (!twoSided) solid.add(f);
+        }
+        List<float[]> plates = new ArrayList<>();
+        for (float[] f : faces) if (!solid.contains(f) && f[1] > 0) plates.add(f);
+        faces = solid;
         Result r = new Result(tile, boxes(faces), quads, orient);
+        r.plates.addAll(plates);
+        r.diagLo = diagLo; r.diagHi = diagHi;
         r.tintedFaces = tinted; r.diagonal = diagonal; r.tintIndex = tintIndex; r.crossTile = crossTile;
         for (float[] f : faces) {
             boolean paired = false;
