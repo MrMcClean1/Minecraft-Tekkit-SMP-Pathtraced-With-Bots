@@ -127,6 +127,8 @@ public final class VkBridge {
     public static String liveError;
     /** GPU time of the last Vulkan frame (top tree + trace), ms. */
     public static double liveGpuMs;
+    /** How long the last frame's Vulkan call waited for the GPU (the previous frame, OpenGL's reads) before it could start, ms. */
+    public static double liveWaitMs;
     /** Device names and scene numbers, for F3 and the test report. */
     public static String liveInfo = "";
     /** Chunks sent to Vulkan last frame. */
@@ -156,6 +158,11 @@ public final class VkBridge {
         double[] c = java.util.Arrays.copyOf(a, n);
         java.util.Arrays.sort(c);
         return c[n / 2];
+    }
+
+    /** The test: hand-off by GPU semaphores (false) or CPU waits (true), ending the start-up trial. */
+    public static void forceSync(boolean cpu) {
+        try { if (live != null && mSetCpuSync != null) { mSetCpuSync.invoke(live, cpu); syncPhase = -1; } } catch (Throwable ignored) {}
     }
 
     /** Called once a frame, before the trace: frame time, and the next step of the trial. */
@@ -344,6 +351,8 @@ public final class VkBridge {
                 Object m = info.get("meshedThisFrame");
                 chunksMeshed = m instanceof Integer ? (Integer) m : 0;
                 liveInfo = String.valueOf(info);
+                Object wm = info.get("waitMs");
+                liveWaitMs = wm instanceof Double ? (Double) wm : 0;
                 nvStatus = (String) mNvStatus.invoke(live);
                 Object me = info.get("meshError");
                 if (me != null && !me.equals(lastMeshError)) { lastMeshError = me; BetaPT.LOGGER.warn("Vulkan: a chunk could not be meshed: {}", me); }
@@ -416,6 +425,14 @@ public final class VkBridge {
         catch (Throwable t) { nvStatus = "DLSS: " + t; return 0; }
     }
 
+    private static Method mSteps;
+    /** The Vulkan side's CPU time per step (averages since the last reset), or "" when it isn't running. */
+    public static String vkStepSummary(boolean reset) {
+        if (live == null) return "";
+        try { if (mSteps == null) mSteps = live.getClass().getMethod("stepSummary", boolean.class); return (String) mSteps.invoke(live, reset); }
+        catch (Throwable t) { return t.toString(); }
+    }
+
     public static boolean reflexOn() {
         try { return live != null && mReflexOn != null && (Boolean) mReflexOn.invoke(live); } catch (Throwable t) { return false; }
     }
@@ -426,6 +443,7 @@ public final class VkBridge {
     }
 
     private static void closeLive() throws Exception {
+        mSteps = null;
         if (live != null) mClose.invoke(live);
         live = null;
     }

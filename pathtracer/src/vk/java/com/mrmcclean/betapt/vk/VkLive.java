@@ -405,6 +405,26 @@ public final class VkLive extends VkBase {
 
     /** This frame's mob boxes (24 floats each, positions relative to the camera's block). */
     public void setMobs(float[] boxes, int count, int[] boxEntity) {
+        long t0 = System.nanoTime();
+        try { setMobs0(boxes, count, boxEntity); } finally { step(7, t0, System.nanoTime()); }
+    }
+
+    // ---- CPU time of each step of a frame's Vulkan work (the test's performance part reads the averages)
+    private static final String[] STEPS = {"wait for last frame", "chunk trees", "record", "OpenGL signal+flush", "submit", "OpenGL wait", "CPU-sync finish", "mobs (incl. its wait)"};
+    private final double[] stepSum = new double[STEPS.length];
+    private int stepFrames;
+    private void step(int i, long a, long b) { stepSum[i] += (b - a) / 1e6; }
+    /** Average CPU ms per step since the last reset (reset clears the sums). */
+    public String stepSummary(boolean reset) {
+        StringBuilder s = new StringBuilder();
+        int n = Math.max(1, stepFrames);
+        for (int i = 0; i < STEPS.length; i++) s.append(i > 0 ? ", " : "").append(STEPS[i]).append(String.format(java.util.Locale.ROOT, " %.2f", stepSum[i] / n));
+        s.append(" over ").append(stepFrames).append(" frames");
+        if (reset) { java.util.Arrays.fill(stepSum, 0); stepFrames = 0; }
+        return s.toString();
+    }
+
+    private void setMobs0(float[] boxes, int count, int[] boxEntity) {
         waitFrame(); // the mob buffers are rewritten below
         count = Math.min(count, MAX_MOB_BOXES);
         MobMesher m = new MobMesher(boxes, count, boxEntity);
@@ -908,6 +928,7 @@ public final class VkLive extends VkBase {
      * count, camera block, debug mask), lights: light count * 4 floats. Returns the GPU time in ms.
      */
     public double trace(float[] f, int[] iv, float[] lights) {
+        long w0 = System.nanoTime();
         waitFrame(); // last frame's Vulkan work is done: its buffers can be rewritten
         freeRetired(); // chunk trees replaced last frame: their last user is done now
         boolean sem = glDone != 0 && !cpuSync;
@@ -920,13 +941,18 @@ public final class VkLive extends VkBase {
             int r = rf == 0 ? GL32C.GL_WAIT_FAILED : GL32C.glClientWaitSync(rf, GL32C.GL_SYNC_FLUSH_COMMANDS_BIT, 2_000_000_000L);
             if (r != GL32C.GL_ALREADY_SIGNALED && r != GL32C.GL_CONDITION_SATISFIED) GL11C.glFinish();
         }
+        long w1 = System.nanoTime();
+        out.put("waitMs", (w1 - w0) / 1e6);
+        step(0, w0, w1);
         try (MemoryStack stack = MemoryStack.stackPush()) {
             // new and changed chunks: their trees are built at the start of this frame's own commands (no CPU wait)
             VkCommandBuffer cb = beginOneShot();
             vkCmdResetQueryPool(cb, queries, 0, 4);
             vkCmdWriteTimestamp(cb, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, queries, 0); // GPU time includes the chunk builds
             pending = cb;
+            long m0 = System.nanoTime();
             int meshedNow = takeMeshes();
+            step(1, m0, System.nanoTime());
             pending = null;
             out.put("meshedThisFrame", meshedNow);
             if (meshedNow > 0) {
@@ -1011,9 +1037,13 @@ public final class VkLive extends VkBase {
             done.get(0).sType$Default().srcAccessMask(VK_ACCESS_SHADER_WRITE_BIT).dstAccessMask(VK_ACCESS_MEMORY_READ_BIT);
             vkCmdPipelineBarrier(cb, traceStage, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, done, null, null);
             out.put("instances", n);
+            long r1 = System.nanoTime();
+            step(2, w1, r1);
             if (!sem) {
                 endOneShot(cb);
                 readTimes();
+                step(6, r1, System.nanoTime());
+                stepFrames++;
                 return lastGpuMs;
             }
             // GPU hand-off: OpenGL signals "done with the pictures", Vulkan waits for that on the GPU, traces,
@@ -1022,13 +1052,20 @@ public final class VkLive extends VkBase {
             int n7 = OUTPUTS;
             IntBuffer texs = stack.mallocInt(n7), layouts = stack.mallocInt(n7);
             for (int i = 0; i < n7; i++) { texs.put(i, glTex[i]); layouts.put(i, EXTSemaphore.GL_LAYOUT_GENERAL_EXT); }
+            long s0 = System.nanoTime();
             EXTSemaphore.glSignalSemaphoreEXT(glDone, stack.mallocInt(0), texs, layouts);
             GL11C.glFlush(); // the signal has to reach the GPU before Vulkan waits on it
+            long s1 = System.nanoTime();
+            step(3, s0, s1);
             check(vkQueueSubmit(queue, VkSubmitInfo.calloc(stack).sType$Default()
                     .waitSemaphoreCount(1).pWaitSemaphores(stack.longs(vkWaitGl)).pWaitDstStageMask(stack.ints(VK_PIPELINE_STAGE_ALL_COMMANDS_BIT))
                     .pCommandBuffers(stack.pointers(cb)).pSignalSemaphores(stack.longs(vkSignalGl)), frameFence), "submit");
             frameCb = cb;
+            long s2 = System.nanoTime();
+            step(4, s1, s2);
             EXTSemaphore.glWaitSemaphoreEXT(glReady, stack.mallocInt(0), texs, layouts);
+            step(5, s2, System.nanoTime());
+            stepFrames++;
             return lastGpuMs; // last frame's: this one's isn't measured yet
         }
     }
