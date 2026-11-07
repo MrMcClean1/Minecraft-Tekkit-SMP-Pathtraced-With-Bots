@@ -81,13 +81,11 @@ public final class PackTest {
         PackTest t = INSTANCE;
         String prop = System.getProperty("tekkitpt.test", "");
         File run = new File(new File(mc.gameDir, "tekkitpt-test"), "run");
-        if (!prop.isEmpty() && !prop.equals("false")) { t.armed = true; t.quick = !prop.equalsIgnoreCase("full"); if (prop.equalsIgnoreCase("vulkan")) System.setProperty("tekkitpt.test.only", "vulkan"); }
+        if (!prop.isEmpty() && !prop.equals("false")) { t.armed = true; mode(prop); }
         else if (run.isFile()) {
             t.armed = true;
             try {
-                String mode = new String(java.nio.file.Files.readAllBytes(run.toPath())).trim();
-                t.quick = !mode.equalsIgnoreCase("full");
-                if (mode.equalsIgnoreCase("vulkan")) System.setProperty("tekkitpt.test.only", "vulkan");
+                mode(new String(java.nio.file.Files.readAllBytes(run.toPath())).trim());
             } catch (Exception ignored) {}
             if (!run.delete()) run.renameTo(new File(run.getParentFile(), "run-" + System.currentTimeMillis() + ".used"));
         } else if (!System.getProperty("tekkitsmp.test", "").isEmpty() || new File(new File(mc.gameDir, "tekkitsmp-test"), "run").isFile()) {
@@ -100,6 +98,22 @@ public final class PackTest {
         }
         if (t.armed) BetaPT.LOGGER.info("Pack test armed ({}): it starts at the title screen", t.quick ? "quick" : "full");
     }
+
+    /**
+     * The run file's word (or -Dtekkitpt.test=): quick, full, vulkan (just the Vulkan check), rtx (the Vulkan check
+     * and the NVIDIA extras), everything (the full test with the Vulkan tracer forced on, plus the NVIDIA extras).
+     */
+    private static void mode(String m) {
+        m = m.trim().toLowerCase(Locale.ROOT);
+        PackTest t = INSTANCE;
+        t.quick = !(m.equals("full") || m.equals("everything"));
+        if (m.equals("vulkan")) System.setProperty("tekkitpt.test.only", "vulkan");
+        if (m.equals("rtx")) System.setProperty("tekkitpt.test.only", "vulkan,rtx");
+        t.forceVulkan = m.equals("vulkan") || m.equals("rtx") || m.equals("everything");
+        t.modeName = m.isEmpty() ? "quick" : m;
+    }
+    private boolean forceVulkan;
+    private String modeName = "quick";
 
     public static boolean running() { return INSTANCE.running; }
     public static String part() { return INSTANCE.perfSection; }
@@ -180,7 +194,8 @@ public final class PackTest {
             dir = new File(new File(mc.gameDir, "tekkitpt-test"), stamp);
             dir.mkdirs();
             exitHook(mc);
-            line("Tekkit Path Tracer pack test (" + (quick ? "quick" : "full") + "), " + stamp);
+            line("Tekkit Path Tracer pack test (" + modeName + (quick ? ", quick" : ", full") + (forceVulkan ? ", Vulkan forced on" : "") + "), " + stamp);
+            if (forceVulkan) { PathTracer.INSTANCE.hardwareRt = true; com.mrmcclean.betapt.render.VkBridge.retryAfterFailure(); }
             line("Tracer " + BetaPT.version + ", window " + mc.displayWidth + "x" + mc.displayHeight);
             deleteDir(new File(new File(mc.gameDir, "saves"), WORLD));
             WorldSettings ws = new WorldSettings(20251025L, GameType.CREATIVE, false, false, WorldType.FLAT);
@@ -330,6 +345,7 @@ public final class PackTest {
         if (lv.isDirectory()) try { java.nio.file.Files.write(new File(lv, "progress.txt").toPath(), "Path tracer test 100% - done\n".getBytes("UTF-8")); } catch (Exception ignored) {}
         line(String.format(Locale.ROOT, "Done in %.0f s: %d passed, %d failed, %d warnings", (System.nanoTime() - startNanos) / 1e9, pass, fail, warn));
         try { java.nio.file.Files.write(new File(dir, "report.txt").toPath(), report.toString().getBytes("UTF-8")); } catch (Exception ignored) {}
+        writeHtml();
         File live = new File(mc.gameDir, "tekkitpt-live");
         if (live.isDirectory()) try {
             java.nio.file.Files.write(new File(live, "log.txt").toPath(), String.format(Locale.ROOT, "test done: %d passed, %d failed, %d warnings; report and pictures in %s\n", pass, fail, warn, dir.getAbsolutePath()).getBytes("UTF-8"),
@@ -361,6 +377,7 @@ public final class PackTest {
         if (only.isEmpty() || only.contains("keys")) step(this::keys);
         if (only.isEmpty() || only.contains("presets")) presets();
         if (only.isEmpty() || only.contains("vulkan")) vulkan(mc);
+        if (only.isEmpty() || only.contains("rtx")) rtx(mc);
         if (only.isEmpty() || only.contains("dims")) dimensions(mc);
         step(() -> {
             if (net.minecraftforge.fml.common.Loader.isModLoaded("distanthorizons"))
@@ -1228,6 +1245,306 @@ public final class PackTest {
             d += Math.abs(lum(p) - lum(q)); n++;
         }
         return d / n;
+    }
+
+    // ---- NVIDIA RTX extras (Effects > NVIDIA RTX): each one alone and all together, against plain Vulkan, with
+    // pictures. Off by default in the game; this part switches them on one at a time and puts the settings back.
+
+    /** One configuration: name, upscaler, render scale, low latency (0 off, 1 on, 2 Reflex), SER, micromaps. */
+    private static final class Rtx {
+        final String name; final int upscaler; final float scale; final int latency; final boolean ser, omm;
+        Rtx(String name, int upscaler, float scale, int latency, boolean ser, boolean omm) {
+            this.name = name; this.upscaler = upscaler; this.scale = scale; this.latency = latency; this.ser = ser; this.omm = omm;
+        }
+    }
+
+    private final Map<String, BufferedImage> rtxShots = new LinkedHashMap<>();
+    private final Map<String, String> rtxPerf = new LinkedHashMap<>();
+    private double rtxBaseMs, rtxBaseGpu, rtxSum, rtxGpu;
+    private int rtxN;
+    private int[] rtxSaved;
+    private float rtxSavedScale;
+    private boolean[] rtxSavedFx;
+    private BufferedImage rtxRef;
+
+    private void rtx(Minecraft mc) {
+        final int y = FLOOR_Y + 60, x0 = 700, z0 = 0;
+        final int F = PathTracer.UPSCALER_FSR, D = PathTracer.UPSCALER_DLSS;
+        Rtx[] configs = {
+                new Rtx("base", F, 1f, 0, false, false),
+                new Rtx("ser", F, 1f, 0, true, false),
+                new Rtx("micromaps", F, 1f, 0, false, true),
+                new Rtx("micromaps-leaves", F, 1f, 0, false, true),
+                new Rtx("ser+micromaps", F, 1f, 0, true, true),
+                new Rtx("fsr-quality", F, 0.67f, 0, false, false),
+                new Rtx("dlss-dlaa", D, 1f, 0, false, false),
+                new Rtx("dlss-quality", D, 0.67f, 0, false, false),
+                new Rtx("dlss-balanced", D, 0.58f, 0, false, false),
+                new Rtx("dlss-performance", D, 0.5f, 0, false, false),
+                new Rtx("dlss-ultra", D, 0.34f, 0, false, false),
+                new Rtx("low-latency", F, 1f, 1, false, false),
+                new Rtx("reflex", F, 1f, 2, false, false),
+                new Rtx("everything", D, 0.67f, 2, true, true)};
+        step(() -> {
+            line("");
+            line("== NVIDIA RTX extras (DLSS, Reflex, SER, opacity micromaps)");
+            PathTracer pt = PathTracer.INSTANCE;
+            rtxSaved = new int[]{pt.upscaler, pt.lowLatency, pt.ser ? 1 : 0, pt.omm ? 1 : 0};
+            rtxSavedScale = pt.renderScale;
+            rtxSavedFx = new boolean[]{pt.fxWaving, pt.fxWaves};
+            pt.fxWaving = false; pt.fxWaves = false; // moving plants and water would make every comparison differ
+            line("GPU: " + com.mrmcclean.betapt.gl.GlProbe.renderer);
+            File nv = new File(mc.gameDir, "betapt-nvidia");
+            String[] need = {"sl.interposer.dll", "sl.common.dll", "sl.dlss.dll", "nvngx_dlss.dll", "NvLowLatencyVk.dll"};
+            StringBuilder missing = new StringBuilder();
+            for (String n : need) if (!new File(nv, n).isFile()) missing.append(missing.length() > 0 ? ", " : "").append(n);
+            check(missing.length() == 0, "NVIDIA files in " + nv.getName(), missing.length() == 0 ? "all there" : "missing " + missing);
+            File crumb = new File(mc.gameDir, "betapt-nvidia-starting.txt");
+            if (crumb.isFile()) {
+                warn("NVIDIA start-up breadcrumb", "the last start died while the NVIDIA parts started; removed so this test tries them again");
+                crumb.renameTo(new File(mc.gameDir, "betapt-nvidia-starting-" + System.currentTimeMillis() + ".txt"));
+            }
+            // a field of the see-through things micromaps are for, a leaf wall, a glass pane and a stone floor
+            server(w -> {
+                for (int x = x0 - 6; x <= x0 + 22; x++) for (int z = z0 - 6; z <= z0 + 22; z++) {
+                    set(w, new BlockPos(x, y - 1, z), net.minecraft.init.Blocks.GRASS.getDefaultState());
+                    for (int yy = y; yy < y + 8; yy++) set(w, new BlockPos(x, yy, z), net.minecraft.init.Blocks.AIR.getDefaultState());
+                }
+                IBlockState[] plants = {
+                        net.minecraft.init.Blocks.TALLGRASS.getStateFromMeta(1), net.minecraft.init.Blocks.TALLGRASS.getStateFromMeta(2),
+                        net.minecraft.init.Blocks.RED_FLOWER.getDefaultState(), net.minecraft.init.Blocks.YELLOW_FLOWER.getDefaultState(),
+                        net.minecraft.init.Blocks.SAPLING.getDefaultState(), net.minecraft.init.Blocks.DEADBUSH.getDefaultState(),
+                        net.minecraft.init.Blocks.BROWN_MUSHROOM.getDefaultState(), net.minecraft.init.Blocks.WEB.getDefaultState()};
+                for (int x = x0; x <= x0 + 16; x++) for (int z = z0; z <= z0 + 10; z++)
+                    if (((x + z) & 1) == 0) set(w, new BlockPos(x, y, z), plants[Math.floorMod(x * 7 + z * 3, plants.length)]);
+                for (int x = x0; x <= x0 + 16; x++) for (int yy = y; yy < y + 5; yy++) {
+                    set(w, new BlockPos(x, yy, z0 + 14), net.minecraft.init.Blocks.LEAVES.getDefaultState()
+                            .withProperty(net.minecraft.block.BlockLeaves.DECAYABLE, false));
+                    if (x % 4 == 0) { set(w, new BlockPos(x, yy, z0 + 16), net.minecraft.init.Blocks.PLANKS.getDefaultState());
+                        set(w, new BlockPos(x, yy, z0 + 15), net.minecraft.init.Blocks.LADDER.getStateFromMeta(2)); }
+                }
+                for (int x = x0 + 4; x <= x0 + 8; x++) for (int yy = y; yy < y + 3; yy++) set(w, new BlockPos(x, yy, z0 + 12), net.minecraft.init.Blocks.GLASS_PANE.getDefaultState());
+                for (int z = z0; z <= z0 + 10; z += 2) { set(w, new BlockPos(x0 + 18, y - 1, z), net.minecraft.init.Blocks.FARMLAND.getDefaultState()); set(w, new BlockPos(x0 + 18, y, z), net.minecraft.init.Blocks.WHEAT.getStateFromMeta(7)); }
+                for (int z = z0; z <= z0 + 10; z += 3) { set(w, new BlockPos(x0 + 20, y - 1, z), net.minecraft.init.Blocks.SAND.getDefaultState());
+                    set(w, new BlockPos(x0 + 21, y - 1, z), net.minecraft.init.Blocks.WATER.getDefaultState());
+                    for (int yy = y; yy < y + 3; yy++) set(w, new BlockPos(x0 + 20, yy, z), net.minecraft.init.Blocks.REEDS.getDefaultState()); }
+            });
+            command("time set 6000");
+            tracer(true);
+            lock(x0 + 8.5, y + 2.2, z0 - 5.5, 0f, 12f); // from the south, low: the plants in front of the leaf wall
+            wait(60);
+        });
+        for (Rtx c : configs) rtxConfig(c);
+        // DLSS's two sign conventions (jitter and motion), tried both ways: the best ones are suggested as -D flags
+        rtxSigns();
+        step(() -> {
+            PathTracer pt = PathTracer.INSTANCE;
+            pt.fxWaving = rtxSavedFx[0]; pt.fxWaves = rtxSavedFx[1];
+            pt.upscaler = rtxSaved[0]; pt.lowLatency = rtxSaved[1]; pt.ser = rtxSaved[2] != 0; pt.omm = rtxSaved[3] != 0; pt.renderScale = rtxSavedScale;
+            System.clearProperty("betapt.omm.leaves");
+            com.mrmcclean.betapt.render.VkBridge.reopen();
+            check(!new File(mc.gameDir, "betapt-nvidia-starting.txt").isFile(), "NVIDIA start-up finished cleanly", "no breadcrumb left");
+            rtxSheet();
+            for (String l : rtxPerf.values()) line(l);
+            line("Pictures: rtx-compare.png (every setting side by side), rtx-<setting>.png, rtx-diff-<setting>.png (what changed against base, 8x)");
+        });
+    }
+
+    private void rtxConfig(Rtx c) {
+        step(() -> {
+            PathTracer pt = PathTracer.INSTANCE;
+            if (com.mrmcclean.betapt.render.VkBridge.failed()) {
+                fail("Vulkan before " + c.name, "had stopped: " + com.mrmcclean.betapt.render.VkBridge.liveError + " (started again)");
+                com.mrmcclean.betapt.render.VkBridge.retryAfterFailure();
+            }
+            pt.hardwareRt = true;
+            pt.upscaler = c.upscaler; pt.renderScale = c.scale; pt.lowLatency = c.latency; pt.ser = c.ser; pt.omm = c.omm;
+            if (c.name.equals("micromaps-leaves")) System.setProperty("betapt.omm.leaves", "true"); else System.clearProperty("betapt.omm.leaves");
+            com.mrmcclean.betapt.render.VkBridge.reopen();
+            wait(30);
+            waitUntil(() -> PathTracer.INSTANCE.vkActive && com.mrmcclean.betapt.render.VkBridge.chunksSent == 0, 300);
+        });
+        step(() -> { PathTracer.INSTANCE.resetStageWindow(); wait(90); }); // the denoiser's history and DLSS's settle
+        step(() -> { rtxSum = 0; rtxGpu = 0; rtxN = 0; });
+        for (int k = 0; k < 30; k++) step(() -> { rtxSum += PathTracer.INSTANCE.frameMs; rtxGpu += com.mrmcclean.betapt.render.VkBridge.liveGpuMs; rtxN++; wait(2); });
+        step(() -> shot("rtx-" + c.name, img -> {
+            PathTracer pt = PathTracer.INSTANCE;
+            String st = com.mrmcclean.betapt.render.VkBridge.nvStatus;
+            double ms = rtxSum / Math.max(1, rtxN), gpu = rtxGpu / Math.max(1, rtxN);
+            if (c.name.equals("base")) { rtxBaseMs = ms; rtxBaseGpu = gpu; rtxRef = img; }
+            rtxShots.put(c.name, img);
+            rtxPerf.put(c.name, String.format(Locale.ROOT, "PERF rtx %-17s %6.2f ms a frame (%4.0f fps), Vulkan GPU %5.2f ms, %+5.1f%% frame against base, render %dx%d",
+                    c.name, ms, 1000 / Math.max(ms, 0.01), gpu, rtxBaseMs > 0 ? (ms / rtxBaseMs - 1) * 100 : 0, pt.width, pt.height));
+            line(c.name + ": " + st);
+            check(pt.vkActive && !pt.broken, c.name + ": Vulkan still drawing", pt.vkActive ? "" : "OpenGL tracer now: " + com.mrmcclean.betapt.render.VkBridge.liveError);
+            double l = lum(average(img, img.getWidth() / 2, img.getHeight() / 2, img.getHeight() / 3));
+            check(l > 0.05 && !purple(average(img, img.getWidth() / 2, img.getHeight() / 2, img.getHeight() / 3)), c.name + ": picture", String.format(Locale.ROOT, "brightness %.2f", l));
+            String unsupported = "not on this GPU";
+            if (c.ser) feature(c.name, "SER", st.contains("SER on"), st.contains("SER " + unsupported), st);
+            if (c.omm) feature(c.name, "micromaps", st.contains("micromaps on"), st.contains("micromaps " + unsupported), st);
+            if (c.upscaler == PathTracer.UPSCALER_DLSS) feature(c.name, "DLSS", pt.dlssActive && st.contains("DLSS running"), st.contains("isn't supported") || st.contains("Windows only"), st);
+            if (c.latency == 2) feature(c.name, "Reflex", st.contains("Reflex on"), st.contains("Reflex isn't available"), st);
+            if (!c.name.equals("base") && rtxRef != null) {
+                double d = diff(rtxRef, img);
+                writeDiff(c.name, rtxRef, img);
+                // SER, micromaps and low latency must not change the picture; an upscaler changes it a little
+                boolean same = c.upscaler == PathTracer.UPSCALER_FSR && c.scale >= 0.99f;
+                double limit = same ? 0.03 : 0.08;
+                check(d < limit, c.name + ": same scene as base", String.format(Locale.ROOT, "%.3f average difference (limit %.2f; rtx-diff-%s.png)", d, limit, c.name));
+            }
+        }));
+        if (c.name.equals("base") || c.name.equals("dlss-quality")) rtxMotion(c.name);
+    }
+
+    private void feature(String config, String what, boolean on, boolean unsupported, String status) {
+        if (on) pass(config + ": " + what + " running", "");
+        else if (unsupported) warn(config + ": " + what, "this GPU or driver doesn't have it: " + status);
+        else fail(config + ": " + what + " didn't start", status);
+    }
+
+    /** A slow turn and stop: the picture during the turn against the settled one at the same spot (ghosting, smear). */
+    private double rtxGhost;
+    private void rtxMotion(String label) {
+        final int y = FLOOR_Y + 60, x0 = 700, z0 = 0;
+        for (int k = 0; k <= 24; k++) {
+            final float yaw = -12f + k;
+            step(() -> { lock(x0 + 8.5, y + 2.2, z0 - 5.5, yaw, 12f); wait(1); });
+        }
+        final BufferedImage[] moving = new BufferedImage[1];
+        step(() -> shot("rtx-" + label + "-turning", img -> moving[0] = img));
+        step(() -> wait(90));
+        step(() -> shot("rtx-" + label + "-settled", img -> {
+            double g = diff(moving[0], img);
+            if (label.equals("base")) { rtxGhost = g; line(String.format(Locale.ROOT, "base: %.3f average difference between the picture mid-turn and settled (the denoiser's own lag)", g)); return; }
+            double limit = Math.max(0.06, rtxGhost * 1.5);
+            check(g < limit, label + ": no ghosting while turning", String.format(Locale.ROOT, "%.3f average difference mid-turn against settled (base %.3f, limit %.3f)", g, rtxGhost, limit));
+        }));
+    }
+
+    /** DLSS jitter and motion signs: still sharpness for the jitter, ghosting while turning for the motion vectors. */
+    private void rtxSigns() {
+        final int y = FLOOR_Y + 60, x0 = 700, z0 = 0;
+        final double[] sharp = new double[4];
+        final String[][] jit = {{"1", "1"}, {"-1", "1"}, {"1", "-1"}, {"-1", "-1"}};
+        step(() -> {
+            PathTracer pt = PathTracer.INSTANCE;
+            if (!pt.dlssActive && !com.mrmcclean.betapt.render.VkBridge.dlssReady()) { line("DLSS sign check skipped: DLSS isn't running"); steps.removeIf(r -> r instanceof SignStep); return; }
+            pt.upscaler = PathTracer.UPSCALER_DLSS; pt.renderScale = 0.67f; pt.lowLatency = 0; pt.ser = false; pt.omm = false;
+            com.mrmcclean.betapt.render.VkBridge.reopen();
+            lock(x0 + 8.5, y + 2.2, z0 - 5.5, 0f, 12f);
+            wait(60);
+        });
+        for (int i = 0; i < 4; i++) {
+            final int k = i;
+            step(new SignStep(() -> { System.setProperty("betapt.dlss.jitterX", jit[k][0]); System.setProperty("betapt.dlss.jitterY", jit[k][1]); wait(90); }));
+            step(new SignStep(() -> shot("rtx-dlss-jitter-" + jit[k][0] + "_" + jit[k][1], img -> sharp[k] = sharpness(img))));
+        }
+        final double[] ghost = new double[2];
+        final String[] mv = {"1", "-1"};
+        for (int i = 0; i < 2; i++) {
+            final int k = i;
+            step(new SignStep(() -> {
+                int best = 0;
+                for (int j = 1; j < 4; j++) if (sharp[j] > sharp[best]) best = j;
+                System.setProperty("betapt.dlss.jitterX", jit[best][0]); System.setProperty("betapt.dlss.jitterY", jit[best][1]);
+                System.setProperty("betapt.dlss.mvecX", mv[k]); System.setProperty("betapt.dlss.mvecY", mv[k]);
+                lock(x0 + 8.5, y + 2.2, z0 - 5.5, -12f, 12f); wait(60);
+            }));
+            for (int s = 0; s <= 24; s++) { final float yaw = -12f + s; step(new SignStep(() -> { lock(x0 + 8.5, y + 2.2, z0 - 5.5, yaw, 12f); wait(1); })); }
+            final BufferedImage[] moving = new BufferedImage[1];
+            step(new SignStep(() -> shot("rtx-dlss-mvec-" + mv[k] + "-turning", img -> moving[0] = img)));
+            step(new SignStep(() -> wait(90)));
+            step(new SignStep(() -> shot("rtx-dlss-mvec-" + mv[k] + "-settled", img -> ghost[k] = diff(moving[0], img))));
+        }
+        step(new SignStep(() -> {
+            int best = 0;
+            for (int j = 1; j < 4; j++) if (sharp[j] > sharp[best]) best = j;
+            line(String.format(Locale.ROOT, "DLSS jitter signs, still-picture sharpness: +x+y %.4f, -x+y %.4f, +x-y %.4f, -x-y %.4f", sharp[0], sharp[1], sharp[2], sharp[3]));
+            line(String.format(Locale.ROOT, "DLSS motion signs, ghosting while turning: + %.4f, - %.4f", ghost[0], ghost[1]));
+            boolean jitDefault = best == 0 || sharp[0] >= sharp[best] * 0.97;
+            boolean mvDefault = ghost[0] <= ghost[1] * 1.03;
+            String flags = (jitDefault ? "" : "-Dbetapt.dlss.jitterX=" + jit[best][0] + " -Dbetapt.dlss.jitterY=" + jit[best][1] + " ")
+                    + (mvDefault ? "" : "-Dbetapt.dlss.mvecX=-1 -Dbetapt.dlss.mvecY=-1");
+            if (flags.isEmpty()) pass("DLSS sign conventions", "the defaults are the best of the ones tried");
+            else warn("DLSS sign conventions", "add to the instance's JVM arguments: " + flags.trim());
+            for (String p : new String[]{"betapt.dlss.jitterX", "betapt.dlss.jitterY", "betapt.dlss.mvecX", "betapt.dlss.mvecY"}) System.clearProperty(p);
+        }));
+    }
+
+    /** Marks the sign-check steps, so they can be dropped when DLSS isn't running. */
+    private static final class SignStep implements Runnable {
+        final Runnable r;
+        SignStep(Runnable r) { this.r = r; }
+        public void run() { r.run(); }
+    }
+
+    /** Average size of the luminance's second derivative in the middle of the picture: higher is sharper. */
+    private static double sharpness(BufferedImage img) {
+        int w = img.getWidth(), h = img.getHeight();
+        double s = 0; int n = 0;
+        for (int y = h / 4; y < h * 3 / 4; y += 2) for (int x = w / 4; x < w * 3 / 4; x += 2) {
+            double c = lumAt(img, x, y) * 4 - lumAt(img, x - 1, y) - lumAt(img, x + 1, y) - lumAt(img, x, y - 1) - lumAt(img, x, y + 1);
+            s += Math.abs(c); n++;
+        }
+        return s / Math.max(1, n);
+    }
+
+    private static double lumAt(BufferedImage img, int x, int y) {
+        int c = img.getRGB(Math.max(0, Math.min(img.getWidth() - 1, x)), Math.max(0, Math.min(img.getHeight() - 1, y)));
+        return (0.2126 * ((c >> 16) & 255) + 0.7152 * ((c >> 8) & 255) + 0.0722 * (c & 255)) / 255.0;
+    }
+
+    /** What changed against base, 8 times brighter (black = the same). */
+    private void writeDiff(String name, BufferedImage a, BufferedImage b) {
+        int w = Math.min(a.getWidth(), b.getWidth()), h = Math.min(a.getHeight(), b.getHeight());
+        BufferedImage d = new BufferedImage(w / 2, h / 2, BufferedImage.TYPE_INT_RGB);
+        for (int y = 0; y < h / 2; y++) for (int x = 0; x < w / 2; x++) {
+            int p = a.getRGB(x * 2, y * 2), q = b.getRGB(x * 2, y * 2), r = 0;
+            for (int s = 0; s < 24; s += 8) r |= Math.min(255, Math.abs(((p >> s) & 255) - ((q >> s) & 255)) * 8) << s;
+            d.setRGB(x, y, r);
+        }
+        try { ImageIO.write(d, "png", new File(dir, "rtx-diff-" + name + ".png")); } catch (Exception ignored) {}
+    }
+
+    /** Every setting's picture on one sheet, labelled. */
+    private void rtxSheet() {
+        if (rtxShots.isEmpty()) return;
+        int n = rtxShots.size(), cols = 4, rows = (n + cols - 1) / cols, tw = 480, th = 270;
+        BufferedImage sheet = new BufferedImage(cols * tw, rows * (th + 20), BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = sheet.createGraphics();
+        int i = 0;
+        for (Map.Entry<String, BufferedImage> e : rtxShots.entrySet()) {
+            int x = (i % cols) * tw, y = (i / cols) * (th + 20);
+            g.drawImage(e.getValue(), x, y + 20, tw, th, null);
+            g.setColor(Color.WHITE);
+            g.drawString(e.getKey(), x + 6, y + 15);
+            i++;
+        }
+        g.dispose();
+        try { ImageIO.write(sheet, "png", new File(dir, "rtx-compare.png")); } catch (Exception ignored) {}
+    }
+
+
+    /** report.html next to report.txt: the report coloured by result, then every picture, so a run can be read in a browser. */
+    private void writeHtml() {
+        StringBuilder h = new StringBuilder("<!doctype html><meta charset=utf-8><title>Tekkit path tracer test</title><style>body{background:#111;color:#ddd;font:13px monospace;margin:16px}"
+                + ".p{color:#7c7}.f{color:#f66;font-weight:bold}.w{color:#fc6}.h{color:#8cf;font-size:15px;margin-top:10px}.g{display:flex;flex-wrap:wrap;gap:8px}"
+                + "figure{margin:0;width:480px}figure img{width:480px;border:1px solid #333}figcaption{font-size:11px;color:#aaa}</style>");
+        h.append(String.format(Locale.ROOT, "<h2>%d passed, <span class=f>%d failed</span>, <span class=w>%d warnings</span></h2><div>", pass, fail, warn));
+        for (String l : report.toString().split("\n")) {
+            String e = l.replace("&", "&amp;").replace("<", "&lt;");
+            String cls = l.startsWith("PASS") ? "p" : l.startsWith("FAIL") ? "f" : l.startsWith("WARN") ? "w" : l.startsWith("== ") ? "h" : "";
+            h.append("<div class=\"").append(cls).append("\">").append(e.isEmpty() ? "&nbsp;" : e).append("</div>");
+        }
+        h.append("</div><h2>Pictures</h2><div class=g>");
+        File[] pics = dir.listFiles((d, n) -> n.endsWith(".png"));
+        if (pics != null) {
+            Arrays.sort(pics, Comparator.comparingLong(File::lastModified));
+            for (File f : pics) h.append("<figure><a href=\"").append(f.getName()).append("\"><img loading=lazy src=\"").append(f.getName())
+                    .append("\"></a><figcaption>").append(f.getName()).append("</figcaption></figure>");
+        }
+        h.append("</div>");
+        try { java.nio.file.Files.write(new File(dir, "report.html").toPath(), h.toString().getBytes("UTF-8")); } catch (Exception ignored) {}
     }
 
     // ---- every mob and every item (the full test): a page at a time, traced next to Minecraft's own picture

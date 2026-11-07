@@ -121,6 +121,8 @@ public final class VkBridge {
     }
     /** The textures changed (texture pack): the Vulkan tracer starts over with the new ones next frame. */
     public static void reopen() { liveW = -1; }
+    /** The test: try the Vulkan tracer again after it stopped (it otherwise stays on OpenGL until the game restarts). */
+    public static void retryAfterFailure() { liveFailed = false; liveError = null; liveW = -1; }
     /** Why the Vulkan tracer stopped (shown on F3), or null. */
     public static String liveError;
     /** GPU time of the last Vulkan frame (top tree + trace), ms. */
