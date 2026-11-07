@@ -1046,7 +1046,7 @@ public final class PackTest {
             "minecraft:torch", "minecraft:redstone_torch", "minecraft:glowstone", "minecraft:lit_pumpkin", "minecraft:sea_lantern", "minecraft:lava",
             "minecraft:water", "minecraft:glass", "minecraft:stained_glass:14", "minecraft:glass_pane", "minecraft:ice", "minecraft:leaves",
             "minecraft:chest", "minecraft:ender_chest", "minecraft:standing_sign", "minecraft:oak_door", "minecraft:bed", "minecraft:ladder:2",
-            "minecraft:rail", "minecraft:red_flower", "minecraft:tallgrass:1", "minecraft:web", "minecraft:oak_stairs", "minecraft:stone_slab",
+            "minecraft:rail", "minecraft:red_flower", "minecraft:tallgrass:1", "minecraft:wheat:7", "minecraft:carrots:7", "minecraft:nether_wart:3", "minecraft:reeds", "minecraft:beetroots:3", "minecraft:web", "minecraft:oak_stairs", "minecraft:stone_slab",
             "minecraft:oak_fence", "minecraft:cobblestone_wall", "minecraft:lit_furnace", "minecraft:enchanting_table", "minecraft:brewing_stand", "minecraft:anvil",
             "minecraft:skull:1", "minecraft:flower_pot", "minecraft:redstone_wire", "minecraft:lever:5", "minecraft:hopper", "minecraft:beacon",
             "buildcraftcore:engine", "buildcraftbuilders:frame", "buildcraftbuilders:quarry", "buildcraftfactory:pump", "buildcrafttransport:pipe_holder",
@@ -1260,7 +1260,7 @@ public final class PackTest {
 
     private final Map<String, BufferedImage> rtxShots = new LinkedHashMap<>();
     private final Map<String, String> rtxPerf = new LinkedHashMap<>();
-    private double rtxBaseMs, rtxBaseGpu, rtxSum, rtxGpu;
+    private double rtxBaseMs, rtxBaseGpu, rtxSum, rtxGpu, rtxNoise;
     private int rtxN;
     private int[] rtxSaved;
     private float rtxSavedScale;
@@ -1385,14 +1385,18 @@ public final class PackTest {
             if (c.upscaler == PathTracer.UPSCALER_DLSS) feature(c.name, "DLSS", pt.dlssActive && st.contains("DLSS running"), st.contains("isn't supported") || st.contains("Windows only"), st);
             if (c.latency == 2) feature(c.name, "Reflex", st.contains("Reflex on"), st.contains("Reflex isn't available"), st);
             if (!c.name.equals("base") && rtxRef != null) {
-                double d = diff(rtxRef, img);
+                double d = diffGround(rtxRef, img); // below the horizon: the sky's clouds drift between settings
                 writeDiff(c.name, rtxRef, img);
                 // SER, micromaps and low latency must not change the picture; an upscaler changes it a little
                 boolean same = c.upscaler == PathTracer.UPSCALER_FSR && c.scale >= 0.99f;
-                double limit = same ? 0.03 : 0.08;
+                double limit = (same ? 0.012 : 0.04) + rtxNoise * 1.6; // on top of how much base differs from itself
                 check(d < limit, c.name + ": same scene as base", String.format(Locale.ROOT, "%.3f average difference (limit %.2f; rtx-diff-%s.png)", d, limit, c.name));
             }
         }));
+        if (c.name.equals("base")) { // the same setting again a moment later: how much the picture differs from itself
+            step(() -> wait(20));
+            step(() -> shot("rtx-base-again", img -> { rtxNoise = diffGround(rtxRef, img); line(String.format(Locale.ROOT, "base against itself 20 frames later: %.3f (noise)", rtxNoise)); }));
+        }
         if (c.name.equals("base") || c.name.equals("dlss-quality")) rtxMotion(c.name);
     }
 
@@ -1476,6 +1480,17 @@ public final class PackTest {
         final Runnable r;
         SignStep(Runnable r) { this.r = r; }
         public void run() { r.run(); }
+    }
+
+    /** As diff, over the lower part of the picture only (the ground, below the horizon). */
+    private static double diffGround(BufferedImage a, BufferedImage b) {
+        if (a == null || b == null) return 1;
+        double d = 0; int n = 0;
+        for (int gy = 16; gy < 36; gy++) for (int gx = 1; gx < 64; gx++) {
+            int x = gx * a.getWidth() / 64, y = gy * a.getHeight() / 36;
+            d += Math.abs(lum(average(a, x, y, 1)) - lum(average(b, x, y, 1))); n++;
+        }
+        return d / n;
     }
 
     /** Average size of the luminance's second derivative in the middle of the picture: higher is sharper. */
