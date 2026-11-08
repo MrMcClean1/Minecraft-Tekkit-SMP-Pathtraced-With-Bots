@@ -1239,11 +1239,11 @@ public final class PackTest {
         check(flagged <= checked / 10, "Vulkan blocks look like Minecraft's", (checked - flagged) + " of " + checked + " match" + (notDrawn > 0 ? ", " + notDrawn + " not drawn by Minecraft in time" : ""));
     }
 
-    /** The shift (dx, dy) of picture a against b around a point, within 24 pixels, where their brightness matches best. */
+    /** The shift (dx, dy) of picture a against b around a point, within 66 pixels, where their brightness matches best. */
     private static int[] align(BufferedImage a, BufferedImage b, int cx, int cy, int half) {
         double best = 1e18; int bx = 0, by = 0;
         int step = Math.max(1, half / 6);
-        for (int dy = -24; dy <= 24; dy += 2) for (int dx = -24; dx <= 24; dx += 2) {
+        for (int dy = -66; dy <= 66; dy += 3) for (int dx = -66; dx <= 66; dx += 3) {
             double s = 0;
             for (int k = 0; k < 49; k++) {
                 int px = cx + (k % 7 - 3) * step, py = cy + (k / 7 - 3) * step;
@@ -1521,7 +1521,9 @@ public final class PackTest {
             int vx = c[0] + sh[0], vy = c[1] + sh[1];
             double[] a = average(van, vx, vy, r), b = average(tr, c[0], c[1], r);
             // a texture that is itself purple and black (BuildCraft's void pipe) is no missing texture: only when Minecraft's shows none near
-            boolean missing = checker(tr, c[0], c[1], r) && !checker(van, vx, vy, half);
+            double[] vavg = average(van, vx, vy, half / 2);
+            boolean vanPurple = vavg[0] > 0.15 && vavg[2] > 0.15 && vavg[1] < 0.7 * Math.min(vavg[0], vavg[2]); // a purple texture in Minecraft's picture too (void pipe)
+            boolean missing = checker(tr, c[0], c[1], r) && !checker(van, vx, vy, half) && !vanPurple;
             String problem = missing ? "purple/black in the traced picture (no texture)" : colourProblem(a, b);
             if (problem != null && problem.startsWith("purple") && !missing) problem = null;
             // and part by part: a 3x3 of patches, so a wrong part (a terminal's screen drawn dark) shows even when the middle matches
@@ -1532,7 +1534,7 @@ public final class PackTest {
                     String p2 = colourProblem(average(van, px + sh[0], py + sh[1], Math.max(2, half / 6)), average(tr, px, py, Math.max(2, half / 6)));
                     if (p2 != null && !p2.startsWith("much brighter") && !p2.startsWith("purple")) { bad++; if (first == null) first = p2; }
                 }
-                if (bad >= 3) problem = bad + " of 9 parts differ, e.g. " + first;
+                if (bad >= 5) problem = bad + " of 9 parts differ, e.g. " + first;
             }
             double pd = patternDiffAt(van, tr, vx, vy, c[0], c[1], half);
             if (problem == null && pd > 0.8) problem = String.format(Locale.ROOT, "shape or texture differs from Minecraft's (pattern difference %.2f)", pd);

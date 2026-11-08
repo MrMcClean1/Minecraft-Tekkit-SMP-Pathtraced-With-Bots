@@ -32,7 +32,7 @@ public final class EntityCapture {
 
     public static boolean active;               // true only during the dry capture pass
     public static boolean suppressModels;       // true during Beta's real entity pass: boxes are path traced instead
-    private static final int MAX_ENTITIES = 256, MAX_BOXES = 8192; // VkLive.MAX_MOB_BOXES must match
+    private static final int MAX_ENTITIES = 1024, MAX_BOXES = 16384; // VkLive.MAX_MOB_BOXES must match
     private static final double MAX_DISTANCE = 160;
     /** Tile entities (chests, machines) are drawn again each frame to record them: only the ones near, and in front. */
     private static final double TE_DISTANCE = 48, MOB_DISTANCE = 96;
@@ -155,7 +155,9 @@ public final class EntityCapture {
                                     net.minecraft.client.renderer.entity.RenderManager rm, net.minecraft.client.renderer.tileentity.TileEntityRendererDispatcher td) {
         boolean third = mc.gameSettings.thirdPersonView != 0;
         net.minecraft.util.math.Vec3d look = cam.getLook(partial);
-        for (net.minecraft.entity.Entity e : new java.util.ArrayList<>(mc.world.loadedEntityList)) {
+        java.util.List<net.minecraft.entity.Entity> ents = new java.util.ArrayList<>(mc.world.loadedEntityList);
+        ents.sort((a, b2) -> Double.compare(a.getDistanceSq(ox, oy, oz), b2.getDistanceSq(ox, oy, oz)));
+        for (net.minecraft.entity.Entity e : ents) {
             if (e == cam && !third) continue; // you, in first person: your own model would sit in the camera
             double dx = e.posX - ox, dy = e.posY - oy, dz = e.posZ - oz;
             double d2 = dx * dx + dy * dy + dz * dz;
@@ -163,20 +165,39 @@ public final class EntityCapture {
             if (d2 > 24 * 24 && dx * look.x + dy * look.y + dz * look.z < 0) continue; // well behind you
             try { rm.renderEntityStatic(e, partial, false); } catch (Throwable ignored) { endEntity(); }
         }
+        // nearest first, the ones in front of you before the ones behind: when a busy base (pipes, engines, tanks all
+        // drawn by their own renderers) fills the lists, it's the far ones that go, not the chest at your feet
+        java.util.List<net.minecraft.tileentity.TileEntity> tes = new java.util.ArrayList<>();
+        java.util.Map<net.minecraft.tileentity.TileEntity, Double> rank = new java.util.IdentityHashMap<>();
         for (net.minecraft.tileentity.TileEntity te : new java.util.ArrayList<>(mc.world.loadedTileEntityList)) {
             if (te.isInvalid()) continue;
             double dx = te.getPos().getX() + 0.5 - ox, dy = te.getPos().getY() + 0.5 - oy, dz = te.getPos().getZ() + 0.5 - oz;
             double d2 = dx * dx + dy * dy + dz * dz;
             if (d2 > TE_DISTANCE * TE_DISTANCE) continue;
-            if (d2 > 12 * 12 && dx * look.x + dy * look.y + dz * look.z < 0) continue; // behind you
+            boolean behind = dx * look.x + dy * look.y + dz * look.z < 0;
+            if (d2 > 12 * 12 && behind) continue; // behind you
             if (td.getRenderer(te) == null) continue;
+            tes.add(te); rank.put(te, d2 + (behind && d2 > 9 ? 1e6 : 0));
+        }
+        tes.sort((a, b2) -> Double.compare(rank.get(a), rank.get(b2)));
+        for (net.minecraft.tileentity.TileEntity te : tes) {
+            if (entityCount >= MAX_ENTITIES || boxCount >= MAX_BOXES) { overflow++; break; }
+            double dx = te.getPos().getX() + 0.5 - ox, dy = te.getPos().getY() + 0.5 - oy, dz = te.getPos().getZ() + 0.5 - oz;
             nextKey = System.identityHashCode(te);
             nextBer = true;
             beginEntity(dx, dy, dz);
             try { td.render(te, partial, -1); } catch (Throwable ignored) {}
             endEntity();
         }
+        if (overflow > 0 && System.nanoTime() - overflowLogged > 60_000_000_000L) {
+            overflowLogged = System.nanoTime();
+            com.mrmcclean.betapt.BetaPT.LOGGER.info("Traced models full ({} of {} models, {} of {} boxes): the farthest weren't traced ({} frames so far)",
+                    entityCount, MAX_ENTITIES, boxCount, MAX_BOXES, overflow);
+        }
     }
+    private static long overflow, overflowLogged;
+    /** Frames where the model lists filled up (the farthest tile entities left out), for the pack test. */
+    public static long overflowFrames() { return overflow; }
 
     /** End of Beta's entity pass: hand the list to the next frame. */
     public static void end() {
