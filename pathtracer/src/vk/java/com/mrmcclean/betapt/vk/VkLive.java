@@ -54,7 +54,7 @@ public final class VkLive extends VkBase {
     private static final int[] GL_FORMATS = {GL30C.GL_RGBA16F, GL30C.GL_RGBA16F, GL30C.GL_RGBA16F, GL30C.GL_RGBA16F, GL30C.GL_RGBA16F, GL30C.GL_R32F, GL30C.GL_RGBA16F};
     private static final int INSTANCES = SLOTS * 2; // per chunk: solid blocks, and water/ice
     private static final int MOB_INDEX = INSTANCES;  // the mobs' tree comes after every chunk's
-    private static final int MAX_MOB_BOXES = 8192, MAX_SKINS = 1024; // EntityCapture.MAX_BOXES and MAX_SKINS must match
+    private static final int MAX_MOB_BOXES = 16384, MAX_SKINS = 1024; // EntityCapture.MAX_BOXES and MAX_SKINS must match
 
     private final boolean windows = Platform.get() == Platform.WINDOWS;
     private int width, height;
