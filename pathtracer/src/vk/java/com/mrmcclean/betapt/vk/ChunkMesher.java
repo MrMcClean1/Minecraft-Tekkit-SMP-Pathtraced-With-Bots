@@ -166,6 +166,12 @@ final class ChunkMesher {
         return new float[]{u, v};
     }
 
+    /** A pipe part's texture coordinate along one axis: inside the middle half as it is, longer parts stretched over it. */
+    static float pipeUv(float v, float a, float b) {
+        if (a >= 0.249f && b <= 0.751f) return v;
+        return 0.25f + (v - a) / Math.max(1e-4f, b - a) * 0.5f;
+    }
+
     /** pathtrace.comp's faceUV: where a block-space point lands on the face's texture. */
     static float[] faceUV(int face, float x, float y, float z) {
         switch (face) {
@@ -292,7 +298,7 @@ final class ChunkMesher {
                         }
                     } else if (shape == BOX) {
                         int n = info[entry * 9 + 7] & 15, first = info[entry * 9 + 7] >>> 4;
-                        boolean boxUvFlag = ((word >> 16) & 2) != 0;
+                        boolean boxUvFlag = ((word >> 16) & 2) != 0, pipeUv = ((word >> 16) & 8) != 0;
                         // see-through boxes (a portal's thin slab, Aether portals) tint what's behind, as in the OpenGL
                         // tracer; they used to go in with the cut-out ones and came out as solid coloured glass
                         Group bg = clearAt(id, word) ? clear : cutout;
@@ -326,6 +332,7 @@ final class ChunkMesher {
                                     float lz = CORNER[f][c][2] == 0 ? lo[2] : hi[2];
                                     float hx = lx, hy = ly, hz = lz;
                                     if (stick) { hx = lx - ccx + 0.5f; hy = ly - lo[1]; hz = lz - ccz + 0.5f; }
+                                    if (pipeUv) { hx = pipeUv(lx, lo[0], hi[0]); hy = pipeUv(ly, lo[1], hi[1]); hz = pipeUv(lz, lo[2], hi[2]); }
                                     uv[c] = orient(faceUV(f, hx, hy, hz), turn);
                                     if (tilted) { // block space = M^-1 * local + pivot
                                         float wx = (float) (inv[0] * lx + inv[1] * ly + inv[2] * lz) + m0[3];

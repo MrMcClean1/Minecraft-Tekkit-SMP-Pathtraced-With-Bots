@@ -39,7 +39,8 @@ public final class BlockTable {
     // flags
     public static final int FLAG_TRANSLUCENT = 1; // blend and keep going (water, ice)
     public static final int FLAG_BOX_UV = 2;      // texture follows the box, not the block (torches)
-    public static final int FLAG_CUTOUT = 4;      // a modded full cube with see-through pixels (its leaves): Vulkan tests its texture
+    public static final int FLAG_CUTOUT = 4;
+    public static final int FLAG_PIPE_UV = 8;     // a pipe: each box's long sides take the texture's middle half (the tube), stretched      // a modded full cube with see-through pixels (its leaves): Vulkan tests its texture
 
     private static final int ENTRIES = Atlas.MAX_ID * 16; // 4096 IDs x 16 metadata
     private static final int INTS = 9; // info, 6 face textures, box count + first box, a constant tint colour
@@ -365,6 +366,11 @@ public final class BlockTable {
                 if (r.tint == TINT_NONE) r.tintMask = 0;
             }
         }
+        // pipes (BuildCraft, Logistics Pipes, Additional Pipes): their textures draw the tube in the middle half, and the
+        // models map that half onto every part. Placed by position the parts showed the texture's see-through edges,
+        // so pipes came out as yellow or black cages
+        String rn = String.valueOf(b.getRegistryName());
+        if (!rn.startsWith("minecraft:") && rn.contains("pipe") && r.shape == BOX) r.flags |= FLAG_PIPE_UV;
         BlockRenderLayer layer = BlockRenderLayer.SOLID;
         try { layer = b.getRenderLayer(); } catch (Throwable ignored) {}
         if (layer == BlockRenderLayer.TRANSLUCENT) r.flags |= FLAG_TRANSLUCENT;
