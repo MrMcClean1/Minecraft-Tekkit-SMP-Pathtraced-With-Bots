@@ -42,12 +42,17 @@ public final class BlockCapture {
         public float[] frame;
         /** Bounds of the slanted quads (a cross's size: a small crystal isn't a full-size X). */
         public float[] diagLo, diagHi;
+        /** Per side, the tiles drawn over each other on that face (in drawing order) and each one's tint index, or null. */
+        public int[][] layers, layerTints;
         Result(int[] faceTile, List<float[]> boxes, int quads, int[] faceOrient) { this.faceTile = faceTile; this.boxes = boxes; this.quads = quads; this.faceOrient = faceOrient; }
         public int[] faceTile() { return faceTile; }
         public int[] faceOrient() { return faceOrient; }
         public List<float[]> boxes() { return boxes; }
         public int quads() { return quads; }
     }
+
+    private static int[] qTint = new int[64];
+    private static final List<float[]> layerSrc = new ArrayList<>();
 
     /** The tracers' texture position on a face for a point on it (pathtrace.comp's faceUV, ChunkMesher.faceUV). */
     private static float[] faceUV(int face, float x, float y, float z) {
@@ -114,6 +119,7 @@ public final class BlockCapture {
         lastFailure = "no quads";
         int tinted = 0, diagonal = 0, tintIndex = -1;
         float[] diagLo = {9, 9, 9}, diagHi = {-9, -9, -9};
+        if (qTint.length < all.size()) qTint = new int[Math.max(64, all.size() * 2)];
         for (BakedQuad q : all) {
             int[] d = q.getVertexData();
             net.minecraft.client.renderer.vertex.VertexFormat fmt = q.getFormat();
@@ -125,6 +131,7 @@ public final class BlockCapture {
                 vertex(Float.intBitsToFloat(d[o]), Float.intBitsToFloat(d[o + 1]), Float.intBitsToFloat(d[o + 2]),
                         Float.intBitsToFloat(d[o + uvo]), Float.intBitsToFloat(d[o + uvo + 1]));
             }
+            qTint[first / 4] = q.hasTintIndex() ? q.getTintIndex() : -1;
             if (q.hasTintIndex()) {
                 // the base layer's tint (the lowest index): an overlay's (Forestry's fruit on leaves, index 1) would
                 // colour the whole block in the fruit's colour
@@ -182,7 +189,28 @@ public final class BlockCapture {
             if (DEBUG_UV && q < 3) BetaPT.LOGGER.info("capture uv {} {} -> tile {}", u, v, tl);
             if (tl >= 0 && area > best[side]) { best[side] = area; tile[side] = tl; orient[side] = orientation(side, o); }
             faces.add(new float[]{axis, dir, plane, lo0, lo1, hi0, hi1, tl});
+            if (tl >= 0) layerSrc.add(new float[]{side, plane, lo0, lo1, hi0, hi1, tl, qTint[q], q});
         }
+        // layered faces: quads drawn over each other on one face (AE2's terminal screens: three tinted layers; machines'
+        // overlays). Each side's layers in drawing order, over the face the side's texture came from
+        int[][] layers = new int[6][], layerTints = new int[6][];
+        for (int s = 0; s < 6; s++) {
+            float[] base = null; float area = -1;
+            for (float[] l : layerSrc) if ((int) l[0] == s && (int) l[6] == (tile[s] & 0xFFFF) && (l[4] - l[2]) * (l[5] - l[3]) > area) { base = l; area = (l[4] - l[2]) * (l[5] - l[3]); }
+            if (base == null) continue;
+            List<float[]> on = new ArrayList<>();
+            for (float[] l : layerSrc) {
+                if ((int) l[0] != s || Math.abs(l[1] - base[1]) > 0.02f) continue;
+                float ox = Math.min(l[4], base[4]) - Math.max(l[2], base[2]), oy = Math.min(l[5], base[5]) - Math.max(l[3], base[3]);
+                if (ox <= 0 || oy <= 0 || ox * oy < 0.5f * area) continue;
+                on.add(l);
+            }
+            if (on.size() < 2) continue;
+            on.sort((a, b) -> Float.compare(a[8], b[8]));
+            layers[s] = new int[on.size()]; layerTints[s] = new int[on.size()];
+            for (int i = 0; i < on.size(); i++) { layers[s][i] = (int) on.get(i)[6]; layerTints[s][i] = (int) on.get(i)[7]; }
+        }
+        layerSrc.clear();
         // two-sided planes inside the block (crops' "#", modded plants): flat sheets, not the walls of a box. Paired
         // with each other they used to make boxes, so wheat came out as two solid blocks with its picture on every side.
         List<float[]> solid = new ArrayList<>();
@@ -197,6 +225,7 @@ public final class BlockCapture {
         faces = solid;
         Result r = new Result(tile, boxes(faces), quads, orient);
         r.plates.addAll(plates);
+        r.layers = layers; r.layerTints = layerTints;
         r.frame = frame;
         r.diagLo = diagLo; r.diagHi = diagHi;
         r.tintedFaces = tinted; r.diagonal = diagonal; r.tintIndex = tintIndex; r.crossTile = crossTile;

@@ -75,7 +75,9 @@ public final class Atlas {
         TILES.clear(); BY_NAME.clear();
         int n = list.size();
         float[] uvs = new float[n * 4];
-        gridRows = Math.max(1, (n + COLS - 1) / COLS);
+        // room after the sprites for tiles made here: faces drawn in tinted layers, flattened into one (composite)
+        gridRows = Math.max(1, (n + COMPOSITE_ROOM + COLS - 1) / COLS);
+        nextComposite = n; compositeEnd = gridRows * COLS; COMPOSITES.clear(); pendingRects.clear(); pendingPx.clear();
         int gw = COLS * TILE, gh = gridRows * TILE;
         cellsW = Math.max(1, aw / 8); cellsH = Math.max(1, ah / 8);
         cells = new int[cellsW * cellsH];
@@ -125,6 +127,68 @@ public final class Atlas {
         BetaPT.LOGGER.info("Block textures: {} sprites from the {}x{} atlas into a {}x{} grid ({} animated)", n, aw, ah, gw, gh, cpn);
         if (Boolean.getBoolean("betapt.debugAtlas")) dump(px, gw, gh);
         return px;
+    }
+
+    // ---- composite tiles: a face drawn as several layers (each with its own tint) flattened into one tile
+    private static final int COMPOSITE_ROOM = 1024;
+    private static int nextComposite, compositeEnd;
+    private static final Map<String, Integer> COMPOSITES = new java.util.HashMap<>();
+    private static final List<int[]> pendingRects = new ArrayList<>(), pendingPx = new ArrayList<>();
+
+    /**
+     * One tile made from these tiles drawn in order, each multiplied by its colour (RGB, 0xFFFFFF for none), see-through
+     * pixels (alpha 10% or less) skipped as the cut-out layer does. Its number, or -1 (no room, or no CPU copy yet).
+     * Render thread only: it goes into the OpenGL grid at once and to Vulkan's copy with the next frame.
+     */
+    public static int composite(int[] tiles, int[] rgb) {
+        int[] atlas = BlockPalette.ATLAS;
+        if (atlas == null || gridTexture == 0) return -1;
+        StringBuilder k = new StringBuilder();
+        for (int i = 0; i < tiles.length; i++) k.append(tiles[i]).append('/').append(Integer.toHexString(rgb[i])).append(',');
+        Integer have = COMPOSITES.get(k.toString());
+        if (have != null) return have;
+        if (nextComposite >= compositeEnd) return -1;
+        int aw = BlockPalette.ATLAS_W;
+        int[] px = new int[TILE * TILE];
+        for (int i = 0; i < tiles.length; i++) {
+            int tl = tiles[i] & 0xFFFF, sx = (tl & (COLS - 1)) * TILE, sy = (tl >> SHIFT) * TILE;
+            if ((sy + TILE) * aw > atlas.length) continue;
+            int c = rgb[i], cr = c >> 16 & 255, cg = c >> 8 & 255, cb = c & 255;
+            for (int y = 0; y < TILE; y++) for (int x = 0; x < TILE; x++) {
+                int s = atlas[(sy + y) * aw + sx + x], a = s >>> 24;
+                if (a <= 25) continue;
+                int r = (s >> 16 & 255) * cr / 255, g = (s >> 8 & 255) * cg / 255, b = (s & 255) * cb / 255;
+                int d = px[y * TILE + x], da = d >>> 24;
+                if (a >= 250 || da == 0) { px[y * TILE + x] = Math.max(a, da) << 24 | r << 16 | g << 8 | b; continue; }
+                int dr = d >> 16 & 255, dg = d >> 8 & 255, db = d & 255;
+                px[y * TILE + x] = Math.max(a, da) << 24 | (r * a + dr * (255 - a)) / 255 << 16 | (g * a + dg * (255 - a)) / 255 << 8 | (b * a + db * (255 - a)) / 255;
+            }
+        }
+        int t = nextComposite++;
+        int dx = (t & (COLS - 1)) * TILE, dy = (t >> SHIFT) * TILE;
+        if ((dy + TILE) * aw > atlas.length) return -1;
+        for (int y = 0; y < TILE; y++) System.arraycopy(px, y * TILE, atlas, (dy + y) * aw + dx, TILE);
+        int prev = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
+        GL11.glBindTexture(GL11.GL_TEXTURE_2D, gridTexture);
+        GlSafe.unpack(4);
+        java.nio.IntBuffer ib = BufferUtils.createIntBuffer(px.length); ib.put(px).flip();
+        GL11.glTexSubImage2D(GL11.GL_TEXTURE_2D, 0, dx, dy, TILE, TILE, GL12.GL_BGRA, GL12.GL_UNSIGNED_INT_8_8_8_8_REV, ib);
+        GL11.glBindTexture(GL11.GL_TEXTURE_2D, prev);
+        synchronized (pendingRects) { pendingRects.add(new int[]{dx, dy, TILE, TILE}); pendingPx.add(px); }
+        COMPOSITES.put(k.toString(), t);
+        return t;
+    }
+
+    /** Composite tiles made since the last call, for Vulkan's copy of the grid: {rects, pixels} or null. */
+    static int[][] drainComposites() {
+        synchronized (pendingRects) {
+            if (pendingRects.isEmpty()) return null;
+            int n = pendingRects.size();
+            int[] rects = new int[n * 4], px = new int[n * TILE * TILE];
+            for (int i = 0; i < n; i++) { System.arraycopy(pendingRects.get(i), 0, rects, i * 4, 4); System.arraycopy(pendingPx.get(i), 0, px, i * TILE * TILE, TILE * TILE); }
+            pendingRects.clear(); pendingPx.clear();
+            return new int[][]{rects, px};
+        }
     }
 
     private static int prevRead, prevDraw;

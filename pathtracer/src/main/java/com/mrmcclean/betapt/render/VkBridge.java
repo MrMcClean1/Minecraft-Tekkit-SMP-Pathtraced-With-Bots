@@ -338,6 +338,8 @@ public final class VkBridge {
                 chunksSent = sent;
                 liveSendMs = (System.nanoTime() - t0) / 1e6;
                 int[][] tiles = AnimatedTiles.poll(mc); // water, lava, portals: keep Vulkan's copy of the atlas moving
+                int[][] made = Atlas.drainComposites(); // tiles flattened from layered faces (AE2 terminal screens)
+                if (made != null) tiles = tiles == null ? made : new int[][]{concat(tiles[0], made[0]), concat(tiles[1], made[1])};
                 if (tiles != null) mSetTiles.invoke(live, tiles[0], tiles[1]);
                 syncTrial();
                 if (mSetReadFence != null) mSetReadFence.invoke(live, readFence);
@@ -441,6 +443,8 @@ public final class VkBridge {
         if (live == null || mReflex == null) return;
         try { mReflex.invoke(live, phase); } catch (Throwable ignored) {}
     }
+
+    private static int[] concat(int[] a, int[] b) { int[] c = java.util.Arrays.copyOf(a, a.length + b.length); System.arraycopy(b, 0, c, a.length, b.length); return c; }
 
     private static void closeLive() throws Exception {
         mSteps = null;
