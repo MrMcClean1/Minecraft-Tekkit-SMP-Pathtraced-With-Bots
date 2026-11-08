@@ -988,7 +988,12 @@ public final class PackTest {
             line("== Dimensions");
             locked = false;
             List<Integer> dims = new ArrayList<>();
-            for (int id : net.minecraftforge.common.DimensionManager.getStaticDimensionIDs()) if (id != 0) dims.add(id);
+            for (int id : net.minecraftforge.common.DimensionManager.getStaticDimensionIDs()) {
+                if (id == 0 || id == Integer.MIN_VALUE) continue; // Mystcraft's profiler dummy: registered, never a world you can go to
+                String n; try { n = net.minecraftforge.common.DimensionManager.getProviderType(id).getName(); } catch (Throwable e) { n = ""; }
+                if (n.toLowerCase(Locale.ROOT).contains("dummy")) continue;
+                dims.add(id);
+            }
             Collections.sort(dims);
             if (quick) {
                 List<Integer> pick = new ArrayList<>();
@@ -1232,6 +1237,37 @@ public final class PackTest {
         try { ImageIO.write(sheet, "png", new File(dir, "vk-blocks-compare.png")); } catch (Exception ignored) {}
         if (checked == 0 || notDrawn * 2 > n) { fail("Vulkan blocks look like Minecraft's", "Minecraft's own picture didn't draw " + notDrawn + " of " + n + " blocks, so they couldn't be compared (vk-blocks-minecraft.png)"); if (checked == 0) return; }
         check(flagged <= checked / 10, "Vulkan blocks look like Minecraft's", (checked - flagged) + " of " + checked + " match" + (notDrawn > 0 ? ", " + notDrawn + " not drawn by Minecraft in time" : ""));
+    }
+
+    /** The shift (dx, dy) of picture a against b around a point, within 24 pixels, where their brightness matches best. */
+    private static int[] align(BufferedImage a, BufferedImage b, int cx, int cy, int half) {
+        double best = 1e18; int bx = 0, by = 0;
+        int step = Math.max(1, half / 6);
+        for (int dy = -24; dy <= 24; dy += 2) for (int dx = -24; dx <= 24; dx += 2) {
+            double s = 0;
+            for (int k = 0; k < 49; k++) {
+                int px = cx + (k % 7 - 3) * step, py = cy + (k / 7 - 3) * step;
+                int qx = px + dx, qy = py + dy;
+                if (qx < 0 || qy < 0 || px < 0 || py < 0 || qx >= a.getWidth() || px >= b.getWidth() || qy >= a.getHeight() || py >= b.getHeight()) { s += 1; continue; }
+                double d = lum(average(a, qx, qy, 0)) - lum(average(b, px, py, 0));
+                s += d * d;
+            }
+            s += (dx * dx + dy * dy) * 1e-5; // ties: the smaller shift
+            if (s < best) { best = s; bx = dx; by = dy; }
+        }
+        return new int[]{bx, by};
+    }
+
+    private static double patternDiffAt(BufferedImage a, BufferedImage b, int ax, int ay, int bx, int by, int half) {
+        double[] pa = new double[64], pb = new double[64];
+        for (int k = 0; k < 64; k++) {
+            int ox = -half + (k % 8) * half / 4 + half / 8, oy = -half + (k / 8) * half / 4 + half / 8;
+            pa[k] = lum(average(a, ax + ox, ay + oy, Math.max(1, half / 10)));
+            pb[k] = lum(average(b, bx + ox, by + oy, Math.max(1, half / 10)));
+        }
+        normalise(pa); normalise(pb);
+        double d = 0; for (int k = 0; k < 64; k++) d += Math.abs(pa[k] - pb[k]);
+        return d / 64;
     }
 
     /** How differently two pictures are patterned around a point: 8x8 luminance, each normalised (so lighting doesn't count), mean absolute difference. */
@@ -1479,16 +1515,32 @@ public final class PackTest {
             if (c == null) { warn(title + ": " + m.label, "out of view"); continue; }
             int half = Math.max(10, e == null ? 30 : (int) (Math.hypot(e[0] - c[0], e[1] - c[1]) * 1.3));
             int r = Math.max(2, half / 5);
-            double[] a = average(van, c[0], c[1], r), b = average(tr, c[0], c[1], r);
-            String problem = checker(tr, c[0], c[1], r) && !checker(van, c[0], c[1], r) ? "purple/black in the traced picture (no texture)" : colourProblem(a, b);
-            if (problem != null && problem.startsWith("purple") && !checker(tr, c[0], c[1], r)) problem = null;
-            double pd = patternDiff(van, tr, c[0], c[1], half);
+            // Minecraft's picture can sit a few pixels off the traced one (its camera is read at another moment of the
+            // frame): line the two up around this thing first
+            int[] sh = align(van, tr, c[0], c[1], half);
+            int vx = c[0] + sh[0], vy = c[1] + sh[1];
+            double[] a = average(van, vx, vy, r), b = average(tr, c[0], c[1], r);
+            // a texture that is itself purple and black (BuildCraft's void pipe) is no missing texture: only when Minecraft's shows none near
+            boolean missing = checker(tr, c[0], c[1], r) && !checker(van, vx, vy, half);
+            String problem = missing ? "purple/black in the traced picture (no texture)" : colourProblem(a, b);
+            if (problem != null && problem.startsWith("purple") && !missing) problem = null;
+            // and part by part: a 3x3 of patches, so a wrong part (a terminal's screen drawn dark) shows even when the middle matches
+            if (problem == null) {
+                int bad = 0; String first = null;
+                for (int gy = -1; gy <= 1; gy++) for (int gx = -1; gx <= 1; gx++) {
+                    int px = c[0] + gx * half / 2, py = c[1] + gy * half / 2;
+                    String p2 = colourProblem(average(van, px + sh[0], py + sh[1], Math.max(2, half / 6)), average(tr, px, py, Math.max(2, half / 6)));
+                    if (p2 != null && !p2.startsWith("much brighter") && !p2.startsWith("purple")) { bad++; if (first == null) first = p2; }
+                }
+                if (bad >= 3) problem = bad + " of 9 parts differ, e.g. " + first;
+            }
+            double pd = patternDiffAt(van, tr, vx, vy, c[0], c[1], half);
             if (problem == null && pd > 0.8) problem = String.format(Locale.ROOT, "shape or texture differs from Minecraft's (pattern difference %.2f)", pd);
             // lights glow when traced: brighter is fine, only shape and missing textures count
             if (problem != null && problem.startsWith("much brighter")) problem = null;
             checked++;
             int tx = (i % 8) * tile, ty = (i / 8) * (tile * 2 + 14);
-            g.drawImage(van, tx, ty, tx + tile, ty + tile, c[0] - half, c[1] - half, c[0] + half, c[1] + half, null);
+            g.drawImage(van, tx, ty, tx + tile, ty + tile, vx - half, vy - half, vx + half, vy + half, null);
             g.drawImage(tr, tx, ty + tile, tx + tile, ty + 2 * tile, c[0] - half, c[1] - half, c[0] + half, c[1] + half, null);
             g.setColor(problem != null ? Color.RED : Color.WHITE);
             if (problem != null) { flagged++; g.drawRect(tx, ty, tile - 1, tile * 2 - 1); fail(title + ": " + m.label, problem); }
@@ -1567,8 +1619,8 @@ public final class PackTest {
                 for (int x = x0 - 3; x < x0 + 20; x++) for (int z = z0 - 8; z < z0 + 16; z++) for (int yy = y; yy < y + 3; yy++) set(w, new BlockPos(x, yy, z), net.minecraft.init.Blocks.AIR.getDefaultState());
                 // the world's layout: 14 cables east, 3 north, engine facing north into the quarry, a powered lever beside it
                 set(w, gen, g);
-                for (int i = 1; i <= 15; i++) set(w, new BlockPos(x0 + i, y, z0), cab);
-                set(w, new BlockPos(x0 + 15, y, z0 - 1), cab); set(w, new BlockPos(x0 + 15, y, z0 - 2), cab);
+                for (int i = 1; i <= 15; i++) placeCable(w, new BlockPos(x0 + i, y, z0), 0, 1, cab); // insulated copper, as in the world
+                placeCable(w, new BlockPos(x0 + 15, y, z0 - 1), 0, 1, cab); placeCable(w, new BlockPos(x0 + 15, y, z0 - 2), 0, 1, cab);
                 set(w, eng, e);
                 if (lever != null) set(w, eng.west(), lever);
                 if (q != null) set(w, quarry, q);
@@ -1636,11 +1688,7 @@ public final class PackTest {
                 for (Object[] c : CABLES) for (int len : CABLE_LENGTHS) {
                     int z = z0 + row++ * 3;
                     set(w, new BlockPos(x0, y, z), g);
-                    for (int i = 1; i <= len; i++) {
-                        BlockPos p = new BlockPos(x0 + i, y, z);
-                        set(w, p, cab);
-                        cableType(w, p, (Integer) c[1], (Integer) c[2]);
-                    }
+                    for (int i = 1; i <= len; i++) placeCable(w, new BlockPos(x0 + i, y, z), (Integer) c[1], (Integer) c[2], cab);
                     BlockPos ep = new BlockPos(x0 + len + 1, y, z);
                     set(w, ep, e);
                     if (lever != null) set(w, ep.east(), lever);
@@ -1678,6 +1726,25 @@ public final class PackTest {
             line("yes = the engine ran, no = the generator sent nothing, lost = it ran but nothing arrived, burnt = the cable burned up");
             pass("IC2 cable table", "see above");
         }));
+    }
+
+    /**
+     * An IC2 Classic cable of this type and insulation, placed the way a player does (its item used on the ground below),
+     * so it joins the energy net as a real cable. Setting the block and its saved data by hand left cables that carried
+     * nothing at all (the first cable test said "no" everywhere, even one block long). Falls back to the plain block.
+     */
+    private static void placeCable(WorldServer w, BlockPos p, int type, int insulation, IBlockState plain) {
+        try {
+            Object reg = Class.forName("ic2.core.block.wiring.cables.WireRegistry").getField("instance").get(null);
+            Object cont = reg.getClass().getMethod("getContainerFromType", int.class, int.class).invoke(reg, type, insulation);
+            net.minecraft.item.ItemStack s = ((net.minecraft.item.ItemStack) cont.getClass().getMethod("getDrop").invoke(cont)).copy();
+            EntityPlayerMP pl = w.getMinecraftServer().getPlayerList().getPlayers().get(0);
+            pl.setHeldItem(net.minecraft.util.EnumHand.MAIN_HAND, s);
+            s.onItemUse(pl, w, p.down(), net.minecraft.util.EnumHand.MAIN_HAND, net.minecraft.util.EnumFacing.UP, 0.5f, 1f, 0.5f);
+            pl.setHeldItem(net.minecraft.util.EnumHand.MAIN_HAND, net.minecraft.item.ItemStack.EMPTY);
+            if (w.getTileEntity(p) != null) return;
+        } catch (Throwable t) { BetaPT.LOGGER.warn("cable at {}: {}", p, t.toString()); }
+        set(w, p, plain);
     }
 
     /** An IC2 Classic cable's type and insulation, set through its saved data on a fresh tile entity (so it joins the energy net as that cable). */

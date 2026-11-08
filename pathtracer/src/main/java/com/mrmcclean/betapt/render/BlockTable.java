@@ -366,6 +366,30 @@ public final class BlockTable {
                 if (r.tint == TINT_NONE) r.tintMask = 0;
             }
         }
+        // faces drawn in layers (AE2's terminal and monitor screens: three tinted layers; modded machines' overlays):
+        // flattened into one tile with each layer's colour, so the screen isn't just its first (dark) layer
+        String rn0 = String.valueOf(b.getRegistryName());
+        if (cap != null && cap.layers != null && !rn0.startsWith("minecraft:"))
+            for (int s = 0; s < 6; s++) {
+                int[] ls = cap.layers[s];
+                if (ls == null) continue;
+                int[] rgb = new int[ls.length];
+                boolean biome = false;
+                for (int i = 0; i < ls.length; i++) {
+                    int ti = cap.layerTints[s][i], c = 0xFFFFFF;
+                    if (ti >= 0) {
+                        int[] kind = tintOf(mc, b, st, ti);
+                        if (kind[0] == TINT_GRASS || kind[0] == TINT_FOLIAGE) { biome = true; break; } // grass sides: the biome's colour stays live
+                        if (kind[0] == TINT_CONSTANT) c = kind[1];
+                    }
+                    rgb[i] = c;
+                }
+                if (biome) continue;
+                int comp = Atlas.composite(ls, rgb);
+                if (comp < 0) continue;
+                tex[s] = comp | (tex[s] & 0x70000);
+                r.tintMask &= ~(1 << s);
+            }
         // pipes (BuildCraft, Logistics Pipes, Additional Pipes): their textures draw the tube in the middle half, and the
         // models map that half onto every part. Placed by position the parts showed the texture's see-through edges,
         // so pipes came out as yellow or black cages
