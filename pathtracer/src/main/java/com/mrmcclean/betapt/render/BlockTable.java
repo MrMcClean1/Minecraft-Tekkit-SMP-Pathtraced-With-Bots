@@ -68,6 +68,7 @@ public final class BlockTable {
      */
     private static final class Part {
         final float x0, y0, z0, x1, y1, z1; final int cond, tile; final float[] m; final boolean boxUv;
+        int skip; // sides the model has no quad on (bit per side): not drawn
         Part(float x0, float y0, float z0, float x1, float y1, float z1, int cond, int tile, float[] m, boolean boxUv) {
             this.x0 = x0; this.y0 = y0; this.z0 = z0; this.x1 = x1; this.y1 = y1; this.z1 = z1; this.cond = cond; this.tile = tile; this.m = m; this.boxUv = boxUv;
         }
@@ -336,12 +337,18 @@ public final class BlockTable {
                 if (cap.crossTile >= 0) java.util.Arrays.fill(tex, cap.crossTile);
             } else {
                 java.util.List<Part> ps = new java.util.ArrayList<>();
-                for (float[] box : cap.boxes()) ps.add(new Part(clamp01(box[0]), clamp01(box[1]), clamp01(box[2]), clamp01(box[3]), clamp01(box[4]), clamp01(box[5]), IF_ALWAYS, -1));
+                float[] fm = cap.frame; // a turned model: boxes in its own frame, not clamped to the block, turned back by m
+                for (float[] box : cap.boxes()) {
+                    Part q = fm != null ? new Part(box[0], box[1], box[2], box[3], box[4], box[5], IF_ALWAYS, -1, fm, false)
+                            : new Part(clamp01(box[0]), clamp01(box[1]), clamp01(box[2]), clamp01(box[3]), clamp01(box[4]), clamp01(box[5]), IF_ALWAYS, -1);
+                    if (box.length > 7) q.skip = (int) box[7];
+                    ps.add(q);
+                }
                 boolean thin = false;
-                if (ps.isEmpty()) { ps.addAll(thinParts(cap.lone)); thin = !ps.isEmpty(); }
+                if (ps.isEmpty()) { ps.addAll(thinParts(cap.lone, fm)); thin = !ps.isEmpty(); }
                 if (!cap.plates.isEmpty()) { // crops and other sheet-shaped models: a thin box per sheet
                     boolean onlySheets = ps.isEmpty() || thin;
-                    for (Part q : thinParts(cap.plates)) if (ps.size() < MAX_BOXES) ps.add(q);
+                    for (Part q : thinParts(cap.plates, fm)) if (ps.size() < MAX_BOXES) ps.add(q);
                     if (onlySheets) thin = true;
                 }
                 thinTinted = thin;
@@ -501,7 +508,7 @@ public final class BlockTable {
         // min.w = condition (+16 if the texture follows the box), max.w = texture tile + 1 (0 = the
         // block's own faces), then the tilt matrix rows with the pivot in .w (all zero = no tilt)
         float[] box = new float[20];
-        System.arraycopy(new float[]{p.x0, p.y0, p.z0, p.cond + (p.boxUv ? 16 : 0), p.x1, p.y1, p.z1, p.tile + 1}, 0, box, 0, 8);
+        System.arraycopy(new float[]{p.x0, p.y0, p.z0, p.cond + (p.boxUv ? 16 : 0) + p.skip * 32, p.x1, p.y1, p.z1, p.tile + 1}, 0, box, 0, 8);
         if (p.m != null) System.arraycopy(p.m, 0, box, 8, 12);
         return box;
     }
@@ -534,7 +541,7 @@ public final class BlockTable {
     private static float clamp01(float v) { return Math.max(0, Math.min(1, v)); }
 
     /** Faces with nothing opposite them (ladders, rails, vines, carpets' tops): a thin box against each. */
-    private static java.util.List<Part> thinParts(java.util.List<float[]> faces) {
+    private static java.util.List<Part> thinParts(java.util.List<float[]> faces, float[] fm) {
         java.util.List<Part> out = new java.util.ArrayList<>();
         for (float[] f : faces) {
             int axis = (int) f[0];
@@ -544,7 +551,8 @@ public final class BlockTable {
             a[axis] = lo; c[axis] = hi;
             int a0 = axis == 0 ? 1 : 0, a1 = axis == 2 ? 1 : 2;
             a[a0] = f[3]; c[a0] = f[5]; a[a1] = f[4]; c[a1] = f[6];
-            Part p = new Part(clamp01(a[0]), clamp01(a[1]), clamp01(a[2]), clamp01(c[0]), clamp01(c[1]), clamp01(c[2]));
+            Part p = fm != null ? new Part(a[0], a[1], a[2], c[0], c[1], c[2], IF_ALWAYS, -1, fm, false)
+                    : new Part(clamp01(a[0]), clamp01(a[1]), clamp01(a[2]), clamp01(c[0]), clamp01(c[1]), clamp01(c[2]));
             boolean dup = false;
             for (Part q : out) if (Math.abs(q.x0 - p.x0) + Math.abs(q.y0 - p.y0) + Math.abs(q.z0 - p.z0) + Math.abs(q.x1 - p.x1) + Math.abs(q.y1 - p.y1) + Math.abs(q.z1 - p.z1) < 1e-3f) dup = true;
             if (!dup && out.size() < MAX_BOXES) out.add(p);

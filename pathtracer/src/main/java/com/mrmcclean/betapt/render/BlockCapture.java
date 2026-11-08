@@ -38,6 +38,8 @@ public final class BlockCapture {
         public List<float[]> lone = new ArrayList<>();
         /** Two-sided flat sheets inside the block (one entry per sheet, same layout as lone). */
         public List<float[]> plates = new ArrayList<>();
+        /** Rows of the turn from block space into the model's own frame, each followed by 0 (pivot), or null. */
+        public float[] frame;
         /** Bounds of the slanted quads (a cross's size: a small crystal isn't a full-size X). */
         public float[] diagLo, diagHi;
         Result(int[] faceTile, List<float[]> boxes, int quads, int[] faceOrient) { this.faceTile = faceTile; this.boxes = boxes; this.quads = quads; this.faceOrient = faceOrient; }
@@ -145,6 +147,10 @@ public final class BlockCapture {
         }
         int quads = count / 4, crossTile = -1;
         if (quads == 0) return null;
+        // a model turned as a whole (wall torches, levers, a modded machine's tilted part): read it in its own turned
+        // frame, where its quads are square to the axes again; the tracers turn the boxes back (Part.m)
+        float[] frame = diagonal > 0 ? tiltedFrame(quads) : null;
+        if (frame != null) diagonal = 0;
         int[] tile = {-1, -1, -1, -1, -1, -1}, orient = new int[6];
         float[] best = new float[6];
         // axis-aligned quads by axis and direction: plane position and rectangle on the other two axes
@@ -191,6 +197,7 @@ public final class BlockCapture {
         faces = solid;
         Result r = new Result(tile, boxes(faces), quads, orient);
         r.plates.addAll(plates);
+        r.frame = frame;
         r.diagLo = diagLo; r.diagHi = diagHi;
         r.tintedFaces = tinted; r.diagonal = diagonal; r.tintIndex = tintIndex; r.crossTile = crossTile;
         for (float[] f : faces) {
@@ -199,6 +206,60 @@ public final class BlockCapture {
             if (!paired) r.lone.add(f);
         }
         return r;
+    }
+
+    /**
+     * If every quad faces along one of three perpendicular directions that are each within about 35 degrees of a
+     * block axis (a turned model, not a 45-degree plant cross), turns the vertices into that frame and returns its
+     * rows {x axis, 0, y axis, 0, z axis, 0}; otherwise null and nothing changes.
+     */
+    private static float[] tiltedFrame(int quads) {
+        float[][] n = new float[quads][];
+        for (int q = 0; q < quads; q++) {
+            int o = q * 20;
+            float ax = verts[o + 5] - verts[o], ay = verts[o + 6] - verts[o + 1], az = verts[o + 7] - verts[o + 2];
+            float bx = verts[o + 15] - verts[o], by = verts[o + 16] - verts[o + 1], bz = verts[o + 17] - verts[o + 2];
+            float nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
+            float l = (float) Math.sqrt(nx * nx + ny * ny + nz * nz);
+            if (l < 1e-6f) continue;
+            n[q] = new float[]{nx / l, ny / l, nz / l};
+        }
+        float[] e0 = null, e1 = null;
+        for (float[] v : n) {
+            if (v == null) continue;
+            if (e0 == null) { e0 = v; continue; }
+            float d = Math.abs(v[0] * e0[0] + v[1] * e0[1] + v[2] * e0[2]);
+            if (d < 0.02f) { e1 = v; break; }
+        }
+        if (e0 == null || e1 == null) return null;
+        float[] e2 = {e0[1] * e1[2] - e0[2] * e1[1], e0[2] * e1[0] - e0[0] * e1[2], e0[0] * e1[1] - e0[1] * e1[0]};
+        float[][] basis = {e0, e1, e2};
+        for (float[] v : n) {
+            if (v == null) continue;
+            boolean ok = false;
+            for (float[] e : basis) if (Math.abs(Math.abs(v[0] * e[0] + v[1] * e[1] + v[2] * e[2]) - 1) < 0.02f) ok = true;
+            if (!ok) return null; // faces in more directions than one turned box has
+        }
+        // each block axis gets the basis direction nearest to it, pointing its way
+        float[][] rows = new float[3][];
+        boolean[] used = new boolean[3];
+        boolean turned = false;
+        for (int axis = 0; axis < 3; axis++) {
+            int best = -1; float bd = 0;
+            for (int i = 0; i < 3; i++) if (!used[i] && Math.abs(basis[i][axis]) > bd) { bd = Math.abs(basis[i][axis]); best = i; }
+            if (best < 0 || bd < 0.8f) return null; // turned too far to tell which side is which (a 45-degree cross)
+            used[best] = true;
+            float s = basis[best][axis] < 0 ? -1 : 1;
+            rows[axis] = new float[]{basis[best][0] * s, basis[best][1] * s, basis[best][2] * s};
+            if (bd < 0.999f) turned = true;
+        }
+        if (!turned) return null;
+        for (int k = 0; k < quads * 4; k++) {
+            int o = k * 5;
+            float x = verts[o], y = verts[o + 1], z = verts[o + 2];
+            for (int axis = 0; axis < 3; axis++) verts[o + axis] = rows[axis][0] * x + rows[axis][1] * y + rows[axis][2] * z;
+        }
+        return new float[]{rows[0][0], rows[0][1], rows[0][2], 0, rows[1][0], rows[1][1], rows[1][2], 0, rows[2][0], rows[2][1], rows[2][2], 0};
     }
 
     private static final boolean DEBUG_UV = Boolean.getBoolean("betapt.debugCaptureUv");
@@ -217,12 +278,35 @@ public final class BlockCapture {
             lo[axis] = near[2]; hi[axis] = f[2];
             int a0 = axis == 0 ? 1 : 0, a1 = axis == 2 ? 1 : 2;
             lo[a0] = f[3]; hi[a0] = f[5]; lo[a1] = f[4]; hi[a1] = f[6];
-            float[] box = {lo[0], lo[1], lo[2], hi[0], hi[1], hi[2], f[7]}; // [6]: the far face's tile
+            float[] box = {lo[0], lo[1], lo[2], hi[0], hi[1], hi[2], f[7], 0}; // [6]: the far face's tile, [7]: faces the model hasn't
+            box[7] = missingFaces(faces, lo, hi);
             boolean dup = false;
             for (float[] b : out) { boolean eq = true; for (int i = 0; i < 6; i++) if (Math.abs(b[i] - box[i]) > 1e-3f) eq = false; if (eq) { dup = true; break; } }
             if (!dup) out.add(box);
         }
         return out;
+    }
+
+    /**
+     * Which of a box's 6 sides (bit per side, the tracers' order) the model has no quad on. A torch is two crossed
+     * sheets with only their broad sides drawn: their thin ends drawn too showed the stick's texture there again,
+     * as three sticks.
+     */
+    private static int missingFaces(List<float[]> faces, float[] lo, float[] hi) {
+        int miss = 0;
+        for (int side = 0; side < 6; side++) {
+            int axis = side < 2 ? 1 : side < 4 ? 2 : 0, dir = (side & 1) == 0 ? -1 : 1;
+            float plane = dir < 0 ? lo[axis] : hi[axis];
+            int a0 = axis == 0 ? 1 : 0, a1 = axis == 2 ? 1 : 2;
+            float area = Math.max(1e-6f, (hi[a0] - lo[a0]) * (hi[a1] - lo[a1])), cover = 0;
+            for (float[] g : faces) {
+                if ((int) g[0] != axis || (int) g[1] != dir || Math.abs(g[2] - plane) > 1e-3f) continue;
+                float w = Math.min(hi[a0], g[5]) - Math.max(lo[a0], g[3]), h = Math.min(hi[a1], g[6]) - Math.max(lo[a1], g[4]);
+                if (w > 0 && h > 0) cover += w * h;
+            }
+            if (cover < area * 0.25f) miss |= 1 << side;
+        }
+        return miss == 63 ? 0 : miss; // nothing matched at all: draw it whole, as before
     }
 
     private static boolean same(float[] a, float[] b) {

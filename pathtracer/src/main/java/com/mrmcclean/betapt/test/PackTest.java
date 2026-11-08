@@ -368,7 +368,7 @@ public final class PackTest {
             command("difficulty easy"); command("gamerule doFireTick false");
             startup(mc);
         });
-        // -Dtekkitpt.test.only=gallery,lights,mobs,menus,keys,presets,dims runs just those parts
+        // -Dtekkitpt.test.only=gallery,lights,mobs,menus,keys,presets,vulkan,rtx,perf,scenes,sky,power,dims runs just those parts
         String only = System.getProperty("tekkitpt.test.only", "").toLowerCase(Locale.ROOT);
         if (only.isEmpty() || only.contains("gallery")) gallery(mc);
         if (only.isEmpty() || only.contains("lights")) lights(mc);
@@ -380,6 +380,9 @@ public final class PackTest {
         if (only.isEmpty() || only.contains("vulkan")) vulkan(mc);
         if (only.isEmpty() || only.contains("rtx")) rtx(mc);
         if (only.isEmpty() || only.contains("rtx") || only.contains("perf")) perfPart(mc);
+        if (only.isEmpty() || only.contains("scenes")) scenes(mc);
+        if (only.isEmpty() || only.contains("sky")) sky(mc);
+        if (only.isEmpty() || only.contains("power")) power(mc);
         if (only.isEmpty() || only.contains("dims")) dimensions(mc);
         step(() -> {
             if (net.minecraftforge.fml.common.Loader.isModLoaded("distanthorizons"))
@@ -1096,7 +1099,7 @@ public final class PackTest {
             lock(cx + 7, y + 8, cz + 10, 145f, 38f);
             tracer(false);
             try { mc.renderGlobal.markBlockRangeForRenderUpdate(x0 - 4, y - 1, z0 - 4, x0 + cols * sp + 4, y + 4, z0 + rows * sp + 4); } catch (Throwable ignored) {}
-            wait(90); // Minecraft's renderer rebuilds the area (looked at again below if it hasn't yet)
+            waitUntil(() -> false, 60); // Minecraft's renderer rebuilds the area: 3 seconds (looked at again below if it hasn't yet)
         });
         vkVanillaShot(x0, z0, y, cols, sp, 0);
         step(() -> { tracer(true); wait(45); });
@@ -1173,8 +1176,8 @@ public final class PackTest {
             }
             if (seen > 0 && sky * 4 > seen) {
                 try { Minecraft.getMinecraft().renderGlobal.markBlockRangeForRenderUpdate(x0 - 4, y - 1, z0 - 4, x0 + cols * sp + 4, y + 4, z0 + 40); } catch (Throwable ignored) {}
-                if (tries == 1) try { Minecraft.getMinecraft().renderGlobal.loadRenderers(); } catch (Throwable ignored) {}
-                wait(90);
+                if (tries >= 1) try { Minecraft.getMinecraft().renderGlobal.loadRenderers(); } catch (Throwable ignored) {}
+                waitUntil(() -> false, 40 + tries * 20); // game ticks: at a high frame rate 90 frames is under a second
                 steps.addFirst(() -> shot("vk-blocks-minecraft", vkVanillaCheck(x0, z0, y, cols, sp, tries + 1)));
             }
         };
@@ -1220,7 +1223,7 @@ public final class PackTest {
         }
         g.dispose();
         try { ImageIO.write(sheet, "png", new File(dir, "vk-blocks-compare.png")); } catch (Exception ignored) {}
-        if (checked == 0) { warn("Vulkan blocks look like Minecraft's", "Minecraft hadn't drawn the blocks in time, so only missing textures were checked (look at vk-blocks-compare.png)"); return; }
+        if (checked == 0 || notDrawn * 2 > n) { fail("Vulkan blocks look like Minecraft's", "Minecraft's own picture didn't draw " + notDrawn + " of " + n + " blocks, so they couldn't be compared (vk-blocks-minecraft.png)"); if (checked == 0) return; }
         check(flagged <= checked / 10, "Vulkan blocks look like Minecraft's", (checked - flagged) + " of " + checked + " match" + (notDrawn > 0 ? ", " + notDrawn + " not drawn by Minecraft in time" : ""));
     }
 
@@ -1251,6 +1254,317 @@ public final class PackTest {
             d += Math.abs(lum(p) - lum(q)); n++;
         }
         return d / n;
+    }
+
+    // ------------------------------------------------------------------ eye-level scenes, the sky, and power
+    // The gallery and the Vulkan check look down from above. Torches, levers, crops, machines and clouds are seen
+    // from the side in the game, so these look at them from eye height, Minecraft's picture beside the traced one.
+
+    private static final class Mark {
+        final String label; final double x, y, z;
+        Mark(String label, double x, double y, double z) { this.label = label; this.x = x; this.y = y; this.z = z; }
+    }
+
+    private static IBlockState state(String id) {
+        String[] p = id.split(":");
+        Block b = Block.getBlockFromName(p[0] + ":" + p[1]);
+        if (b == null || b == net.minecraft.init.Blocks.AIR) return null;
+        try { return p.length > 2 ? b.getStateFromMeta(Integer.parseInt(p[2])) : b.getDefaultState(); } catch (Throwable t) { return null; }
+    }
+
+    /** Things against a cobblestone wall, looked at from 5 blocks away at eye height (camera facing north). */
+    private void scenes(Minecraft mc) {
+        final int y = FLOOR_Y + 80;
+        // name, then where (x along the wall, z: -1 against it, 0 one block out), then "wall" for one that hangs on a side block
+        sceneRow(mc, "Torches, levers and plants from the side", "scene-torches", 1300, y, new String[][]{
+                {"minecraft:torch:5", "0", "0"}, {"minecraft:torch:3", "2", "-1"}, {"minecraft:torch:1", "4", "0", "west"}, {"minecraft:torch:2", "6", "0", "east"},
+                {"minecraft:redstone_torch:5", "8", "0"}, {"minecraft:redstone_torch:3", "10", "-1"}, {"minecraft:lever:3", "12", "-1"}, {"minecraft:lever:5", "14", "0"},
+                {"minecraft:ladder:3", "16", "-1"}, {"minecraft:wheat:7", "18", "0", "farm"}, {"minecraft:carrots:7", "20", "0", "farm"}, {"minecraft:tallgrass:1", "22", "0", "grass"},
+                {"minecraft:red_flower", "24", "0", "grass"}, {"minecraft:reeds", "26", "0", "sand"}, {"minecraft:sapling", "28", "0", "grass"}, {"minecraft:rail", "30", "0"}});
+        sceneRow(mc, "Machines from the side (BuildCraft, IC2, Forestry)", "scene-machines", 1400, y, new String[][]{
+                {"buildcraftcore:engine:0", "0", "0"}, {"buildcraftcore:engine:1", "2", "0"}, {"buildcraftbuilders:quarry", "4", "0"}, {"buildcraftbuilders:frame", "6", "0"},
+                {"buildcrafttransport:pipe_holder", "8", "0"}, {"ic2:blockgenerator:0", "10", "0"}, {"ic2:blockgenerator:1", "12", "0"}, {"ic2:blockcable", "14", "0"},
+                {"forestry:engine_electrical:2", "16", "0"}, {"forestry:engine_peat:2", "18", "0"}, {"enderstorage:ender_storage", "20", "0"}, {"buildcraftfactory:tank", "22", "0"},
+                {"ic2:blockmachine", "24", "0"}, {"minecraft:furnace", "26", "0"}});
+        sceneRow(mc, "Nether blocks from the side", "scene-nether", 1500, y, new String[][]{
+                {"minecraft:netherrack", "0", "0"}, {"minecraft:nether_brick", "2", "0"}, {"minecraft:soul_sand", "4", "0"}, {"minecraft:glowstone", "6", "0"},
+                {"minecraft:quartz_ore", "8", "0"}, {"minecraft:nether_wart:3", "10", "0", "soul"}, {"minecraft:torch:5", "12", "0"}, {"minecraft:magma", "14", "0"}});
+    }
+
+    private void sceneRow(Minecraft mc, String title, String file, int x0, int y, String[][] items) {
+        final int z0 = 0;
+        List<Mark> marks = new ArrayList<>();
+        final BufferedImage[] tr = new BufferedImage[1];
+        final Camera[] cam = new Camera[1];
+        step(() -> {
+            line("");
+            line("== " + title);
+            int width = 0;
+            for (String[] it : items) width = Math.max(width, Integer.parseInt(it[1]) + 2);
+            final int w0 = width;
+            server(w -> {
+                for (int x = x0 - 4; x < x0 + w0 + 4; x++) for (int z = z0 - 3; z < z0 + 10; z++) {
+                    set(w, new BlockPos(x, y - 1, z), net.minecraft.init.Blocks.STONE.getDefaultState());
+                    for (int yy = y; yy < y + 5; yy++) set(w, new BlockPos(x, yy, z), (z == z0 - 2) ? net.minecraft.init.Blocks.COBBLESTONE.getDefaultState() : net.minecraft.init.Blocks.AIR.getDefaultState());
+                }
+                for (String[] it : items) {
+                    IBlockState st = state(it[0]);
+                    if (st == null) { line("(not in this pack: " + it[0] + ")"); continue; }
+                    BlockPos q = new BlockPos(x0 + Integer.parseInt(it[1]), y, z0 + Integer.parseInt(it[2]));
+                    String need = it.length > 3 ? it[3] : "";
+                    if (need.equals("west")) set(w, q.west(), net.minecraft.init.Blocks.COBBLESTONE.getDefaultState());
+                    if (need.equals("east")) set(w, q.east(), net.minecraft.init.Blocks.COBBLESTONE.getDefaultState());
+                    if (need.equals("farm")) set(w, q.down(), net.minecraft.init.Blocks.FARMLAND.getDefaultState());
+                    if (need.equals("grass")) set(w, q.down(), net.minecraft.init.Blocks.GRASS.getDefaultState());
+                    if (need.equals("sand")) { set(w, q.down(), net.minecraft.init.Blocks.SAND.getDefaultState()); set(w, q.down().east(), net.minecraft.init.Blocks.WATER.getDefaultState()); }
+                    if (need.equals("soul")) set(w, q.down(), net.minecraft.init.Blocks.SOUL_SAND.getDefaultState());
+                    try { w.setBlockState(q, st, 2 | 16); } catch (Throwable t) { line("(could not place " + it[0] + ": " + t + ")"); continue; }
+                    double my = st.isFullCube() ? 0.5 : st.getBlock() instanceof net.minecraft.block.BlockTorch ? 0.45 : 0.35;
+                    synchronized (marks) { marks.add(new Mark(it[0].replace("minecraft:", ""), q.getX() + 0.5, q.getY() + my, q.getZ() + 0.5)); }
+                }
+            });
+            line(marks.size() + " things in view");
+            command("time set 6000");
+            // far enough back for the whole row to fit across the picture (70 degree view)
+            double aspect = (double) mc.displayWidth / Math.max(1, mc.displayHeight);
+            double back = Math.max(6.5, (w0 / 2.0 + 1.5) / (Math.tan(Math.toRadians(35)) * aspect) + 1);
+            lock(x0 + w0 / 2.0, y + 1.62, z0 + back, 180f, 8f);
+            tracer(true);
+            waitUntil(() -> false, 50);
+        });
+        step(() -> wait(50));
+        step(() -> shot(file + "-traced", img -> { tr[0] = img; cam[0] = copyCam(PathTracer.INSTANCE.lastCam); }));
+        step(() -> {
+            tracer(false);
+            try { mc.renderGlobal.markBlockRangeForRenderUpdate(x0 - 8, y - 2, z0 - 8, x0 + 40, y + 8, z0 + 12); } catch (Throwable ignored) {}
+            waitUntil(() -> false, 50);
+        });
+        sceneVanilla(title, file, tr, cam, marks, 0);
+    }
+
+    private static Camera copyCam(Camera c) {
+        if (c == null) return null;
+        Camera k = new Camera();
+        k.x = c.x; k.y = c.y; k.z = c.z; k.fx = c.fx; k.fy = c.fy; k.fz = c.fz; k.rx = c.rx; k.ry = c.ry; k.rz = c.rz;
+        k.ux = c.ux; k.uy = c.uy; k.uz = c.uz; k.tanHalfFov = c.tanHalfFov;
+        return k;
+    }
+
+    /** Minecraft's picture of a scene, taken again (up to 6 times) until its renderer has drawn the wall; then compared. */
+    private void sceneVanilla(String title, String file, BufferedImage[] tr, Camera[] cam, List<Mark> marks, int tries) {
+        step(() -> shot(file + "-minecraft", van -> {
+            Camera c = cam[0];
+            if (c == null || tr[0] == null) { fail(title, "no traced picture or camera"); tracer(true); return; }
+            // the wall right behind the middle of the row: grey cobblestone if Minecraft drew it, sky if not
+            int drawn = 0, tried = 0;
+            for (Mark m : marks) {
+                int[] p = project(c, m.x + 1.0, Math.floor(m.y) + 2.5, -0.98, van.getWidth(), van.getHeight()); // the wall's face (rows sit at z 0)
+                if (p == null) continue;
+                tried++;
+                double[] a = average(van, p[0], p[1], 3);
+                if (!skyish(a) && lum(a) > 0.06) drawn++;
+            }
+            if (tried == 0 || drawn * 2 < tried) {
+                if (tries < 5) {
+                    Minecraft mc = Minecraft.getMinecraft();
+                    try { mc.renderGlobal.markBlockRangeForRenderUpdate((int) c.x - 40, (int) c.y - 6, (int) c.z - 12, (int) c.x + 40, (int) c.y + 8, (int) c.z + 6); } catch (Throwable ignored) {}
+                    if (tries >= 2) try { mc.renderGlobal.loadRenderers(); } catch (Throwable ignored) {}
+                    waitUntil(() -> false, 40 + tries * 20);
+                    final int t2 = tries + 1;
+                    steps.addFirst(() -> sceneVanilla(title, file, tr, cam, marks, t2));
+                    return;
+                }
+                fail(title + ": Minecraft's own picture", "Minecraft never drew the scene (" + drawn + " of " + tried + " wall spots drawn after 6 tries), nothing to compare: see " + file + "-minecraft.png");
+                tracer(true);
+                return;
+            }
+            compareMarks(title, file, van, tr[0], c, marks);
+            tracer(true);
+        }));
+    }
+
+    /** Each marked thing in Minecraft's picture against the traced one: colour, brightness, shape. A sheet shows them all. */
+    private void compareMarks(String title, String file, BufferedImage van, BufferedImage tr, Camera cam, List<Mark> marks) {
+        int tile = 120, n = marks.size(), flagged = 0, checked = 0;
+        BufferedImage sheet = new BufferedImage(Math.max(1, Math.min(n, 8)) * tile, Math.max(1, (n + 7) / 8) * (tile * 2 + 14), BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = sheet.createGraphics();
+        for (int i = 0; i < n; i++) {
+            Mark m = marks.get(i);
+            int[] c = project(cam, m.x, m.y, m.z, tr.getWidth(), tr.getHeight());
+            int[] e = project(cam, m.x + 0.5, m.y, m.z, tr.getWidth(), tr.getHeight());
+            if (c == null) { warn(title + ": " + m.label, "out of view"); continue; }
+            int half = Math.max(10, e == null ? 30 : (int) (Math.hypot(e[0] - c[0], e[1] - c[1]) * 1.3));
+            int r = Math.max(2, half / 5);
+            double[] a = average(van, c[0], c[1], r), b = average(tr, c[0], c[1], r);
+            String problem = checker(tr, c[0], c[1], r) && !checker(van, c[0], c[1], r) ? "purple/black in the traced picture (no texture)" : colourProblem(a, b);
+            if (problem != null && problem.startsWith("purple") && !checker(tr, c[0], c[1], r)) problem = null;
+            double pd = patternDiff(van, tr, c[0], c[1], half);
+            if (problem == null && pd > 0.8) problem = String.format(Locale.ROOT, "shape or texture differs from Minecraft's (pattern difference %.2f)", pd);
+            // lights glow when traced: brighter is fine, only shape and missing textures count
+            if (problem != null && problem.startsWith("much brighter")) problem = null;
+            checked++;
+            int tx = (i % 8) * tile, ty = (i / 8) * (tile * 2 + 14);
+            g.drawImage(van, tx, ty, tx + tile, ty + tile, c[0] - half, c[1] - half, c[0] + half, c[1] + half, null);
+            g.drawImage(tr, tx, ty + tile, tx + tile, ty + 2 * tile, c[0] - half, c[1] - half, c[0] + half, c[1] + half, null);
+            g.setColor(problem != null ? Color.RED : Color.WHITE);
+            if (problem != null) { flagged++; g.drawRect(tx, ty, tile - 1, tile * 2 - 1); fail(title + ": " + m.label, problem); }
+            String label = m.label.length() > 18 ? m.label.substring(0, 18) : m.label;
+            g.drawString(label, tx + 2, ty + 2 * tile + 11);
+        }
+        g.dispose();
+        try { ImageIO.write(sheet, "png", new File(dir, file + "-compare.png")); } catch (Exception ignored) {}
+        if (checked > 0) check(flagged == 0, title + " look like Minecraft's", (checked - flagged) + " of " + checked + " match (" + file + "-compare.png: Minecraft on top, traced below)");
+    }
+
+    /** Clouds and sky from the ground with Minecraft's fancy clouds on: the traced picture's sky against Minecraft's. */
+    private void sky(Minecraft mc) {
+        final int x0 = 1700, z0 = 0;
+        final BufferedImage[] van = new BufferedImage[1];
+        step(() -> {
+            line("");
+            line("== Clouds and sky from the ground");
+            mc.gameSettings.clouds = 2;
+            command("time set 6000");
+            lock(x0 + 0.5, 6.62, z0 + 0.5, 180f, -28f);
+            tracer(false);
+            waitUntil(() -> false, 60);
+        });
+        step(() -> wait(30));
+        step(() -> shot("sky-minecraft", img -> van[0] = img));
+        step(() -> { tracer(true); wait(60); });
+        step(() -> shot("sky-traced", img -> {
+            BufferedImage a = van[0];
+            if (a == null) { fail("clouds", "no Minecraft picture"); return; }
+            int w = img.getWidth(), h = img.getHeight(), top = h * 45 / 100;
+            int cloudA = 0, cloudB = 0, both = 0, specks = 0, n = 0, sky = 0;
+            BufferedImage d = new BufferedImage(w / 2, top / 2, BufferedImage.TYPE_INT_RGB);
+            for (int yy = 0; yy < top; yy += 2) for (int xx = 0; xx < w; xx += 2) {
+                double[] p = average(a, xx, yy, 0), q = average(img, xx, yy, 0);
+                boolean ca = cloudy(p), cb = cloudy(q);
+                n++;
+                if (ca) cloudA++; if (cb) cloudB++; if (ca && cb) both++;
+                if (skyish(p) || ca) {
+                    sky++;
+                    // something dark where Minecraft shows sky or cloud: a speck the tracer (or what's drawn over it) put there
+                    if (lum(q) < 0.25 && lum(p) > 0.45) { specks++; d.setRGB(xx / 2, yy / 2, 0xFF0000); continue; }
+                }
+                d.setRGB(xx / 2, yy / 2, ca == cb ? (ca ? 0xFFFFFF : 0x4060A0) : 0xFFFF00);
+            }
+            try { ImageIO.write(d, "png", new File(dir, "sky-diff.png")); } catch (Exception ignored) {}
+            double union = cloudA + cloudB - both, iou = union <= 0 ? 1 : both / union;
+            line(String.format(Locale.ROOT, "Cloud cover: Minecraft %.1f%%, traced %.1f%%, overlap %.2f; dark specks in the sky %d of %d", 100.0 * cloudA / n, 100.0 * cloudB / n, iou, specks, sky));
+            if (cloudA < n / 50) warn("clouds from below", "Minecraft's picture shows hardly any cloud here, so the cloud check means little");
+            else check(iou > 0.75, "clouds from below look like Minecraft's", String.format(Locale.ROOT, "overlap %.2f (sky-diff.png: yellow where they differ)", iou));
+            check(specks * 1000 < Math.max(1, sky) * 2, "no dark specks in the sky", specks + " dark pixels where Minecraft shows sky or cloud (sky-diff.png: red)");
+            mc.gameSettings.clouds = 0;
+        }));
+    }
+
+    private static boolean cloudy(double[] c) {
+        double mx = Math.max(c[0], Math.max(c[1], c[2])), mn = Math.min(c[0], Math.min(c[1], c[2]));
+        return lum(c) > 0.62 && mx - mn < 0.12;
+    }
+
+    // ---- power: the user's quarry setup (IC2 geothermal -> cable -> Forestry electrical engine -> BuildCraft quarry),
+    // built in the test world and run for a while, every step's energy read from the server's tile entities
+
+    private void power(Minecraft mc) {
+        final int x0 = 1900, y = 4, z0 = 40;
+        final BlockPos gen = new BlockPos(x0, y, z0), eng = new BlockPos(x0 + 15, y, z0 - 3), quarry = new BlockPos(x0 + 15, y, z0 - 4);
+        final BlockPos gen2 = new BlockPos(x0, y, z0 + 12), eng2 = new BlockPos(x0 + 1, y, z0 + 12), quarry2 = new BlockPos(x0 + 2, y, z0 + 12);
+        final List<String> before = new ArrayList<>();
+        step(() -> {
+            line("");
+            line("== Power: IC2 geothermal -> cable -> Forestry electrical engine -> BuildCraft quarry");
+            IBlockState g = state("ic2:blockgenerator:1"), cab = state("ic2:blockcable"), e = state("forestry:engine_electrical:2"),
+                    q = state("buildcraftbuilders:quarry"), lever = state("minecraft:lever:14");
+            if (g == null || cab == null || e == null) { line("(IC2 or Forestry not in this pack: skipped)"); return; }
+            server(w -> {
+                for (int x = x0 - 3; x < x0 + 20; x++) for (int z = z0 - 8; z < z0 + 16; z++) for (int yy = y; yy < y + 3; yy++) set(w, new BlockPos(x, yy, z), net.minecraft.init.Blocks.AIR.getDefaultState());
+                // the world's layout: 14 cables east, 3 north, engine facing north into the quarry, a powered lever beside it
+                set(w, gen, g);
+                for (int i = 1; i <= 15; i++) set(w, new BlockPos(x0 + i, y, z0), cab);
+                set(w, new BlockPos(x0 + 15, y, z0 - 1), cab); set(w, new BlockPos(x0 + 15, y, z0 - 2), cab);
+                set(w, eng, e);
+                if (lever != null) set(w, eng.west(), lever);
+                if (q != null) set(w, quarry, q);
+                // and a short one: generator, engine, quarry side by side (no cable)
+                set(w, gen2, g);
+                set(w, eng2, state("forestry:engine_electrical:5"));
+                if (lever != null) set(w, eng2.north(), lever);
+                if (q != null) set(w, quarry2, q);
+                for (BlockPos p : new BlockPos[]{gen, gen2}) line("Lava into the generator at " + p + ": " + fillLava(w, p));
+            });
+            lock(x0 + 8, y + 6, z0 + 6, 180f, 35f);
+            waitUntil(() -> false, 100);
+        });
+        final String[] names = {"generator (long)", "engine (long)", "quarry (long)", "generator (short)", "engine (short)", "quarry (short)"};
+        final BlockPos[] at = {gen, eng, quarry, gen2, eng2, quarry2};
+        step(() -> server(w -> { for (int i = 0; i < at.length; i++) before.add(energyOf(w, at[i])); }));
+        step(() -> waitUntil(() -> false, 400)); // 20 seconds of running
+        step(() -> server(w -> {
+            for (int i = 0; i < at.length; i++) {
+                String now = energyOf(w, at[i]);
+                line(names[i] + ": " + (i < before.size() ? before.get(i) : "?") + "  ->  " + now);
+            }
+            for (int k = 0; k < 2; k++) {
+                String s = k == 0 ? "long" : "short";
+                String gb = before.size() > 3 * k ? before.get(3 * k) : "", ga = energyOf(w, at[3 * k]);
+                String eb = energyOf(w, at[3 * k + 1]);
+                String qb = before.size() > 3 * k + 2 ? before.get(3 * k + 2) : "", qa = energyOf(w, at[3 * k + 2]);
+                check(!gb.equals(ga), "IC2 geothermal generator runs (" + s + ")", "fuel/storage " + gb + " -> " + ga);
+                check(eb.contains("heat=") && !eb.contains("heat=0 ") || eb.contains("sinkEU=") && !eb.contains("sinkEU=0.0"),
+                        "EU reaches the Forestry electrical engine (" + s + ")", eb);
+                check(!qb.equals(qa), "the engine's power reaches the BuildCraft quarry (" + s + ")", qb + " -> " + qa);
+            }
+        }));
+    }
+
+    /** Lava into a tile entity's tank, through Forge's fluid handler on any side, else by its saved Fuel value. */
+    private static String fillLava(WorldServer w, BlockPos p) {
+        TileEntity te = w.getTileEntity(p);
+        if (te == null) return "no tile entity";
+        net.minecraftforge.fluids.FluidStack lava = new net.minecraftforge.fluids.FluidStack(net.minecraftforge.fluids.FluidRegistry.LAVA, 16000);
+        for (net.minecraft.util.EnumFacing f : new net.minecraft.util.EnumFacing[]{null, net.minecraft.util.EnumFacing.UP, net.minecraft.util.EnumFacing.NORTH, net.minecraft.util.EnumFacing.WEST}) {
+            try {
+                if (!te.hasCapability(net.minecraftforge.fluids.capability.CapabilityFluidHandler.FLUID_HANDLER_CAPABILITY, f)) continue;
+                int got = te.getCapability(net.minecraftforge.fluids.capability.CapabilityFluidHandler.FLUID_HANDLER_CAPABILITY, f).fill(lava, true);
+                if (got > 0) return got + " mB through the fluid handler";
+            } catch (Throwable ignored) {}
+        }
+        try {
+            net.minecraft.nbt.NBTTagCompound n = te.writeToNBT(new net.minecraft.nbt.NBTTagCompound());
+            if (n.hasKey("Fuel")) { n.setInteger("Fuel", 16000); te.readFromNBT(n); return "Fuel set to 16000"; }
+        } catch (Throwable t) { return "failed: " + t; }
+        return "no tank found";
+    }
+
+    /** The energy a tile entity holds, from its saved data (and a Forestry machine's error states). */
+    private static String energyOf(WorldServer w, BlockPos p) {
+        TileEntity te = w.getTileEntity(p);
+        if (te == null) return "(nothing at " + p + ": " + w.getBlockState(p).getBlock().getRegistryName() + ")";
+        StringBuilder s = new StringBuilder();
+        try {
+            net.minecraft.nbt.NBTTagCompound n = te.writeToNBT(new net.minecraft.nbt.NBTTagCompound());
+            if (n.hasKey("Fuel")) s.append("fuel=").append(n.getInteger("Fuel")).append(' ');
+            if (n.hasKey("Storage", 99)) s.append("storage=").append(n.getInteger("Storage")).append(' ');
+            if (n.hasKey("IC2BasicSink")) s.append("sinkEU=").append(n.getCompoundTag("IC2BasicSink").getDouble("energy")).append(' ');
+            if (n.hasKey("EngineHeat")) s.append("heat=").append(n.getInteger("EngineHeat")).append(' ');
+            if (n.hasKey("Energy", 99)) s.append("rf=").append(n.getInteger("Energy")).append(' ');
+            if (n.hasKey("battery")) s.append("mj=").append(n.getCompoundTag("battery").getLong("stored") / 1000000.0).append(' ');
+            if (n.hasKey("power", 99)) s.append("power=").append(n.getLong("power")).append(' ');
+        } catch (Throwable t) { s.append("(nbt: ").append(t).append(") "); }
+        try {
+            Object logic = te.getClass().getMethod("getErrorLogic").invoke(te);
+            Object states = logic.getClass().getMethod("getErrorStates").invoke(logic);
+            List<String> err = new ArrayList<>();
+            for (Object st : (Collection<?>) states) {
+                String u; try { u = String.valueOf(st.getClass().getMethod("getUnlocalizedName").invoke(st)); } catch (Throwable t) { u = String.valueOf(st); }
+                err.add(u.replace("for.errors.", "").replace(".desc", ""));
+            }
+            s.append("errors=").append(err.isEmpty() ? "none" : String.join(",", err)).append(' ');
+        } catch (Throwable ignored) {}
+        return s.toString().trim();
     }
 
     // ---- NVIDIA RTX extras (Effects > NVIDIA RTX): each one alone and all together, against plain Vulkan, with
@@ -1749,8 +2063,8 @@ public final class PackTest {
             for (int i = 0; i < n; i++) { seen++; if (!stoneAt(img, cam, EX + (i % ECOLS) * 4 + 2.0, EY + 0.01, EZ + (i / ECOLS) * 4 + 2.0)) empty++; }
             if (seen > 0 && empty * 4 > seen) {
                 try { Minecraft.getMinecraft().renderGlobal.markBlockRangeForRenderUpdate(EX - 4, EY - 1, EZ - 4, EX + ECOLS * 4 + 4, EY + 5, EZ + 20); } catch (Throwable ignored) {}
-                if (tries == 1) try { Minecraft.getMinecraft().renderGlobal.loadRenderers(); } catch (Throwable ignored) {}
-                wait(90);
+                if (tries >= 1) try { Minecraft.getMinecraft().renderGlobal.loadRenderers(); } catch (Throwable ignored) {}
+                waitUntil(() -> false, 40 + tries * 20); // game ticks: at a high frame rate 90 frames is under a second
                 steps.addFirst(() -> shot(name + "-minecraft", entityVanilla(name, n, van, tries + 1)));
             }
         };
