@@ -244,6 +244,11 @@ void main() {
                         vec3 cc = (lo3 + hi3) * 0.5;
                         hp = vec3(hp.x - cc.x + 0.5, hp.y - lo3.y, hp.z - cc.z + 0.5);
                     }
+                    if ((flags & 8u) != 0u) { // a pipe: long parts take the texture's middle half (the tube), stretched
+                        vec3 m = 0.25 + (hp - lo3) / max(hi3 - lo3, vec3(1e-4)) * 0.5;
+                        bvec3 mid = bvec3(lo3.x >= 0.249 && hi3.x <= 0.751, lo3.y >= 0.249 && hi3.y <= 0.751, lo3.z >= 0.249 && hi3.z <= 0.751);
+                        hp = vec3(mid.x ? hp.x : m.x, mid.y ? hp.y : m.y, mid.z ? hp.z : m.z);
+                    }
                     uv = faceUV(face, hp);
                     tileOverride = c.w > 0.5 ? int(c.w + 0.5) - 1 : -1;
                 }
