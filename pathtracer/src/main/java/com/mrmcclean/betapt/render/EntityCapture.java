@@ -124,6 +124,35 @@ public final class EntityCapture {
         GL11.glMatrixMode(GL11.GL_MODELVIEW);
         GL11.glLoadIdentity();
         long t0 = System.nanoTime();
+        // EntityCulling (Meldexun) skips a tile entity's renderer when its own culling says it's hidden, and for a bed,
+        // chest or sign its boxes come only from that renderer: it said "hidden" for beds in plain view (its culling
+        // follows Minecraft's terrain pass, which the tracer replaces) and the bed vanished. Off for this pass.
+        boolean cullWas = cullingOff();
+        try { dryEntities(mc, cam, partial, ox, oy, oz, rm, td); } finally { cullingRestore(cullWas); }
+        net.minecraft.client.renderer.RenderHelper.disableStandardItemLighting();
+        camX = keepX; camY = keepY; camZ = keepZ;
+        System.arraycopy(keepRows, 0, viewRows, 0, 9);
+        System.arraycopy(keepT, 0, viewT, 0, 3);
+        dryNanos += System.nanoTime() - t0; dryFrames++;
+    }
+
+    private static java.lang.reflect.Field cullEnabled;
+    private static boolean cullLooked;
+    /** EntityCulling's switch turned off; returns what it was (true also when it isn't installed: nothing to put back). */
+    private static boolean cullingOff() {
+        if (!cullLooked) {
+            cullLooked = true;
+            try { cullEnabled = Class.forName("meldexun.entityculling.config.EntityCullingConfig").getField("enabled"); } catch (Throwable ignored) {}
+        }
+        if (cullEnabled == null) return true;
+        try { boolean was = cullEnabled.getBoolean(null); cullEnabled.setBoolean(null, false); return was; } catch (Throwable t) { return true; }
+    }
+    private static void cullingRestore(boolean was) {
+        if (cullEnabled != null) try { cullEnabled.setBoolean(null, was); } catch (Throwable ignored) {}
+    }
+
+    private static void dryEntities(net.minecraft.client.Minecraft mc, net.minecraft.entity.Entity cam, float partial, double ox, double oy, double oz,
+                                    net.minecraft.client.renderer.entity.RenderManager rm, net.minecraft.client.renderer.tileentity.TileEntityRendererDispatcher td) {
         boolean third = mc.gameSettings.thirdPersonView != 0;
         net.minecraft.util.math.Vec3d look = cam.getLook(partial);
         for (net.minecraft.entity.Entity e : new java.util.ArrayList<>(mc.world.loadedEntityList)) {
@@ -147,11 +176,6 @@ public final class EntityCapture {
             try { td.render(te, partial, -1); } catch (Throwable ignored) {}
             endEntity();
         }
-        net.minecraft.client.renderer.RenderHelper.disableStandardItemLighting();
-        camX = keepX; camY = keepY; camZ = keepZ;
-        System.arraycopy(keepRows, 0, viewRows, 0, 9);
-        System.arraycopy(keepT, 0, viewT, 0, 3);
-        dryNanos += System.nanoTime() - t0; dryFrames++;
     }
 
     /** End of Beta's entity pass: hand the list to the next frame. */

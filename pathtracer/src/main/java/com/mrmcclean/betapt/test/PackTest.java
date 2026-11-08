@@ -1060,7 +1060,9 @@ public final class PackTest {
             "minecraft:oak_fence", "minecraft:cobblestone_wall", "minecraft:lit_furnace", "minecraft:enchanting_table", "minecraft:brewing_stand", "minecraft:anvil",
             "minecraft:skull:1", "minecraft:flower_pot", "minecraft:redstone_wire", "minecraft:lever:5", "minecraft:hopper", "minecraft:beacon",
             "buildcraftcore:engine", "buildcraftbuilders:frame", "buildcraftbuilders:quarry", "buildcraftfactory:pump", "buildcrafttransport:pipe_holder",
-            "ic2:te", "ic2:cable", "railcraft:worldspike", "forestry:engine", "enderstorage:ender_storage", "galacticraftcore:landing_pad", "thaumcraft:crystal_aer"};
+            "ic2:te", "ic2:cable", "railcraft:worldspike", "forestry:engine", "enderstorage:ender_storage", "galacticraftcore:landing_pad", "thaumcraft:crystal_aer",
+            "appliedenergistics2:controller", "appliedenergistics2:drive", "appliedenergistics2:quartz_ore", "appliedenergistics2:quartz_glass",
+            "appliedenergistics2:molecular_assembler", "appliedenergistics2:sky_stone_block", "minecraft:bed:2", "minecraft:chest:2"};
     private final List<IBlockState> vkStates = new ArrayList<>();
     private final BufferedImage[] vkVanilla = new BufferedImage[1];
     private BufferedImage vkStill;
@@ -1293,6 +1295,24 @@ public final class PackTest {
                 {"buildcrafttransport:pipe_holder", "8", "0"}, {"ic2:blockgenerator:0", "10", "0"}, {"ic2:blockgenerator:1", "12", "0"}, {"ic2:blockcable", "14", "0"},
                 {"forestry:engine_electrical:2", "16", "0"}, {"forestry:engine_peat:2", "18", "0"}, {"enderstorage:ender_storage", "20", "0"}, {"buildcraftfactory:tank", "22", "0"},
                 {"ic2:blockmachine", "24", "0"}, {"minecraft:furnace", "26", "0"}});
+        sceneRow(mc, "Tile-entity blocks from the side (beds, chests, signs)", "scene-tiles", 1550, y, new String[][]{
+                {"minecraft:bed:2", "0", "0", "bedhead"}, {"minecraft:chest:2", "3", "0"}, {"minecraft:trapped_chest:2", "6", "0"}, {"minecraft:ender_chest:2", "9", "0"},
+                {"ironchest:iron_chest", "12", "0"}, {"minecraft:standing_sign:8", "15", "0"}, {"minecraft:enchanting_table", "18", "0"}, {"minecraft:skull:1", "21", "0"}});
+        sceneRow(mc, "BuildCraft pipes from the side", "scene-pipes", 1750, y, new String[][]{
+                {"use:buildcrafttransport:pipe_cobble_item", "0", "0"}, {"use:buildcrafttransport:pipe_gold_item", "3", "0"}, {"use:buildcrafttransport:pipe_void_item", "6", "0"},
+                {"use:buildcrafttransport:pipe_diamond_item", "9", "0"}, {"use:buildcrafttransport:pipe_wood_power", "12", "0"}, {"use:buildcrafttransport:pipe_gold_fluid", "15", "0"},
+                {"use:buildcrafttransport:pipe_iron_item", "18", "0"}, {"use:buildcrafttransport:pipe_obsidian_item", "21", "0"}});
+        if (net.minecraftforge.fml.common.Loader.isModLoaded("appliedenergistics2")) {
+            sceneRow(mc, "Applied Energistics 2 blocks from the side", "scene-ae2", 1600, y, new String[][]{
+                    {"appliedenergistics2:controller", "0", "0"}, {"appliedenergistics2:drive", "3", "0"}, {"appliedenergistics2:chest", "6", "0"}, {"appliedenergistics2:interface", "9", "0"},
+                    {"appliedenergistics2:energy_cell", "12", "0"}, {"appliedenergistics2:molecular_assembler", "15", "0"}, {"appliedenergistics2:inscriber", "18", "0"}, {"appliedenergistics2:charger", "21", "0"}});
+            sceneRow(mc, "Applied Energistics 2 blocks from the side (2)", "scene-ae2b", 1650, y, new String[][]{
+                    {"appliedenergistics2:quartz_ore", "0", "0"}, {"appliedenergistics2:charged_quartz_ore", "3", "0"}, {"appliedenergistics2:sky_stone_block", "6", "0"}, {"appliedenergistics2:quartz_glass", "9", "0"},
+                    {"appliedenergistics2:fluix_block", "12", "0"}, {"appliedenergistics2:crafting_unit", "15", "0"}, {"appliedenergistics2:dense_energy_cell", "18", "0"}, {"appliedenergistics2:quartz_fixture", "21", "0"}});
+            sceneRow(mc, "Applied Energistics 2 cables and parts from the side", "scene-ae2parts", 1700, y, new String[][]{
+                    {"ae2:cableGlass", "0", "0"}, {"ae2:cableCovered", "3", "0"}, {"ae2:cableSmart", "6", "0"}, {"ae2:cableDenseSmart", "9", "0"},
+                    {"ae2:terminal", "12", "0"}, {"ae2:importBus", "15", "0"}, {"ae2:storageBus", "18", "0"}, {"ae2:monitor", "21", "0"}});
+        }
         sceneRow(mc, "Nether blocks from the side", "scene-nether", 1500, y, new String[][]{
                 {"minecraft:netherrack", "0", "0"}, {"minecraft:nether_brick", "2", "0"}, {"minecraft:soul_sand", "4", "0"}, {"minecraft:glowstone", "6", "0"},
                 {"minecraft:quartz_ore", "8", "0"}, {"minecraft:nether_wart:3", "10", "0", "soul"}, {"minecraft:torch:5", "12", "0"}, {"minecraft:magma", "14", "0"}});
@@ -1315,6 +1335,28 @@ public final class PackTest {
                     for (int yy = y; yy < y + 5; yy++) set(w, new BlockPos(x, yy, z), (z == z0 - 2) ? net.minecraft.init.Blocks.COBBLESTONE.getDefaultState() : net.minecraft.init.Blocks.AIR.getDefaultState());
                 }
                 for (String[] it : items) {
+                    if (it[0].startsWith("use:")) { // an item a player places (BuildCraft pipes): two in a row, so the join shows
+                        BlockPos q = new BlockPos(x0 + Integer.parseInt(it[1]), y, z0 + Integer.parseInt(it[2]));
+                        net.minecraft.item.Item item = net.minecraft.item.Item.getByNameOrId(it[0].substring(4));
+                        if (item == null) { line("(not in this pack: " + it[0].substring(4) + ")"); continue; }
+                        EntityPlayerMP pl = w.getMinecraftServer().getPlayerList().getPlayers().get(0);
+                        for (BlockPos c : new BlockPos[]{q, q.east()}) try {
+                            net.minecraft.item.ItemStack s = new net.minecraft.item.ItemStack(item);
+                            pl.setHeldItem(net.minecraft.util.EnumHand.MAIN_HAND, s);
+                            s.onItemUse(pl, w, c.down(), net.minecraft.util.EnumHand.MAIN_HAND, net.minecraft.util.EnumFacing.UP, 0.5f, 1f, 0.5f);
+                        } catch (Throwable ex) { line("(couldn't place " + it[0].substring(4) + ": " + ex + ")"); }
+                        pl.setHeldItem(net.minecraft.util.EnumHand.MAIN_HAND, net.minecraft.item.ItemStack.EMPTY);
+                        if (w.isAirBlock(q)) { line("(" + it[0].substring(4) + " didn't place)"); continue; }
+                        synchronized (marks) { marks.add(new Mark(it[0].substring(it[0].indexOf(':', 4) + 1), q.getX() + 0.5, q.getY() + 0.5, q.getZ() + 0.5)); }
+                        continue;
+                    }
+                    if (it[0].startsWith("ae2:")) {
+                        BlockPos q = new BlockPos(x0 + Integer.parseInt(it[1]), y, z0 + Integer.parseInt(it[2]));
+                        String got = ae2Part(w, q, it[0].substring(4));
+                        if (got != null) { line("(AE2 " + it[0].substring(4) + ": " + got + ")"); continue; }
+                        synchronized (marks) { marks.add(new Mark(it[0].substring(4), q.getX() + 0.5, q.getY() + 0.5, q.getZ() + 0.5)); }
+                        continue;
+                    }
                     IBlockState st = state(it[0]);
                     if (st == null) { line("(not in this pack: " + it[0] + ")"); continue; }
                     BlockPos q = new BlockPos(x0 + Integer.parseInt(it[1]), y, z0 + Integer.parseInt(it[2]));
@@ -1325,6 +1367,7 @@ public final class PackTest {
                     if (need.equals("grass")) set(w, q.down(), net.minecraft.init.Blocks.GRASS.getDefaultState());
                     if (need.equals("sand")) { set(w, q.down(), net.minecraft.init.Blocks.SAND.getDefaultState()); set(w, q.down().east(), net.minecraft.init.Blocks.WATER.getDefaultState()); }
                     if (need.equals("soul")) set(w, q.down(), net.minecraft.init.Blocks.SOUL_SAND.getDefaultState());
+                    if (need.equals("bedhead")) try { w.setBlockState(q.north(), net.minecraft.init.Blocks.BED.getStateFromMeta(10), 2 | 16); } catch (Throwable ignored) {}
                     try { w.setBlockState(q, st, 2 | 16); } catch (Throwable t) { line("(could not place " + it[0] + ": " + t + ")"); continue; }
                     double my = st.isFullCube() ? 0.5 : st.getBlock() instanceof net.minecraft.block.BlockTorch ? 0.45 : 0.35;
                     synchronized (marks) { marks.add(new Mark(it[0].replace("minecraft:", ""), q.getX() + 0.5, q.getY() + my, q.getZ() + 0.5)); }
@@ -1347,6 +1390,40 @@ public final class PackTest {
             waitUntil(() -> false, 50);
         });
         sceneVanilla(title, file, tr, cam, marks, 0);
+    }
+
+    /**
+     * An AE2 cable run (2 long, so the join shows) or a part on a glass cable at q, through AE2's own placing code as
+     * a player would. Null when placed, else why not.
+     */
+    private static String ae2Part(WorldServer w, BlockPos q, String kind) {
+        try {
+            Object api = Class.forName("appeng.api.AEApi").getMethod("instance").invoke(null);
+            Object parts = Class.forName("appeng.api.IAppEngApi").getMethod("definitions").invoke(api);
+            parts = Class.forName("appeng.api.definitions.IDefinitions").getMethod("parts").invoke(parts);
+            Class<?> ipParts = Class.forName("appeng.api.definitions.IParts"), colored = Class.forName("appeng.api.util.AEColoredItemDefinition");
+            Class<?> color = Class.forName("appeng.api.util.AEColor");
+            Object transparent = Enum.valueOf((Class) color, "TRANSPARENT");
+            Object helper = Class.forName("appeng.api.IAppEngApi").getMethod("partHelper").invoke(api);
+            java.lang.reflect.Method place = Class.forName("appeng.api.parts.IPartHelper").getMethod("placeBus", net.minecraft.item.ItemStack.class, BlockPos.class,
+                    net.minecraft.util.EnumFacing.class, net.minecraft.entity.player.EntityPlayer.class, net.minecraft.util.EnumHand.class, net.minecraft.world.World.class);
+            net.minecraft.entity.player.EntityPlayer pl = w.getMinecraftServer().getPlayerList().getPlayers().get(0);
+            boolean cable = kind.startsWith("cable");
+            Object def = ipParts.getMethod(cable ? kind : "cableGlass").invoke(parts);
+            net.minecraft.item.ItemStack cs = (net.minecraft.item.ItemStack) colored.getMethod("stack", color, int.class).invoke(def, transparent, 1);
+            // the cable (and one east of it), clicked onto the floor below
+            for (BlockPos c : new BlockPos[]{q, q.east()}) place.invoke(helper, cs.copy(), c.down(), net.minecraft.util.EnumFacing.UP, pl, net.minecraft.util.EnumHand.MAIN_HAND, w);
+            if (cable) return w.getTileEntity(q) != null ? null : "cable not placed";
+            Object pd = ipParts.getMethod(kind).invoke(parts);
+            java.util.Optional<?> ps = (java.util.Optional<?>) Class.forName("appeng.api.definitions.IItemDefinition").getMethod("maybeStack", int.class).invoke(pd, 1);
+            if (!ps.isPresent()) return "part disabled";
+            // the part on the cable's side facing the camera (south)
+            Object r = place.invoke(helper, ((net.minecraft.item.ItemStack) ps.get()).copy(), q, net.minecraft.util.EnumFacing.SOUTH, pl, net.minecraft.util.EnumHand.MAIN_HAND, w);
+            return String.valueOf(r).equals("SUCCESS") || w.getTileEntity(q) != null ? null : "part not placed (" + r + ")";
+        } catch (Throwable t) {
+            Throwable c = t instanceof java.lang.reflect.InvocationTargetException && t.getCause() != null ? t.getCause() : t;
+            return "failed: " + c;
+        }
     }
 
     private static Camera copyCam(Camera c) {
