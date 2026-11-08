@@ -61,6 +61,8 @@ public final class PackTest {
     private static final String WORLD = "TekkitPTTest";
     private static final int COLS = 12, ROWS = 8, SPACING = 2, FLOOR_Y = 100;
     private boolean armed, quick = true, running, done;
+    /** The test was armed when the game started (run file, -Dtekkitpt.test, the menu's test mode): only then is the live probe on. */
+    public static boolean armedAtLaunch() { return INSTANCE.armed; }
     private int state, ticks, settle;
     private final ArrayDeque<Runnable> steps = new ArrayDeque<>();
     private Runnable current;
@@ -147,7 +149,7 @@ public final class PackTest {
         lastText = text;
         try { org.lwjgl.opengl.Display.setTitle(text); } catch (Throwable ignored) {}
         File live = new File(mc.gameDir, "tekkitpt-live");
-        if (live.isDirectory()) try { java.nio.file.Files.write(new File(live, "progress.txt").toPath(), (text + "\n").getBytes("UTF-8")); } catch (Exception ignored) {}
+        if (LiveProbe.on() && live.isDirectory()) try { java.nio.file.Files.write(new File(live, "progress.txt").toPath(), (text + "\n").getBytes("UTF-8")); } catch (Exception ignored) {}
         if (pct % 10 == 0) BetaPT.LOGGER.info("PACKTEST progress: {}", text);
     }
 
@@ -343,12 +345,12 @@ public final class PackTest {
         perfFlush();
         try { org.lwjgl.opengl.Display.setTitle("Minecraft 1.12.2"); } catch (Throwable ignored) {}
         File lv = new File(mc.gameDir, "tekkitpt-live");
-        if (lv.isDirectory()) try { java.nio.file.Files.write(new File(lv, "progress.txt").toPath(), "Path tracer test 100% - done\n".getBytes("UTF-8")); } catch (Exception ignored) {}
+        if (LiveProbe.on() && lv.isDirectory()) try { java.nio.file.Files.write(new File(lv, "progress.txt").toPath(), "Path tracer test 100% - done\n".getBytes("UTF-8")); } catch (Exception ignored) {}
         line(String.format(Locale.ROOT, "Done in %.0f s: %d passed, %d failed, %d warnings", (System.nanoTime() - startNanos) / 1e9, pass, fail, warn));
         try { java.nio.file.Files.write(new File(dir, "report.txt").toPath(), report.toString().getBytes("UTF-8")); } catch (Exception ignored) {}
         writeHtml();
         File live = new File(mc.gameDir, "tekkitpt-live");
-        if (live.isDirectory()) try {
+        if (LiveProbe.on() && live.isDirectory()) try {
             java.nio.file.Files.write(new File(live, "log.txt").toPath(), String.format(Locale.ROOT, "test done: %d passed, %d failed, %d warnings; report and pictures in %s\n", pass, fail, warn, dir.getAbsolutePath()).getBytes("UTF-8"),
                     java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
             java.nio.file.Files.write(new File(live, "report.txt").toPath(), report.toString().getBytes("UTF-8"));
@@ -1276,11 +1278,13 @@ public final class PackTest {
     private void scenes(Minecraft mc) {
         final int y = FLOOR_Y + 80;
         // name, then where (x along the wall, z: -1 against it, 0 one block out), then "wall" for one that hangs on a side block
-        sceneRow(mc, "Torches, levers and plants from the side", "scene-torches", 1300, y, new String[][]{
-                {"minecraft:torch:5", "0", "0"}, {"minecraft:torch:3", "2", "-1"}, {"minecraft:torch:1", "4", "0", "west"}, {"minecraft:torch:2", "6", "0", "east"},
-                {"minecraft:redstone_torch:5", "8", "0"}, {"minecraft:redstone_torch:3", "10", "-1"}, {"minecraft:lever:3", "12", "-1"}, {"minecraft:lever:5", "14", "0"},
-                {"minecraft:ladder:3", "16", "-1"}, {"minecraft:wheat:7", "18", "0", "farm"}, {"minecraft:carrots:7", "20", "0", "farm"}, {"minecraft:tallgrass:1", "22", "0", "grass"},
-                {"minecraft:red_flower", "24", "0", "grass"}, {"minecraft:reeds", "26", "0", "sand"}, {"minecraft:sapling", "28", "0", "grass"}, {"minecraft:rail", "30", "0"}});
+        // 3 apart: a wall torch's side block 2 apart hid the next torch from the camera (a false "differs" for torch:3)
+        sceneRow(mc, "Torches and levers from the side", "scene-torches", 1300, y, new String[][]{
+                {"minecraft:torch:5", "0", "0"}, {"minecraft:torch:3", "3", "-1"}, {"minecraft:torch:1", "6", "0", "west"}, {"minecraft:torch:2", "9", "0", "east"},
+                {"minecraft:redstone_torch:5", "12", "0"}, {"minecraft:redstone_torch:3", "15", "-1"}, {"minecraft:lever:3", "18", "-1"}, {"minecraft:lever:5", "21", "0"}});
+        sceneRow(mc, "Plants, ladder and rail from the side", "scene-plants", 1350, y, new String[][]{
+                {"minecraft:ladder:3", "0", "-1"}, {"minecraft:wheat:7", "3", "0", "farm"}, {"minecraft:carrots:7", "6", "0", "farm"}, {"minecraft:tallgrass:1", "9", "0", "grass"},
+                {"minecraft:red_flower", "12", "0", "grass"}, {"minecraft:reeds", "15", "0", "sand"}, {"minecraft:sapling", "18", "0", "grass"}, {"minecraft:rail", "21", "0"}});
         sceneRow(mc, "Machines from the side (BuildCraft, IC2, Forestry)", "scene-machines", 1400, y, new String[][]{
                 {"buildcraftcore:engine:0", "0", "0"}, {"buildcraftcore:engine:1", "2", "0"}, {"buildcraftbuilders:quarry", "4", "0"}, {"buildcraftbuilders:frame", "6", "0"},
                 {"buildcrafttransport:pipe_holder", "8", "0"}, {"ic2:blockgenerator:0", "10", "0"}, {"ic2:blockgenerator:1", "12", "0"}, {"ic2:blockcable", "14", "0"},

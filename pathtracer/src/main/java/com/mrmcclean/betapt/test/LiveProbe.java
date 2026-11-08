@@ -53,6 +53,21 @@ public final class LiveProbe {
 
     private File dir() { return new File(Minecraft.getMinecraft().gameDir, "tekkitpt-live"); }
 
+    /**
+     * Off unless switched on for this launch: the folder alone no longer does it (left behind after a test, it kept
+     * the game from pausing when alt-tabbed and kept polling). On when a file tekkitpt-live/arm is there at start-up
+     * (it's used up, like the test's run file) or when the pack test was armed for this launch.
+     */
+    private static boolean on;
+    public static boolean on() { return on; }
+    public static void launch(Minecraft mc) {
+        File d = new File(mc.gameDir, "tekkitpt-live"), a = new File(d, "arm");
+        boolean armedFile = a.isFile();
+        if (armedFile && !a.delete()) a.renameTo(new File(d, "arm-" + System.currentTimeMillis() + ".used"));
+        on = d.isDirectory() && (armedFile || PackTest.armedAtLaunch());
+        BetaPT.LOGGER.info("Live probe {}", on ? "on for this launch" : "off (testing is off this launch)");
+    }
+
     private void log(String s) {
         BetaPT.LOGGER.info("LIVE {}", s);
         try { Files.write(new File(dir(), "log.txt").toPath(), (s + "\n").getBytes(StandardCharsets.UTF_8), java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND); } catch (Exception ignored) {}
@@ -60,7 +75,7 @@ public final class LiveProbe {
 
     @SubscribeEvent
     public void tick(TickEvent.ClientTickEvent e) {
-        if (e.phase != TickEvent.Phase.END) return;
+        if (e.phase != TickEvent.Phase.END || !on) return;
         Minecraft mc = Minecraft.getMinecraft();
         if (++poll % 10 == 0 && queue.isEmpty()) {
             File d = dir();
@@ -96,7 +111,7 @@ public final class LiveProbe {
     private double realFrameMs;
     @SubscribeEvent
     public void render(TickEvent.RenderTickEvent e) {
-        if (e.phase != TickEvent.Phase.END) return;
+        if (e.phase != TickEvent.Phase.END || !on) return;
         long nowF = System.nanoTime();
         realFrameMs = lastFrameNanos == 0 ? 0 : (nowF - lastFrameNanos) / 1e6;
         lastFrameNanos = nowF;
