@@ -111,6 +111,8 @@ public final class PackTest {
         t.quick = !(m.equals("full") || m.equals("everything"));
         if (m.equals("vulkan")) System.setProperty("tekkitpt.test.only", "vulkan");
         if (m.equals("rtx")) System.setProperty("tekkitpt.test.only", "vulkan,rtx");
+        // any other word(s): just those parts, e.g. "cables" or "power,cables"
+        if (!m.isEmpty() && !Arrays.asList("quick", "full", "vulkan", "rtx", "everything").contains(m)) System.setProperty("tekkitpt.test.only", m);
         t.forceVulkan = m.equals("vulkan") || m.equals("rtx") || m.equals("everything");
         t.modeName = m.isEmpty() ? "quick" : m;
     }
@@ -385,6 +387,7 @@ public final class PackTest {
         if (only.isEmpty() || only.contains("scenes")) scenes(mc);
         if (only.isEmpty() || only.contains("sky")) sky(mc);
         if (only.isEmpty() || only.contains("power")) power(mc);
+        if (only.isEmpty() || only.contains("cables")) cables(mc);
         if (only.isEmpty() || only.contains("dims")) dimensions(mc);
         step(() -> {
             if (net.minecraftforge.fml.common.Loader.isModLoaded("distanthorizons"))
@@ -1529,6 +1532,88 @@ public final class PackTest {
                 check(!qb.equals(qa), "the engine's power reaches the BuildCraft quarry (" + s + ")", qb + " -> " + qa);
             }
         }));
+    }
+
+    // ---- IC2 Classic cables: which cable carries a geothermal generator's EU how far to a Forestry electrical engine.
+    // Each run is generator -> N cables -> engine (with a powered lever), all running at once for 20 seconds.
+
+    /** label, IC2 Classic cable type (its WireRegistry order), insulation */
+    private static final Object[][] CABLES = {
+            {"copper (bare)", 0, 0}, {"copper (insulated)", 0, 1}, {"gold (2x insulated)", 1, 2}, {"HV (4x insulated)", 2, 3},
+            {"glass fibre", 3, 0}, {"tin (ultra-low-current)", 4, 0}, {"bronze (2x insulated)", 7, 2}};
+    private static final int[] CABLE_LENGTHS = {1, 4, 8, 12, 17, 32};
+
+    private void cables(Minecraft mc) {
+        final int x0 = 2100, y = 4, z0 = 0;
+        final Map<String, String> start = new LinkedHashMap<>();
+        step(() -> {
+            line("");
+            line("== IC2 cables: geothermal generator -> cable -> Forestry electrical engine");
+            IBlockState g = state("ic2:blockgenerator:1"), cab = state("ic2:blockcable"), e = state("forestry:engine_electrical:5"), lever = state("minecraft:lever:14");
+            if (g == null || cab == null || e == null) { line("(IC2 or Forestry not in this pack: skipped)"); return; }
+            server(w -> {
+                int maxLen = CABLE_LENGTHS[CABLE_LENGTHS.length - 1];
+                for (int x = x0 - 2; x < x0 + maxLen + 4; x++) for (int z = z0 - 2; z < z0 + CABLES.length * CABLE_LENGTHS.length * 3 + 2; z++)
+                    for (int yy = y; yy < y + 2; yy++) set(w, new BlockPos(x, yy, z), net.minecraft.init.Blocks.AIR.getDefaultState());
+                int row = 0;
+                for (Object[] c : CABLES) for (int len : CABLE_LENGTHS) {
+                    int z = z0 + row++ * 3;
+                    set(w, new BlockPos(x0, y, z), g);
+                    for (int i = 1; i <= len; i++) {
+                        BlockPos p = new BlockPos(x0 + i, y, z);
+                        set(w, p, cab);
+                        cableType(w, p, (Integer) c[1], (Integer) c[2]);
+                    }
+                    BlockPos ep = new BlockPos(x0 + len + 1, y, z);
+                    set(w, ep, e);
+                    if (lever != null) set(w, ep.east(), lever);
+                    fillLava(w, new BlockPos(x0, y, z));
+                }
+            });
+            lock(x0 + 16, y + 30, z0 + CABLES.length * CABLE_LENGTHS.length * 3 / 2.0, 90f, 70f);
+            waitUntil(() -> false, 40);
+        });
+        step(() -> server(w -> {
+            int row = 0;
+            for (Object[] c : CABLES) for (int len : CABLE_LENGTHS) { int z = z0 + row++ * 3; start.put(c[0] + "/" + len, energyOf(w, new BlockPos(x0, y, z))); }
+        }));
+        step(() -> waitUntil(() -> false, 400));
+        step(() -> server(w -> {
+            StringBuilder table = new StringBuilder(String.format(Locale.ROOT, "%-24s", "cable \\ length"));
+            for (int len : CABLE_LENGTHS) table.append(String.format(Locale.ROOT, "%8d", len));
+            line(table.toString());
+            int row = 0;
+            for (Object[] c : CABLES) {
+                StringBuilder s = new StringBuilder(String.format(Locale.ROOT, "%-24s", c[0]));
+                for (int len : CABLE_LENGTHS) {
+                    int z = z0 + row++ * 3;
+                    int intact = 0;
+                    for (int i = 1; i <= len; i++) if (w.getTileEntity(new BlockPos(x0 + i, y, z)) != null) intact++;
+                    String eng = energyOf(w, new BlockPos(x0 + len + 1, y, z)), gen = energyOf(w, new BlockPos(x0, y, z));
+                    boolean ran = !gen.equals(start.get(c[0] + "/" + len));
+                    boolean got = eng.contains("heat=") && !eng.contains("heat=0 ");
+                    String cell = intact < len ? "burnt" : got ? "yes" : ran ? "lost" : "no";
+                    s.append(String.format(Locale.ROOT, "%8s", cell));
+                    if (intact < len || !got) BetaPT.LOGGER.info("cable test {} x{}: generator {} | engine {} | {} of {} cables left", c[0], len, gen, eng, intact, len);
+                }
+                line(s.toString());
+            }
+            line("yes = the engine ran, no = the generator sent nothing, lost = it ran but nothing arrived, burnt = the cable burned up");
+            pass("IC2 cable table", "see above");
+        }));
+    }
+
+    /** An IC2 Classic cable's type and insulation, set through its saved data on a fresh tile entity (so it joins the energy net as that cable). */
+    private static void cableType(WorldServer w, BlockPos p, int type, int insulation) {
+        TileEntity te = w.getTileEntity(p);
+        if (te == null) return;
+        try {
+            net.minecraft.nbt.NBTTagCompound n = te.writeToNBT(new net.minecraft.nbt.NBTTagCompound());
+            n.setInteger("CableType", type); n.setInteger("Insulation", insulation);
+            w.removeTileEntity(p);
+            TileEntity t2 = TileEntity.create(w, n);
+            if (t2 != null) w.setTileEntity(p, t2);
+        } catch (Throwable t) { BetaPT.LOGGER.warn("cable type at {}: {}", p, t.toString()); }
     }
 
     /** Lava into a tile entity's tank, through Forge's fluid handler on any side, else by its saved Fuel value. */
