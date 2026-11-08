@@ -34,6 +34,7 @@ public final class PtHooks {
      */
     public static void traceWorld(float partialTicks) {
         com.mrmcclean.betapt.compat.DistantHorizonsBridge.captureCamera(); // before anything else touches the matrices
+        com.mrmcclean.betapt.compat.DistantHorizonsBridge.overrides(active());
         if (!active()) return;
         Minecraft mc = Minecraft.getMinecraft();
         int fbo = GL11.glGetInteger(GL30.GL_FRAMEBUFFER_BINDING);

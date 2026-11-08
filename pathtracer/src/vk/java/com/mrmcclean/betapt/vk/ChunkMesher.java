@@ -315,7 +315,9 @@ final class ChunkMesher {
                             double[] inv = tilted ? invert(m0, m1, m2) : null;
                             boolean stick = (aw & 16) != 0 || boxUvFlag;
                             float ccx = (lo[0] + hi[0]) * 0.5f, ccz = (lo[2] + hi[2]) * 0.5f;
+                            int skip = (aw >> 5) & 63; // sides the model doesn't draw (a torch's sheets have no ends)
                             for (int f = 0; f < 6; f++) {
+                                if ((skip >> f & 1) != 0) continue;
                                 int tile = tileOverride >= 0 ? tileOverride : info[entry * 9 + 1 + f] & 0xFFFF;
                                 int turn = tileOverride >= 0 ? 0 : info[entry * 9 + 1 + f] >>> 16 & 7;
                                 for (int c = 0; c < 4; c++) {

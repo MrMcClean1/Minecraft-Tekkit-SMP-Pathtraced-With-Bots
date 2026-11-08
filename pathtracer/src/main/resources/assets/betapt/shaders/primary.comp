@@ -218,7 +218,7 @@ void main() {
                         rinv = 1.0 / mix(rd, vec3(1e-8), lessThan(abs(rd), vec3(1e-8)));
                     }
                     float th; vec3 nn;
-                    if (hitBox(ro, rinv, lo3, hi3, t, tExit, th, nn) && th < best) { best = th; bestK = k; found = true; }
+                    if (hitBox(ro, rinv, lo3, hi3, t, tExit, th, nn) && th < best && ((uint(a.w + 0.5) >> 5u) >> uint(faceOf(nn)) & 1u) == 0u) { best = th; bestK = k; found = true; }
                 }
                 if (found) {
                     tHit = best;
