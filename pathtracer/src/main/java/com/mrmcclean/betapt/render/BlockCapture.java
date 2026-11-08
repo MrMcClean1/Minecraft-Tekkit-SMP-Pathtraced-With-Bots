@@ -38,7 +38,7 @@ public final class BlockCapture {
         public List<float[]> lone = new ArrayList<>();
         /** Two-sided flat sheets inside the block (one entry per sheet, same layout as lone). */
         public List<float[]> plates = new ArrayList<>();
-        /** Rows of the turn from block space into the model's own frame, each followed by 0 (pivot), or null. */
+        /** Rows of the turn from block space into the model's own frame, each followed by that axis of the pivot, or null. */
         public float[] frame;
         /** Bounds of the slanted quads (a cross's size: a small crystal isn't a full-size X). */
         public float[] diagLo, diagHi;
@@ -254,12 +254,17 @@ public final class BlockCapture {
             if (bd < 0.999f) turned = true;
         }
         if (!turned) return null;
+        // turned about the block's centre, so the model stays inside 0..1 in its own frame (turned about the corner, a
+        // west wall torch landed past 1, its crossed sheets weren't seen as sheets and it came out a long stick):
+        // frame = R (p - c) + c, which is R (p - pivot) with pivot = c - R^T c
         for (int k = 0; k < quads * 4; k++) {
             int o = k * 5;
-            float x = verts[o], y = verts[o + 1], z = verts[o + 2];
-            for (int axis = 0; axis < 3; axis++) verts[o + axis] = rows[axis][0] * x + rows[axis][1] * y + rows[axis][2] * z;
+            float x = verts[o] - 0.5f, y = verts[o + 1] - 0.5f, z = verts[o + 2] - 0.5f;
+            for (int axis = 0; axis < 3; axis++) verts[o + axis] = rows[axis][0] * x + rows[axis][1] * y + rows[axis][2] * z + 0.5f;
         }
-        return new float[]{rows[0][0], rows[0][1], rows[0][2], 0, rows[1][0], rows[1][1], rows[1][2], 0, rows[2][0], rows[2][1], rows[2][2], 0};
+        float[] pv = new float[3];
+        for (int a = 0; a < 3; a++) pv[a] = 0.5f - 0.5f * (rows[0][a] + rows[1][a] + rows[2][a]);
+        return new float[]{rows[0][0], rows[0][1], rows[0][2], pv[0], rows[1][0], rows[1][1], rows[1][2], pv[1], rows[2][0], rows[2][1], rows[2][2], pv[2]};
     }
 
     private static final boolean DEBUG_UV = Boolean.getBoolean("betapt.debugCaptureUv");
