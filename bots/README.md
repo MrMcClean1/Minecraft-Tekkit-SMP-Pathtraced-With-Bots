@@ -121,8 +121,8 @@ Bots don't need an AI model. Everything they do is scripted.
 A model on your own computer can make their chat more natural. It understands requests phrased any way, answers open questions from the bot's real situation, and gives each bot its own voice. No internet service is involved and no tokens are spent. What bots actually do stays scripted: the model can only pick from the same list of actions you could ask for in chat.
 
 - **Default:** `localmodel mode=auto` turns it on in single player. A dedicated server has its own settings (`servermodel`), off until you turn them on.
-- **Multiplayer and the Raspberry Pi:** the server setup shares one small model fairly between players: one request at a time, players before bots, a cap per player, a short queue, and scripted answers when it's busy. The default `qwen3.5:2b-q4_K_M` needs about 2–2.5 GB of RAM. See [docs/PI-MODEL.md](../docs/PI-MODEL.md).
-- **Setup:** install [Ollama](https://ollama.com) and leave it running. The first time, the mod asks Ollama to download the model: `qwen3.5:9b` (about 6.6 GB), run with thinking off for quick replies. Or run `ollama pull qwen3.5:9b` yourself.
+- **Multiplayer and the Raspberry Pi:** the server setup shares one small model fairly between players: one request at a time, players before bots, a cap per player, a short queue, and scripted answers when it's busy. The default `granite4.2:3b` needs about 2–2.5 GB of RAM. See [docs/PI-MODEL.md](../docs/PI-MODEL.md).
+- **Setup:** install [Ollama](https://ollama.com) and leave it running. The first time, the mod asks Ollama to download the model: `bonsai-2:9b` (about 3.2 GB), run with thinking off for quick replies. Or run `ollama pull bonsai-2:9b` yourself.
 - **Faster or smaller cards:** `qwen3.5:4b` or `llama3.2:3b`.
 - **LM Studio or llama.cpp's server:** set `api=openai` and `url=http://localhost:1234`.
 - **When it isn't available:** if the model is off, missing, busy (`maxPerMinute`) or slower than `timeoutMs`, bots answer with their scripts.

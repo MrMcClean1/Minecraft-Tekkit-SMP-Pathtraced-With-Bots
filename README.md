@@ -14,7 +14,7 @@ Mods for the Technic pack **Tekkit SMP (2025)** (Minecraft 1.12.2, Forge 14.23.5
 
 1. Install Tekkit SMP (2025) from the Technic launcher (or a MultiMC/Prism instance with the same mods).
 2. Put the jars from the [latest release](../../releases) in the pack's `mods` folder.
-3. Start a world. The path tracer is on (F6 or F7 toggles it, depending on key clashes), and three bots join. Say "hi" in chat.
+3. Start a world. The path tracer is on (F6 toggles it, unless another mod already has F6: then it moves to a free key and says so in chat), and three bots join. Say "hi" in chat.
 
 Full instructions: [docs/INSTALL.md](docs/INSTALL.md).
 
@@ -56,12 +56,15 @@ The bots understand orders, item requests, team-ups, trades and questions. The f
 Each mod is its own Gradle project (RetroFuturaGradle):
 
 ```
-cd pathtracer && ./gradlew build     # build/libs/tekkitpt-2.0.2.jar
-cd bots && ./gradlew build           # build/libs/tekkitbots-2.0.1.jar
-cd betasurvival && ./gradlew build   # build/libs/betasurvival-1.0.1.jar
+cd pathtracer && ./gradlew build     # build/libs/tekkitpt-<version>.jar
+cd bots && ./gradlew build           # build/libs/tekkitbots-<version>.jar
+cd music && ./gradlew build          # build/libs/packmusic-<version>.jar
+cd betasurvival && ./gradlew build   # build/libs/betasurvival-<version>.jar
 ```
 
-Gradle runs on Java 25; the mods are compiled for Java 8 (Jabel lets the source use newer syntax). The first build downloads and decompiles Minecraft, which takes a few minutes. GitHub Actions builds all three on every push and attaches the jars to a release when a `v*` tag is pushed (`.github/workflows`).
+The version is `mod_version` in each project's `gradle.properties`. `JAVA_HOME` has to point at a Java 25 JDK when you run Gradle.
+
+Gradle runs on Java 25; the mods are compiled for Java 8 (Jabel lets the source use newer syntax). The first build downloads and decompiles Minecraft, which takes a few minutes. GitHub Actions builds the path tracer, the bots and Beta Survival on every push and attaches the jars to a release when a `v*` tag is pushed (`.github/workflows`).
 
 ## Related
 

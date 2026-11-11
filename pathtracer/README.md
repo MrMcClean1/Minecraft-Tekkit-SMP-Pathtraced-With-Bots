@@ -17,8 +17,8 @@ What it does:
 - Two tracers: Vulkan ray tracing hardware (the default where the GPU has it) and OpenGL compute, with the same
   denoiser and AMD FSR 3.1 upscaling.
 - Settings: Options > Video Settings > Path Tracer... (or Mods > Tekkit Path Tracer > Config), with the Effects page.
-- Keys: F7 on/off, Home view, F9 denoiser, F10 look, F4 presets (Options > Controls > Path Tracer). On first start, any
-  of these another mod already uses (in Tekkit: F7, F9, Home, F4) moves to a free key and a chat message says which.
+- Keys: F6 on/off, F12 view, End denoiser, F10 look, Insert presets (Options > Controls > Path Tracer). On first start,
+  any of these another mod already uses moves to a free key and a chat message says which.
 - The window opens filling the screen (a normal window, sized to the desktop minus the taskbar).
 
 `config/betapt.properties`: `enabled=false` starts with the tracer off; `windowFit=false` keeps the launcher's
@@ -32,7 +32,7 @@ Not on 1.12 (yet): the traced first-person hand, traced light on particles and r
 
 Build: Java 25 for Gradle (RetroFuturaGradle), the mod targets Java 8 (Jabel for the newer syntax).
 
-    gradle build      ->  build/libs/tekkitpt-0.1.0.jar   (put it in the instance's mods folder)
+    .\gradlew build -x test -x downloadFernflower   ->  build/libs/tekkitpt-<version>.jar   (put it in the instance's mods folder)
 
 The Vulkan side (`src/vk`) is built against LWJGL 3 and loads in its own class loader; its shader is compiled with
 `scripts/compile-vk-shaders.sh` (glslangValidator).

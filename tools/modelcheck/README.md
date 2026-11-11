@@ -5,7 +5,7 @@ Quick checks of the bots' model prompts against a running Ollama, outside the ga
 - `ModelCheck.java`: small talk and the ACTION line.
 - `ModelCheck2.java`: conversation memory, recipe and day answers worded from facts (with the same fall-back-to-plain rule the mod uses), events, jobs, and the scripted parsers.
 
-Build the bots first (`cd bots && ./gradlew build`), then compile these against `bots/build/libs/tekkitbots-0.1.0-dev.jar` plus Gson, log4j-api, netty and the deobfuscated Minecraft jar from the Gradle cache, and run with a model name:
+Build the bots first (`cd bots && ./gradlew build`), then compile these against `bots/build/libs/tekkitbots-<version>-dev.jar` plus Gson, log4j-api, netty and the deobfuscated Minecraft jar from the Gradle cache, and run with a model name:
 
 ```
 java -cp out:<those jars> com.mrmcclean.tekkitbots.social.ModelCheck2 qwen3.5:2b-q4_K_M
