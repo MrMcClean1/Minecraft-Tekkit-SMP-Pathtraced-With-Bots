@@ -21,7 +21,7 @@ import org.lwjgl.opengl.GL43;
 public final class PathTracer {
     public static final PathTracer INSTANCE = new PathTracer();
 
-    /** Toggled with F7. When false, Beta renders normally. */
+    /** Toggled with F6 (BetaPTKeys.TOGGLE). When false, Minecraft renders normally. */
     public boolean enabled = true;
     /** Trace with the GPU's ray-tracing hardware (Vulkan) when it can; OpenGL otherwise. */
     public boolean hardwareRt = true;

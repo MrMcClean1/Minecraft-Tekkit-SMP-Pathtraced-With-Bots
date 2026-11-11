@@ -18,7 +18,8 @@ Handoff from a long Cowork session (Nov 2026). Read this first, then `docs/TESTI
 | `alphapt` | Alpha 1.1.2_01 path tracer (OSL) | `.\gradlew build -x test` (Java 17) | 1.3.6 |
 
 Remotes: `MrMcClean1/Minecraft-Tekkit-SMP-Pathtraced-With-Bots`, `...-Beta-1.7.3-Pathtracing-Mod`, `...-Alpha-1.1.2-Pathtracing-Mod`.
-At handoff `tekkitsmp-pt` has 5 unpushed commits (2.0.29 to 2.0.33); betapt and alphapt are pushed.
+As of 2026-11-10 `tekkitsmp-pt` `main` matches `origin/main` (2.0.29 to 2.0.33 are pushed); betapt and alphapt are pushed.
+Gradle must run on JDK 25: this PC's `JAVA_HOME` is JDK 17, so set `$env:JAVA_HOME = 'C:\Program Files\Eclipse Adoptium\jdk-25.0.4.101-hotspot'` in the shell first (otherwise: `UnsupportedClassVersionError ... class file version 69.0`).
 
 Version bump = `mod_version` in `pathtracer/gradle.properties` AND `@Mod(version = ...)` in `pathtracer/src/main/java/com/mrmcclean/betapt/BetaPT.java`.
 Jar: `pathtracer/build/libs/tekkitpt-<ver>.jar`. Copy also to `C:\MinecraftBetaRaytracing\release\`.

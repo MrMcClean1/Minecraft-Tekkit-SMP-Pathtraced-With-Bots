@@ -5,7 +5,8 @@ import org.lwjgl.input.Keyboard;
 
 /**
  * The path tracer's keys, in Options, Controls under "Path Tracer" (Forge saves them in options.txt and shows clashes
- * in red there). Defaults F7 on/off, Home view, F9 denoiser, F10 look, F4 presets, as on Beta.
+ * in red there). Defaults F6 on/off, F12 view, End denoiser, F10 look, Insert presets (Beta's F7, Home, F9 and F4
+ * belong to other mods in Tekkit).
  */
 public final class BetaPTKeys {
     private BetaPTKeys() {}
@@ -23,8 +24,8 @@ public final class BetaPTKeys {
             Keyboard.KEY_NEXT, Keyboard.KEY_PAUSE, Keyboard.KEY_SCROLL, Keyboard.KEY_NUMPAD7, Keyboard.KEY_NUMPAD9};
 
     /**
-     * Once, when the game starts: any of ours still on its default key that another mod also uses (in Tekkit,
-     * MoreOverlays takes F7 and F9, SmoothFont Home, MAtmos F4) moves to a free key, saved in options.txt.
+     * Once, when the game starts: any of ours still on its default key that another mod also uses moves to a free
+     * key, saved in options.txt.
      * Keys you set yourself stay as they are. Returns what moved, for the chat.
      */
     public static java.util.List<String> resolveClashes(net.minecraft.client.settings.GameSettings gs) {

@@ -10,8 +10,8 @@ While you hold food, the hearts it would give back flash on your health bar (lik
 Apple Slices, which is already its newest version, 1.0.2). Install it on the server and on
 every client (the client side hides the food bar and the sprint key).
 
-Build: `gradle build` (RetroFuturaGradle, CleanroomMC's ForgeDevEnv template; Gradle runs on Java 17+, the mod
-targets Java 8) -> `build/libs/betasurvival-1.0.0.jar`.
+Build: `gradle build` (RetroFuturaGradle, CleanroomMC's ForgeDevEnv template; Gradle runs on Java 25, the mod
+targets Java 8) -> `build/libs/betasurvival-<version>.jar`.
 
 Self test: start a server with `-Dbetasurvival.selftest=true` (or set `extra_jvm_args` in gradle.properties and
 `gradle runServer`): it checks the rules on a stand-in player, logs PASS / FAIL and stops the server.

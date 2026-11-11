@@ -8,9 +8,9 @@ Get the jars from the GitHub release, or build them (see the main README). Then 
 
 | Jar | Side | What it is |
 |---|---|---|
-| `tekkitpt-2.0.2.jar` | client | Tekkit Path Tracer: path-traced lighting, shadows and reflections (Vulkan ray tracing or OpenGL 4.3 compute) |
-| `tekkitbots-2.0.1.jar` | server (and single player) | Tekkit Bots: AI players |
-| `betasurvival-1.0.1.jar` | both | Beta 1.7.3 survival rules: no sprinting, no hunger, food heals at once |
+| `tekkitpt-<version>.jar` | client | Tekkit Path Tracer: path-traced lighting, shadows and reflections (Vulkan ray tracing or OpenGL 4.3 compute) |
+| `tekkitbots-<version>.jar` | server (and single player) | Tekkit Bots: AI players |
+| `betasurvival-<version>.jar` | both | Beta 1.7.3 survival rules: no sprinting, no hunger, food heals at once |
 
 Optional extras:
 
@@ -37,7 +37,7 @@ Pack configs that the path tracer needs changed, already done in the MultiMC ins
 
 - `config/nothirium.cfg`: `renderEngine=GL20`
 - `config/renderlib.cfg`: `opengldebugoutput enabled=false`
-- `config/entityculling.json`: `openglBasedCulling=false`
+- `config/entityculling.cfg`: `enabled=false` (with it on, beds, chests and other tile entities drop out of the traced picture)
 
 ## Keys
 
