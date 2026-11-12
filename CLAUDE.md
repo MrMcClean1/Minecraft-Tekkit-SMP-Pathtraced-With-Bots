@@ -39,11 +39,14 @@ Keep the two Tekkit packs in step: same content mods and versions (tekkitpt, ae2
 
 Deploy a tracer build: in each Tekkit instance's `mods`, rename the old `tekkitpt-*.jar` to `.disabled`, copy the new jar in. Exactly one tekkitpt jar may be enabled or Forge refuses to start. A running game locks the jar (Windows): close the game first.
 
-Hardware: Ryzen 9 7900X, Radeon RX 7900 XT (AMD: no DLSS/Reflex/SER/OMM, those test as "not on this GPU", expected). 2560x1417 window.
+Hardware: Ryzen 9 7900X, NVIDIA GeForce RTX 5070 Ti since about 2026-11-10 (before that a Radeon RX 7900 XT: test reports up to 2.0.33 are AMD runs). 2560x1417 window in play; tests run at 1280x720.
+
+NVIDIA's OpenGL compiler inlines every function call and has an instruction limit: `pathtrace.comp` failed with "too many instructions" until 2.0.34 cut the tracer's call sites (bounces in one loop, the three reflection rays through one call). Keep new ray calls in `pt_light.glsl` inside the existing loops. Check before shipping, off screen, no game needed:
+`java -Djava.library.path=<lwjgl 2 natives> -cp <lwjgl-2.9.4 jar> tools\glcheck\GlCheck.java pathtracer\src\main\resources\assets\betapt\shaders pathtrace.comp primary.comp` (JDK 25; the LWJGL 2 jars are in the Gradle cache).
 
 ## The test system (`pathtracer/src/main/java/com/mrmcclean/betapt/test/PackTest.java`)
 
-Arm by writing a word into `<instance>\.minecraft\tekkitpt-test\run`, then start the game. It starts at the title screen, builds its own creative flat world `TekkitPTTest`, runs, writes `tekkitpt-test\<date_time>\report.txt` + `report.html` + PNGs, and closes the game. The run file is used up, so the next launch is a normal game (testing is off by default every launch).
+Arm by writing a word into `<instance>\.minecraft\tekkitpt-test\run`, then start the game. Since 2.0.34 an armed test runs in the background (small window behind the others, no mouse grab, input ignored; `test/Backdrop.java`, `PackTest.background()`) and stops after start-up if the tracer didn't start. It starts at the title screen, builds its own creative flat world `TekkitPTTest`, runs, writes `tekkitpt-test\<date_time>\report.txt` + `report.html` + PNGs, and closes the game. The run file is used up, so the next launch is a normal game (testing is off by default every launch).
 
 Words: `quick`, `full`, `vulkan`, `rtx`, `everything` (full + Vulkan forced on + RTX extras + perf). Any other comma list picks parts: `gallery, lights, mobs, items, menus, keys, presets, vulkan, rtx, perf, scenes, sky, power, cables, dims`.
 A full `everything` run is about 16 minutes; `scenes,cables,power,vulkan,dims` about 3 to 6.
@@ -74,7 +77,7 @@ Recent changes, not yet confirmed in game:
 - EntityCulling disabled in both packs' `config\entityculling.cfg` (backup `.before-tracer`); the tracer also switches it off during its own tile-entity pass.
 
 Open items:
-1. Java 8 `TekkitSMP` full run never happened (its `run` file says `full` and is armed). Also confirms AE2 loads on Forge.
+1. Java 8 `TekkitSMP` full run (2026-11-10, 2.0.33) traced nothing: the NVIDIA shader limit above. Re-run on 2.0.34. AE2 did load on Forge. The Vulkan SPIR-V (`src/vk/resources/*.spv`) was not recompiled for 2.0.34's `pt_light.glsl` changes (no glslangValidator on this PC); same lighting, recompile when the Vulkan SDK is installed.
 2. Confirm 2.0.32 AE2 screens and 2.0.33 chest fix (run `scenes`, and have MrMcClean look at his base).
 3. AE2 Creative Energy Cell traces as the missing texture (creative only).
 4. Test: Minecraft's reference picture sits well off the traced one (vanilla camera differs); alignment is a workaround, the cause isn't found.

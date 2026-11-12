@@ -90,6 +90,8 @@ It makes a flat creative world `TekkitPTTest` and checks:
 
 The report is `.minecraft/tekkitpt-test/<date>/report.txt`, with the pictures (`gallery-N-flagged.png` marks what was flagged). The game closes when it's done.
 
+A test armed at launch runs in the background (Windows): the window opens at 1280 x 720 in the bottom right corner behind your other windows and hands the focus back, the mouse is never grabbed, and keys and clicks in the game are ignored until the test ends. Pictures are written on background threads. If the tracer doesn't start, the test stops after start-up instead of failing every page.
+
 ## Bot test
 
 How to start it:
