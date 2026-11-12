@@ -32,9 +32,25 @@ public abstract class MinecraftMixin {
         com.mrmcclean.betapt.render.VkBridge.shutdown();
     }
 
+    /** A test in the background: clicks and keys in the world are dropped (no block broken or placed, no key acted on). */
+    @Inject(method = "runTickMouse", at = @At("HEAD"), cancellable = true)
+    private void tekkitpt$noMouse(CallbackInfo ci) {
+        if (!com.mrmcclean.betapt.test.PackTest.background()) return;
+        while (org.lwjgl.input.Mouse.next()) {}
+        ci.cancel();
+    }
+
+    @Inject(method = "runTickKeyboard", at = @At("HEAD"), cancellable = true)
+    private void tekkitpt$noKeys(CallbackInfo ci) {
+        if (!com.mrmcclean.betapt.test.PackTest.background()) return;
+        while (org.lwjgl.input.Keyboard.next()) {}
+        ci.cancel();
+    }
+
     @Inject(method = "setInitialDisplayMode", at = @At("HEAD"))
     private void tekkitpt$screenSize(CallbackInfo ci) {
-        if (!PtCore.windowFit || fullscreen) return;
+        // a test armed for this launch keeps the launcher's small window: PackTest moves it to a corner behind the others
+        if (!PtCore.windowFit || fullscreen || PtCore.testLaunch) return;
         // Cleanroom (Java 21+): its SDL window puts the title bar above y = 0 when placed by hand, hiding minimize and
         // maximize. There the window opens at the launcher size and Cleanroom's own WINDOW_START_MAXIMIZED fills the screen.
         if (CLEANROOM) return;

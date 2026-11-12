@@ -15,7 +15,9 @@
     "RenderManagerMixin",
     "TextureUtilMixin",
     "TessellatorMixin",
-    "GlStateManagerMixin"
+    "GlStateManagerMixin",
+    "MouseHelperMixin",
+    "GuiScreenMixin"
   ],
   "injectors": {
     "defaultRequire": 1

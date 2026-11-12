@@ -63,6 +63,13 @@ public final class PackTest {
     private boolean armed, quick = true, running, done;
     /** The test was armed when the game started (run file, -Dtekkitpt.test, the menu's test mode): only then is the live probe on. */
     public static boolean armedAtLaunch() { return INSTANCE.armed; }
+    /**
+     * A test armed at launch (or by the live probe's autostart) runs in the background until it's done: its window in a
+     * corner behind the others (Backdrop), the mouse never grabbed, keys and clicks ignored (MinecraftMixin,
+     * MouseHelperMixin, GuiScreenMixin), so other work goes on meanwhile and can't disturb it.
+     */
+    private boolean background;
+    public static boolean background() { return INSTANCE.background; }
     private int state, ticks, settle;
     private final ArrayDeque<Runnable> steps = new ArrayDeque<>();
     private Runnable current;
@@ -98,7 +105,11 @@ public final class PackTest {
             t.quick = BetaPTConfig.modtestQuick;
             if (BetaPTConfig.modtestOnce) BetaPTConfig.setTestMode(BetaPTConfig.TestMode.OFF);
         }
-        if (t.armed) BetaPT.LOGGER.info("Pack test armed ({}): it starts at the title screen", t.quick ? "quick" : "full");
+        if (t.armed) {
+            BetaPT.LOGGER.info("Pack test armed ({}): it starts at the title screen, in the background", t.quick ? "quick" : "full");
+            t.background = true;
+            Backdrop.apply();
+        }
     }
 
     /**
@@ -177,6 +188,8 @@ public final class PackTest {
         System.setProperty("tekkitpt.test.stay", "true");
         t.armed = true; t.quick = !all;
         BetaPT.LOGGER.info("Pack test armed by the live probe ({}): it starts at the title screen and stays in the world", parts.isEmpty() ? "vulkan" : parts);
+        t.background = true;
+        Backdrop.apply();
     }
 
     // ------------------------------------------------------------------ the driver
@@ -256,11 +269,32 @@ public final class PackTest {
         if (shotName != null) {
             Minecraft mc = Minecraft.getMinecraft();
             BufferedImage img = ScreenShotHelper.createScreenshot(mc.displayWidth, mc.displayHeight, mc.getFramebuffer());
-            try { ImageIO.write(img, "png", new File(dir, shotName + ".png")); } catch (Exception ignored) {}
+            // a copy goes to disk: the check below may draw on its picture
+            savePng(new BufferedImage(img.getColorModel(), img.copyData(null), img.isAlphaPremultiplied(), null), new File(dir, shotName + ".png"));
             java.util.function.Consumer<BufferedImage> then = shotThen;
             shotName = null; shotThen = null;
             if (then != null) try { then.accept(img); } catch (Throwable t) { fail("check crashed", t.toString()); }
         }
+    }
+
+    /**
+     * Pictures go to disk on two background threads: encoding a PNG on the game's thread took about half of a full
+     * run (714 gallery pictures, 3.4 GB at 2560 x 1417). At most 6 wait their turn; beyond that the game's thread
+     * writes one itself, so memory stays bounded. finish() waits for the last ones before the game closes.
+     */
+    private java.util.concurrent.ThreadPoolExecutor pngWriter;
+    private void savePng(BufferedImage img, File f) {
+        if (pngWriter == null) pngWriter = new java.util.concurrent.ThreadPoolExecutor(2, 2, 30, java.util.concurrent.TimeUnit.SECONDS,
+                new java.util.concurrent.ArrayBlockingQueue<>(6), r -> { Thread t = new Thread(r, "tekkitpt-test-png"); t.setDaemon(true); return t; },
+                new java.util.concurrent.ThreadPoolExecutor.CallerRunsPolicy());
+        pngWriter.execute(() -> { try { ImageIO.write(img, "png", f); } catch (Exception ignored) {} });
+    }
+    private void flushPngs() {
+        java.util.concurrent.ThreadPoolExecutor w = pngWriter;
+        if (w == null) return;
+        pngWriter = null;
+        w.shutdown();
+        try { w.awaitTermination(2, java.util.concurrent.TimeUnit.MINUTES); } catch (InterruptedException ignored) {}
     }
 
     private void wait(int frames) { settle = Math.max(settle, frames); }
@@ -340,7 +374,8 @@ public final class PackTest {
     private void check(boolean ok, String what, String detail) { if (ok) pass(what, detail); else fail(what, detail); }
 
     private void finish(Minecraft mc) {
-        done = true; running = false; locked = false;
+        done = true; running = false; locked = false; background = false;
+        flushPngs();
         mc.gameSettings.hideGUI = false;
         mc.gameSettings.clouds = savedClouds;
         tracer(true);
@@ -404,6 +439,12 @@ public final class PackTest {
         PathTracer pt = PathTracer.INSTANCE;
         check(com.mrmcclean.betapt.gl.GlProbe.hasGl43, "OpenGL 4.3", com.mrmcclean.betapt.gl.GlProbe.renderer + ", " + com.mrmcclean.betapt.gl.GlProbe.glVersion);
         check(!pt.broken, "tracer started", pt.broken ? "it failed to start (see latest.log)" : "");
+        if (pt.broken) {
+            // every later part compares traced pictures: without a tracer they can only fail, page after page (a whole
+            // full run's worth of "no pictures"), so the test ends here
+            line("The tracer didn't start, so the parts after start-up are skipped. Look for \"Shader\" or \"Path tracer\" errors in latest.log.");
+            steps.clear();
+        }
         step(() -> { wait(30); });
         step(() -> {
             // the tracer the presets and dimensions below ran on: Vulkan (ray tracing hardware) or OpenGL
@@ -536,6 +577,7 @@ public final class PackTest {
         final File out = new File(new File(mc.gameDir, "tekkitpt-test"), "last-exit.txt");
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             if (!running || done) return;
+            flushPngs(); // the pictures taken so far
             // a normal JVM exit (you closed the game, or a mod called System.exit) is written down below; only a run that
             // dies without exiting (a native crash) leaves the gallery page behind for the next run to skip
             new File(out.getParentFile(), GALLERY_PAGE).delete();
@@ -689,7 +731,7 @@ public final class PackTest {
             }
         }
         g.dispose();
-        try { ImageIO.write(marked, "png", new File(dir, "gallery-" + page + "-flagged.png")); } catch (Exception ignored) {}
+        savePng(marked, new File(dir, "gallery-" + page + "-flagged.png"));
     }
 
     /** Why a traced colour (b) doesn't match Minecraft's (a), or null. Lighting differs, so it's hue and how bright. */
@@ -1234,7 +1276,7 @@ public final class PackTest {
             g.drawString(label.length() > 15 ? label.substring(0, 15) : label, tx + 2, ty + 2 * tile + 11);
         }
         g.dispose();
-        try { ImageIO.write(sheet, "png", new File(dir, "vk-blocks-compare.png")); } catch (Exception ignored) {}
+        savePng(sheet, new File(dir, "vk-blocks-compare.png"));
         if (checked == 0 || notDrawn * 2 > n) { fail("Vulkan blocks look like Minecraft's", "Minecraft's own picture didn't draw " + notDrawn + " of " + n + " blocks, so they couldn't be compared (vk-blocks-minecraft.png)"); if (checked == 0) return; }
         check(flagged <= checked / 10, "Vulkan blocks look like Minecraft's", (checked - flagged) + " of " + checked + " match" + (notDrawn > 0 ? ", " + notDrawn + " not drawn by Minecraft in time" : ""));
     }
@@ -1550,7 +1592,7 @@ public final class PackTest {
             g.drawString(label, tx + 2, ty + 2 * tile + 11);
         }
         g.dispose();
-        try { ImageIO.write(sheet, "png", new File(dir, file + "-compare.png")); } catch (Exception ignored) {}
+        savePng(sheet, new File(dir, file + "-compare.png"));
         if (checked > 0) check(flagged == 0, title + " look like Minecraft's", (checked - flagged) + " of " + checked + " match (" + file + "-compare.png: Minecraft on top, traced below)");
     }
 
@@ -1588,7 +1630,7 @@ public final class PackTest {
                 }
                 d.setRGB(xx / 2, yy / 2, ca == cb ? (ca ? 0xFFFFFF : 0x4060A0) : 0xFFFF00);
             }
-            try { ImageIO.write(d, "png", new File(dir, "sky-diff.png")); } catch (Exception ignored) {}
+            savePng(d, new File(dir, "sky-diff.png"));
             double union = cloudA + cloudB - both, iou = union <= 0 ? 1 : both / union;
             line(String.format(Locale.ROOT, "Cloud cover: Minecraft %.1f%%, traced %.1f%%, overlap %.2f; dark specks in the sky %d of %d", 100.0 * cloudA / n, 100.0 * cloudB / n, iou, specks, sky));
             if (cloudA < n / 50) warn("clouds from below", "Minecraft's picture shows hardly any cloud here, so the cloud check means little");
@@ -2083,7 +2125,7 @@ public final class PackTest {
             for (int s = 0; s < 24; s += 8) r |= Math.min(255, Math.abs(((p >> s) & 255) - ((q >> s) & 255)) * 8) << s;
             d.setRGB(x, y, r);
         }
-        try { ImageIO.write(d, "png", new File(dir, "rtx-diff-" + name + ".png")); } catch (Exception ignored) {}
+        savePng(d, new File(dir, "rtx-diff-" + name + ".png"));
     }
 
     /** Every setting's picture on one sheet, labelled. */
@@ -2101,7 +2143,7 @@ public final class PackTest {
             i++;
         }
         g.dispose();
-        try { ImageIO.write(sheet, "png", new File(dir, "rtx-compare.png")); } catch (Exception ignored) {}
+        savePng(sheet, new File(dir, "rtx-compare.png"));
     }
 
 
@@ -2378,7 +2420,7 @@ public final class PackTest {
                 g.drawString(l.length() > 15 ? l.substring(0, 15) : l, tx + 2, ty + 2 * tile + 11);
             }
             g.dispose();
-            try { ImageIO.write(sheet, "png", new File(dir, name + "-compare.png")); } catch (Exception ignored) {}
+            savePng(sheet, new File(dir, name + "-compare.png"));
             line(name + ": " + ok + " look right, " + bad + " flagged" + (unseen > 0 ? ", " + unseen + " not drawn by Minecraft (only the traced side checked)" : "") + " (" + name + "-compare.png)");
             if (bad == 0) pass(name, ok + " of " + n); else if (bad > n / 3) fail(name, bad + " of " + n + " flagged"); else warn(name, bad + " of " + n + " flagged");
         }));
