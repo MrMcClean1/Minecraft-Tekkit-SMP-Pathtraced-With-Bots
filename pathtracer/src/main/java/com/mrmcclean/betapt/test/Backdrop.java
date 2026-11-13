@@ -40,6 +40,8 @@ final class Backdrop {
     private static final int GW_HWNDNEXT = 2, SW_SHOWNOACTIVATE = 4, SPI_GETWORKAREA = 0x30, SWP_NOSIZE = 0x1, SWP_NOMOVE = 0x2, SWP_NOACTIVATE = 0x10;
     private static U32 user32;
     private static Pointer window;
+    private static int pid;
+    private static boolean reported;
 
     /**
      * While the test runs (PackTest calls this every couple of seconds): the window back behind the others, and if it
@@ -47,9 +49,14 @@ final class Backdrop {
      */
     static void keepBack() {
         U32 u = user32;
-        Pointer w = window;
-        if (u == null || w == null) return;
+        if (u == null) return;
         try {
+            // looked up again every time: the loader can replace its window after start-up (Cleanroom did: the old
+            // handle kept being moved while the new, maximized window covered the screen)
+            Pointer w = find(u);
+            if (w == null) return;
+            if (!w.equals(window) && !reported) { reported = true; BetaPT.LOGGER.info("Test in the background: the game made a new window, keeping that one behind instead"); }
+            window = w;
             if (w.equals(u.GetForegroundWindow())) {
                 Pointer below = below(u, w);
                 if (below != null) u.SetForegroundWindow(below);
@@ -60,8 +67,27 @@ final class Backdrop {
             if (u.IsZoomed(w) || cr[2] - cr[0] != TEST_W || cr[3] - cr[1] != TEST_H) place(u, w);
             else u.SetWindowPos(w, Pointer.createConstant(1) /* HWND_BOTTOM */, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         } catch (Throwable t) {
-            window = null; // stop trying
+            user32 = null; // stop trying
         }
+    }
+
+    /** Our window: the biggest visible one with a title that this process owns, or null. */
+    private static Pointer find(U32 u) {
+        final Pointer[] me = {null};
+        final long[] area = {0};
+        u.EnumWindows(new U32.EnumProc() {
+            @Override public boolean callback(Pointer h, Pointer data) {
+                IntByReference p = new IntByReference();
+                u.GetWindowThreadProcessId(h, p);
+                if (p.getValue() != pid || !u.IsWindowVisible(h) || u.GetWindowTextLengthW(h) == 0) return true;
+                int[] r = new int[4];
+                u.GetWindowRect(h, r);
+                long a = (long) (r[2] - r[0]) * (r[3] - r[1]);
+                if (a > area[0]) { area[0] = a; me[0] = h; }
+                return true;
+            }
+        }, null);
+        return me[0];
     }
 
     /** The window as a normal (not maximized) one of the test size, in the bottom right corner, behind the others. */
@@ -86,24 +112,9 @@ final class Backdrop {
         if (!System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).startsWith("windows")) return;
         try {
             U32 u = (U32) Native.loadLibrary("user32", U32.class);
-            int pid = ((K32) Native.loadLibrary("kernel32", K32.class)).GetCurrentProcessId();
-            // our window: the biggest visible one with a title that this process owns
-            final Pointer[] me = {null};
-            final long[] area = {0};
-            u.EnumWindows(new U32.EnumProc() {
-                @Override public boolean callback(Pointer h, Pointer data) {
-                    IntByReference p = new IntByReference();
-                    u.GetWindowThreadProcessId(h, p);
-                    if (p.getValue() != pid || !u.IsWindowVisible(h) || u.GetWindowTextLengthW(h) == 0) return true;
-                    int[] r = new int[4];
-                    u.GetWindowRect(h, r);
-                    long a = (long) (r[2] - r[0]) * (r[3] - r[1]);
-                    if (a > area[0]) { area[0] = a; me[0] = h; }
-                    return true;
-                }
-            }, null);
-            Pointer w = me[0];
-            if (w == null) { BetaPT.LOGGER.info("Test in the background: the game's window wasn't found"); return; }
+            pid = ((K32) Native.loadLibrary("kernel32", K32.class)).GetCurrentProcessId();
+            Pointer w = find(u);
+            if (w == null) { user32 = u; BetaPT.LOGGER.info("Test in the background: the game's window wasn't found yet"); return; }
             user32 = u; window = w;
             boolean hadFocus = w.equals(u.GetForegroundWindow());
             Pointer below = hadFocus ? below(u, w) : null; // the window under ours, which gets the focus back

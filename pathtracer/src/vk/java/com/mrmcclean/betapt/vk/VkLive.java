@@ -136,13 +136,13 @@ public final class VkLive extends VkBase {
         blockInfo = (int[]) in.get("blockInfo");
         blockBoxes = (float[]) in.get("blockBox");
 
-        boolean wantDlss = Boolean.TRUE.equals(in.get("dlss")), wantReflex = Boolean.TRUE.equals(in.get("reflex"));
+        boolean wantDlss = Boolean.TRUE.equals(in.get("dlss")), wantReflex = Boolean.TRUE.equals(in.get("reflex")), wantDvc = Boolean.TRUE.equals(in.get("dvc"));
         boolean wantSer = Boolean.TRUE.equals(in.get("ser"));
         wantOmm = Boolean.TRUE.equals(in.get("omm"));
         ommLeaves = Boolean.getBoolean("betapt.omm.leaves");
-        if ((wantDlss || wantReflex) && NvFeatures.crashedLastTime()) { wantDlss = false; wantReflex = false; }
-        if (wantDlss || wantReflex) { NvFeatures.markStarting(); nvPending = true; }
-        if (wantDlss) NvFeatures.startStreamline(); // before any Vulkan instance: it becomes the Vulkan library
+        if ((wantDlss || wantReflex || wantDvc) && NvFeatures.crashedLastTime()) { wantDlss = false; wantReflex = false; wantDvc = false; }
+        if (wantDlss || wantReflex || wantDvc) { NvFeatures.markStarting(); nvPending = true; }
+        if (wantDlss || wantDvc) NvFeatures.startStreamline(); // before any Vulkan instance: it becomes the Vulkan library
 
         GLCapabilities caps;
         try { caps = GL.getCapabilities(); } catch (IllegalStateException e) { caps = GL.createCapabilities(); }
@@ -178,11 +178,12 @@ public final class VkLive extends VkBase {
         nv = new NvFeatures();
         if (wantDlss) nv.dlssAfterDevice(physical);
         if (wantDlss && Boolean.TRUE.equals(in.get("rr"))) nv.rrAfterDevice(); // Ray Reconstruction rides on DLSS
+        if (wantDvc) nv.dvcAfterDevice(physical);
         if (wantReflex) {
             if (timelineOn) nv.reflexStart(device, Boolean.TRUE.equals(in.get("reflexBoost")));
             else nv.reflexStatus = "Reflex: this driver has no timeline semaphores";
         }
-        if (nvPending && !nv.dlssReady()) { NvFeatures.markStarted(); nvPending = false; } // DLSS clears it after its first frame
+        if (nvPending && !nv.dlssReady() && !nv.dvcReady()) { NvFeatures.markStarted(); nvPending = false; } // DLSS or DVC clears it after its first frame
         serStatus = !wantSer ? "off" : serOn ? "starting" : "not on this GPU/driver (needs VK_NV_ray_tracing_invocation_reorder)";
         ommStatus = !wantOmm ? "off" : ommOn ? "on" : "not on this GPU/driver (needs VK_EXT_opacity_micromap)";
         out.put("nvidia", nvStatus());
@@ -1161,6 +1162,7 @@ public final class VkLive extends VkBase {
             if (!nv.dlssStatus.isEmpty()) s.append(nv.dlssStatus);
             else if (NvFeatures.status.contains("skipped")) s.append(NvFeatures.status);
             if (!nv.rrStatus.isEmpty()) s.append(s.length() > 0 ? "; " : "").append(nv.rrStatus);
+            if (!nv.dvcStatus.isEmpty()) s.append(s.length() > 0 ? "; " : "").append(nv.dvcStatus);
             if (!nv.reflexStatus.isEmpty()) s.append(s.length() > 0 ? "; " : "").append(nv.reflexStatus);
         }
         s.append(s.length() > 0 ? "; " : "").append("SER ").append(serStatus).append("; micromaps ").append(ommStatus);
@@ -1488,7 +1490,7 @@ public final class VkLive extends VkBase {
      */
     public int dlss(int glColor, int glDepth, int glMv, int rw, int rh, int ow, int oh, int mode, float[] c, boolean reset) {
         if (!dlssReady()) return 0;
-        return runNv(false, dl, DL_VK, DL_GL, new int[]{glColor, glDepth, glMv}, rw, rh, ow, oh, mode, c, reset);
+        return runNv(NV_DLSS, dl, DL_VK, DL_GL, new int[]{glColor, glDepth, glMv}, rw, rh, ow, oh, mode, c, reset);
     }
 
     /**
@@ -1499,7 +1501,7 @@ public final class VkLive extends VkBase {
      */
     public int dlssRR(int glColor, int glDepth, int glMv, int glAlbedo, int glSpec, int glNormal, int rw, int rh, int ow, int oh, int mode, float[] c, boolean reset) {
         if (!rrReady()) return 0;
-        return runNv(true, rr, RR_VK, RR_GL, new int[]{glColor, glDepth, glMv, glAlbedo, glSpec, glNormal}, rw, rh, ow, oh, mode, c, reset);
+        return runNv(NV_RR, rr, RR_VK, RR_GL, new int[]{glColor, glDepth, glMv, glAlbedo, glSpec, glNormal}, rw, rh, ow, oh, mode, c, reset);
     }
 
     public boolean rrReady() { return nv != null && nv.rrReady(); }
@@ -1514,7 +1516,25 @@ public final class VkLive extends VkBase {
      * Copies OpenGL's inputs (src, rw x rh) into images Vulkan shares, records DLSS or Ray Reconstruction into them
      * (the last image, ow x oh, is the output) and submits it. Returns the output's OpenGL texture, or 0.
      */
-    private int runNv(boolean rayRecon, long[][] imgs, int[] vkFormats, int[] glFormats, int[] src, int rw, int rh, int ow, int oh, int mode, float[] c, boolean reset) {
+    private static final int NV_DLSS = 0, NV_RR = 1, NV_DVC = 2;
+    private final long[][] dvc = new long[1][]; // the finished picture, filtered in place
+    private float dvcIntensity, dvcSaturation;
+
+    public boolean dvcReady() { return nv != null && nv.dvcReady(); }
+
+    /**
+     * RTX Dynamic Vibrance on the finished picture glTex (w x h, RGBA8, or RGBA16F when hdr16: tone mapped either way).
+     * Returns the OpenGL texture with the filtered picture, or 0.
+     */
+    public int deepDvc(int glTex, int w, int h, boolean hdr16, float intensity, float saturation) {
+        if (!dvcReady()) return 0;
+        int vkf = hdr16 ? VK_FORMAT_R16G16B16A16_SFLOAT : VK_FORMAT_R8G8B8A8_UNORM, glf = hdr16 ? GL30C.GL_RGBA16F : GL11C.GL_RGBA8;
+        if (dvc[0] != null && dvc[0][3] != vkf) { waitDlss(); waitFrame(); vkDeviceWaitIdle(device); freeShared(dvc[0]); dvc[0] = null; }
+        dvcIntensity = intensity; dvcSaturation = saturation;
+        return runNv(NV_DVC, dvc, new int[]{vkf}, new int[]{glf}, new int[]{glTex}, w, h, w, h, 0, null, false);
+    }
+
+    private int runNv(int kind, long[][] imgs, int[] vkFormats, int[] glFormats, int[] src, int rw, int rh, int ow, int oh, int mode, float[] c, boolean reset) {
         int n = imgs.length;
         try {
             waitDlss();
@@ -1539,7 +1559,7 @@ public final class VkLive extends VkBase {
                 VkMemoryBarrier.Buffer all = VkMemoryBarrier.calloc(1, stack);
                 all.get(0).sType$Default().srcAccessMask(VK_ACCESS_MEMORY_WRITE_BIT).dstAccessMask(VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT);
                 vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, all, null, null);
-                boolean ok = rayRecon ? nv.rrRecord(cb, mode, imgs, c, reset) : nv.dlssRecord(cb, mode, imgs, c, reset);
+                boolean ok = kind == NV_RR ? nv.rrRecord(cb, mode, imgs, c, reset) : kind == NV_DVC ? nv.dvcRecord(cb, imgs[0], dvcIntensity, dvcSaturation) : nv.dlssRecord(cb, mode, imgs, c, reset);
                 vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, all, null, null);
                 if (!ok) {
                     vkEndCommandBuffer(cb);
@@ -1569,7 +1589,7 @@ public final class VkLive extends VkBase {
             if (nvPending) { NvFeatures.markStarted(); nvPending = false; }
             return (int) imgs[n - 1][7];
         } catch (Throwable t) {
-            if (rayRecon) nv.rrStatus = "Ray Reconstruction stopped: " + t; else nv.dlssStatus = "DLSS stopped: " + t;
+            if (kind == NV_RR) nv.rrStatus = "Ray Reconstruction stopped: " + t; else if (kind == NV_DVC) nv.dvcStatus = "Dynamic Vibrance stopped: " + t; else nv.dlssStatus = "DLSS stopped: " + t;
             out.put("nvidia", nvStatus());
             return 0;
         }
@@ -1610,6 +1630,7 @@ public final class VkLive extends VkBase {
             if (dlssFence != 0) vkDestroyFence(device, dlssFence, null);
             for (int i = 0; i < 4; i++) if (dl[i] != null) { freeShared(dl[i]); dl[i] = null; }
             for (int i = 0; i < rr.length; i++) if (rr[i] != null) { freeShared(rr[i]); rr[i] = null; }
+            if (dvc[0] != null) { freeShared(dvc[0]); dvc[0] = null; }
             if (serPipeline != 0) vkDestroyPipeline(device, serPipeline, null);
             if (serModule != 0) vkDestroyShaderModule(device, serModule, null);
             if (nv != null) nv.close();

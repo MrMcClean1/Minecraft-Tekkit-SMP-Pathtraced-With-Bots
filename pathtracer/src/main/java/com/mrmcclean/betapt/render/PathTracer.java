@@ -210,6 +210,11 @@ public final class PathTracer {
     boolean rrFailed;
     private boolean rrThisFrame;
     private int rrGuidesProgram, rrNormal, rrSpecular, rrW, rrH, rrOut, rrOutW, rrOutH;
+    /** RTX Dynamic Vibrance: NVIDIA's AI filter for vibrance and saturation on the finished picture (Vulkan tracer only). */
+    public boolean deepDvc = false;
+    public float dvcIntensity = 0.5f, dvcSaturation = 0.25f;
+    /** Dynamic Vibrance filtered this frame's picture. */
+    public boolean dvcActive;
     private final Fsr3 fsr = new Fsr3();
     private int fsrInputsProgram;
     private int fsrDepth, fsrMotion;                 // render-size inputs FSR needs (fsr_inputs.comp)
@@ -651,6 +656,19 @@ public final class PathTracer {
         return true;
     }
 
+    /** RTX Dynamic Vibrance on the finished picture, when it is window sized (it is after every upscaler) and 8 or 16 bit. */
+    private void applyDvc() {
+        GL11.glBindTexture(GL11.GL_TEXTURE_2D, presentTex);
+        int w = GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_WIDTH), h = GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_HEIGHT);
+        int fmt = GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_INTERNAL_FORMAT);
+        GL11.glBindTexture(GL11.GL_TEXTURE_2D, 0);
+        if (w != outW || h != outH || (fmt != GL11.GL_RGBA8 && fmt != GL30.GL_RGBA16F)) return;
+        int t = VkBridge.deepDvc(presentTex, w, h, fmt == GL30.GL_RGBA16F, dvcIntensity, dvcSaturation);
+        if (t == 0) return;
+        presentTex = t;
+        dvcActive = true;
+    }
+
     /** The sky/fog picture for tonemap.comp, which samples it (it may be at another size than the picture it tone maps). */
     private void bindSkyFog() {
         bindTexture(2, GL11.GL_TEXTURE_2D, skyFog);
@@ -945,6 +963,8 @@ public final class PathTracer {
 
         cpuStamp(3);
         if (pathView() && !legacyFrame) {
+            dvcActive = false;
+            if (deepDvc && vkActive) applyDvc();
             present();
             // a fence right after the last read of Vulkan's pictures: next frame Vulkan waits for this, not glFinish
             if (vkActive) {

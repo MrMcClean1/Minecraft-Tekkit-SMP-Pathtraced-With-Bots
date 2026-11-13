@@ -1913,6 +1913,8 @@ public final class PackTest {
             this.name = name; this.upscaler = upscaler; this.scale = scale; this.latency = latency; this.ser = ser; this.omm = omm;
         }
         Rtx rr() { rayRecon = true; return this; }
+        boolean vibrance; // RTX Dynamic Vibrance (it changes the colours on purpose)
+        Rtx dvc() { vibrance = true; return this; }
     }
 
     private final Map<String, BufferedImage> rtxShots = new LinkedHashMap<>();
@@ -1941,14 +1943,15 @@ public final class PackTest {
                 new Rtx("dlss-ultra", D, 0.34f, 0, false, false),
                 new Rtx("dlss-rr-dlaa", D, 1f, 0, false, false).rr(),
                 new Rtx("dlss-rr-quality", D, 0.67f, 0, false, false).rr(),
+                new Rtx("vibrance", F, 1f, 0, false, false).dvc(),
                 new Rtx("low-latency", F, 1f, 1, false, false),
                 new Rtx("reflex", F, 1f, 2, false, false),
                 new Rtx("everything", D, 0.67f, 2, true, true)};
         step(() -> {
             line("");
-            line("== NVIDIA RTX extras (DLSS, Ray Reconstruction, Reflex, SER, opacity micromaps)");
+            line("== NVIDIA RTX extras (DLSS, Ray Reconstruction, Dynamic Vibrance, Reflex, SER, opacity micromaps)");
             PathTracer pt = PathTracer.INSTANCE;
-            rtxSaved = new int[]{pt.upscaler, pt.lowLatency, pt.ser ? 1 : 0, pt.omm ? 1 : 0, pt.rayReconstruction ? 1 : 0};
+            rtxSaved = new int[]{pt.upscaler, pt.lowLatency, pt.ser ? 1 : 0, pt.omm ? 1 : 0, pt.rayReconstruction ? 1 : 0, pt.deepDvc ? 1 : 0};
             rtxSavedScale = pt.renderScale;
             rtxSavedFx = new boolean[]{pt.fxWaving, pt.fxWaves};
             pt.fxWaving = false; pt.fxWaves = false; // moving plants and water would make every comparison differ
@@ -1999,7 +2002,7 @@ public final class PackTest {
         step(() -> {
             PathTracer pt = PathTracer.INSTANCE;
             pt.fxWaving = rtxSavedFx[0]; pt.fxWaves = rtxSavedFx[1];
-            pt.upscaler = rtxSaved[0]; pt.lowLatency = rtxSaved[1]; pt.ser = rtxSaved[2] != 0; pt.omm = rtxSaved[3] != 0; pt.rayReconstruction = rtxSaved[4] != 0; pt.renderScale = rtxSavedScale;
+            pt.upscaler = rtxSaved[0]; pt.lowLatency = rtxSaved[1]; pt.ser = rtxSaved[2] != 0; pt.omm = rtxSaved[3] != 0; pt.rayReconstruction = rtxSaved[4] != 0; pt.deepDvc = rtxSaved[5] != 0; pt.renderScale = rtxSavedScale;
             System.clearProperty("betapt.omm.leaves");
             com.mrmcclean.betapt.render.VkBridge.reopen();
             check(!new File(mc.gameDir, "betapt-nvidia-starting.txt").isFile(), "NVIDIA start-up finished cleanly", "no breadcrumb left");
@@ -2018,7 +2021,7 @@ public final class PackTest {
             }
             pt.hardwareRt = true;
             lock(700 + 8.5, FLOOR_Y + 60 + 2.2, -5.5, 0f, 12f); // the same view for every setting (the motion check turns it)
-            pt.upscaler = c.upscaler; pt.renderScale = c.scale; pt.lowLatency = c.latency; pt.ser = c.ser; pt.omm = c.omm; pt.rayReconstruction = c.rayRecon;
+            pt.upscaler = c.upscaler; pt.renderScale = c.scale; pt.lowLatency = c.latency; pt.ser = c.ser; pt.omm = c.omm; pt.rayReconstruction = c.rayRecon; pt.deepDvc = c.vibrance; pt.dvcIntensity = 0.5f; pt.dvcSaturation = 0.25f;
             if (c.name.equals("micromaps-leaves")) System.setProperty("betapt.omm.leaves", "true"); else System.clearProperty("betapt.omm.leaves");
             com.mrmcclean.betapt.render.VkBridge.reopen();
             wait(30);
@@ -2045,16 +2048,19 @@ public final class PackTest {
             // (with Ray Reconstruction, it takes DLSS's place: its own check below)
             if (c.upscaler == PathTracer.UPSCALER_DLSS && !c.rayRecon) feature(c.name, "DLSS", pt.dlssActive && st.contains("DLSS running"), st.contains("isn't supported") || st.contains("Windows only"), st);
             if (c.latency == 2) feature(c.name, "Reflex", st.contains("Reflex on"), st.contains("Reflex isn't available"), st);
+            if (c.vibrance) feature(c.name, "Dynamic Vibrance", pt.dvcActive && st.contains("Dynamic Vibrance running"), st.contains("Dynamic Vibrance isn't supported"), st);
             if (c.rayRecon) feature(c.name, "Ray Reconstruction", pt.rrActive && st.contains("Ray Reconstruction running"), st.contains("Ray Reconstruction isn't supported"), st);
             if (!c.name.equals("base") && rtxRef != null) {
                 double d = diffGround(rtxRef, img); // below the horizon: the sky's clouds drift between settings
                 writeDiff(c.name, rtxRef, img);
                 // SER, micromaps and low latency must not change the picture; an upscaler changes it a little
-                boolean same = c.upscaler == PathTracer.UPSCALER_FSR && c.scale >= 0.99f;
+                boolean same = c.upscaler == PathTracer.UPSCALER_FSR && c.scale >= 0.99f && !c.vibrance;
                 // on top of how much base differs from itself; low latency changes the frame timing, so the denoiser's
                 // and exposure's blending lands a little differently: a little more room there
                 // Ray Reconstruction is another denoiser: its picture differs a little more from ours
-                double limit = (same ? (c.latency > 0 ? 0.06 : 0.012) : c.rayRecon ? 0.06 : 0.04) + rtxNoise * 1.6;
+                double limit = (same ? (c.latency > 0 ? 0.06 : 0.012) : c.rayRecon || c.vibrance ? 0.06 : 0.04) + rtxNoise * 1.6;
+                // Dynamic Vibrance must change the colours, a little: more than base differs from itself
+                if (c.vibrance && pt.dvcActive) check(d > rtxNoise * 1.5 + 0.002, c.name + ": the filter changed the picture", String.format(Locale.ROOT, "%.3f average difference (noise %.3f)", d, rtxNoise));
                 check(d < limit, c.name + ": same scene as base", String.format(Locale.ROOT, "%.3f average difference (limit %.2f; rtx-diff-%s.png)", d, limit, c.name));
             }
         }));
