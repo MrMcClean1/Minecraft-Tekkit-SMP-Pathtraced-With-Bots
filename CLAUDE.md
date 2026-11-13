@@ -13,7 +13,7 @@ Handoff from a long Cowork session (Nov 2026). Read this first, then `docs/TESTI
 
 | Repo | What | Build | Version |
 |---|---|---|---|
-| `tekkitsmp-pt` (this) | Tekkit SMP 1.12.2 path tracer mod `tekkitpt` in `pathtracer/`, plus bots, betasurvival, music, docs, tools | `cd pathtracer; .\gradlew build -x test -x downloadFernflower` (RetroFuturaGradle, toolchains Java 8 + 16, runs on JDK 25) | 2.0.43 |
+| `tekkitsmp-pt` (this) | Tekkit SMP 1.12.2 path tracer mod `tekkitpt` in `pathtracer/`, plus bots, betasurvival, music, docs, tools | `cd pathtracer; .\gradlew build -x test -x downloadFernflower` (RetroFuturaGradle, toolchains Java 8 + 16, runs on JDK 25) | 2.0.44 |
 | `betapt` | Beta 1.7.3 path tracer (Babric/Fabric, Kotlin DSL) | `.\gradlew build -x test` (Java 17) | 1.3.6 |
 | `alphapt` | Alpha 1.1.2_01 path tracer (OSL) | `.\gradlew build -x test` (Java 17) | 1.3.6 |
 
@@ -69,14 +69,14 @@ Hitch log: `.minecraft\tekkitpt-hitches.log` gets the thread stack whenever the 
 ## State at handoff
 
 Last results (2026-11-12, RTX 5070 Ti, tests at 1280x720 in the background):
-- 2.0.43 in both packs. `rtx` part: 74 passed, 0 failed on Java 25 and on Java 8 (Vulkan ray tracing, DLSS in every mode, Reflex, SER, micromaps, FSR 3.1). `scenes,sky`: 18 of 18 on Java 25. Java 25 `everything` on 2.0.40: 217 passed, 15 failed, all 15 in scenes/sky and fixed since (they were test faults, below).
+- 2.0.44 in both packs. Full `everything` runs, 0 failed: Java 25 222 passed (9.3 min), Java 8 223 passed on 2.0.43 (10.1 min). That covers Vulkan ray tracing, DLSS in every mode, Reflex, SER, micromaps, FSR 3.1, the scenes, sky, power, cables and every dimension. About 280 warnings a run, see open item 5.
 - Pipes, beds, chests, signs, AE2 blocks, screens and cables trace correctly side by side (2.0.32's AE2 screens confirmed by the scenes).
 - Cable table: glass fibre carries geothermal EU 32+ blocks; insulated copper 4; gold/HV/bare copper 1; tin burns.
 
 What 2.0.34 to 2.0.43 fixed, so it isn't looked for again:
 - NVIDIA: `pathtrace.comp` instruction limit; FSR 3.1's image units (`Fsr3Bindings`); Vulkan extension lists too big for LWJGL's stack (our `hasExtensions` on the heap; on the Java 8 pack LWJGL 3.3.6's own `VkInstance` does the same, so `VkBridge.loader()` sets `org.lwjgl.system.stackSize=1024` before LWJGL 3 loads).
 - DLSS: Streamline needs `PreferenceFlags::eUseFrameBasedResourceTagging` for `slSetTagForFrame` (else error 19), and works with ONE Vulkan device per process: `VkBase.kept` keeps the first device made after Streamline starts, later tracers adopt it (own command pool) and `cleanup()` leaves it alone. A second device made DLSS throw every frame until the game hung.
-- Tests: `align()` searched 66 px and found false matches (this, not a camera difference, was "Minecraft's reference sits well off": the two pictures agree to the pixel); the sky reference had Distant Horizons' clouds as a second layer (`DistantHorizonsBridge.hold`); Cleanroom re-maximizes the window after start-up (`Backdrop.keepBack` restores the size); on Java 8 Distant Horizons' ~90 non-daemon threads keep the JVM alive after Minecraft's thread ends (the test exits through `FMLCommonHandler.exitJava` after 30 s).
+- Tests: `align()` searched 66 px and found false matches (this, not a camera difference, was "Minecraft's reference sits well off": the two pictures agree to the pixel); the sky reference had Distant Horizons' clouds as a second layer (`DistantHorizonsBridge.hold`); Cleanroom re-maximizes the window after start-up (`Backdrop.keepBack` restores the size); on Java 8 Distant Horizons' ~90 non-daemon threads keep the JVM alive after Minecraft's thread ends (the test exits through `FMLCommonHandler.exitJava` after 30 s); sounds are dropped while a background test runs (`PlaySoundEvent`), on top of the low master volume.
 - "2.0.38 failed to load" was a window closed during loading (log: "The game window is being closed by the player"). The `Unable to construct ... Mod container` error in every Cleanroom log is BetterInvalidSession's mod id, not ours.
 - Swapping jars: `.disabled` copies of the same version may already exist; never leave two `tekkitpt-*.jar` enabled.
 

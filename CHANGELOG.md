@@ -1,6 +1,6 @@
 # Changelog
 
-## Path tracer 2.0.34 to 2.0.40 (November 2026): NVIDIA
+## Path tracer 2.0.34 to 2.0.44 (November 2026): NVIDIA
 
 Developed on an AMD card until now; these make it work on NVIDIA (tested on an RTX 5070 Ti).
 
