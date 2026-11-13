@@ -1,5 +1,5 @@
 import sys, os
-sys.path.insert(0, os.path.expanduser('~/scan'))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # nbt.py and nbt2.py sit next to this script
 from nbt import chunks
 W=sys.argv[1]
 for i,c in chunks(W+'/region/r.-1.0.mca'):

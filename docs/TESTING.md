@@ -77,7 +77,7 @@ The game closes when it's done. In `tekkitpt-test/<date>/` the picture to send i
 How to start it:
 
 - In game: Options > Video Settings > Path Tracer... > Effects... > "Test at title screen" (Quick or Full), then restart.
-- Or a file `.minecraft/tekkitpt-test/run` (put `full` in it for the full test).
+- Or a file `.minecraft/tekkitpt-test/run` with a word in it: `quick` (or empty), `full`, `vulkan`, `rtx` (the Vulkan check and the NVIDIA extras: DLSS in every mode, Reflex, shader execution reordering, micromaps), `everything` (full, Vulkan forced on, the NVIDIA extras and the performance part; about 10 minutes), or a comma list of parts: `gallery, lights, mobs, items, menus, keys, presets, vulkan, rtx, perf, scenes, sky, power, cables, dims`.
 - Or the JVM argument `-Dtekkitpt.test=quick|full` (add `-Dtekkitpt.test.only=gallery,lights,mobs,menus,keys,presets,dims` for some parts).
 
 It makes a flat creative world `TekkitPTTest` and checks:
@@ -87,6 +87,8 @@ It makes a flat creative world `TekkitPTTest` and checks:
   - Blocks whose tile entity needs the item's data are left out, because they crash when placed bare. These are Forestry saplings, leaves and pods.
 - **Lights at midnight**, **mobs and tile entities** (traced or not), **menus at every GUI scale**, **key clashes**, **presets**.
 - **Dimensions:** the Nether, the End, the Twilight Forest, the Aether, Galacticraft's Moon, Mars, Asteroids and Venus, with frame times.
+- **Scenes:** eye-level rows against a wall (torches and levers, plants, machines, beds, chests and signs, BuildCraft pipes, Applied Energistics 2 blocks, cables and parts), Minecraft's picture over the traced one (`scene-*-compare.png`).
+- **Sky:** clouds from below against Minecraft's. **Power:** an IC2 geothermal generator through a cable and a Forestry electrical engine to a BuildCraft quarry. **Cables:** each IC2 cable type at lengths 1 to 32.
 
 The report is `.minecraft/tekkitpt-test/<date>/report.txt`, with the pictures (`gallery-N-flagged.png` marks what was flagged). The game closes when it's done.
 

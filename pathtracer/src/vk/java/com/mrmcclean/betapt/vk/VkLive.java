@@ -112,6 +112,8 @@ public final class VkLive extends VkBase {
      * in: width, height (the path tracer's resolution), atlas (int[] ARGB of terrain.png), atlasW, atlasH,
      * clouds (int[] ARGB, 256 x 256), blockInfo (BlockTable's table). Call on the render thread.
      */
+    @Override protected boolean keepsDevice() { return true; }
+
     public static Object open(Map<String, Object> in) {
         VkLive v = new VkLive();
         try {
@@ -163,10 +165,14 @@ public final class VkLive extends VkBase {
                 : KHRExternalSemaphoreFd.VK_KHR_EXTERNAL_SEMAPHORE_FD_EXTENSION_NAME;
         List<String> opt = new ArrayList<>();
         if (glSem) opt.add(semExt);
-        if (wantSer) { opt.add(EXT_RT_PIPELINE); opt.add(EXT_SER); }
-        if (wantOmm) { opt.add(EXT_OMM); opt.add(EXT_SYNC2); }
+        // with Streamline the device is kept for the whole game (VkBase.kept): it gets SER and micromaps whenever the GPU
+        // has them, and each tracer turns them on or off for itself (serOn, ommOn below)
+        if (wantSer || keepDevice()) { opt.add(EXT_RT_PIPELINE); opt.add(EXT_SER); }
+        if (wantOmm || keepDevice()) { opt.add(EXT_OMM); opt.add(EXT_SYNC2); }
         optionalExtensions = opt.toArray(new String[0]);
         createDevice(uuid, windows ? KHRExternalMemoryWin32.VK_KHR_EXTERNAL_MEMORY_WIN32_EXTENSION_NAME : KHRExternalMemoryFd.VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME);
+        serOn &= wantSer;
+        ommOn &= wantOmm;
         System.out.println("[BetaPT] Vulkan tracer on " + out.get("device") + ", " + out.get("vram") + " video memory; extra ray tracing hardware: " + out.get("rtExtras"));
         out.put("glRenderer", GL11C.glGetString(GL11C.GL_RENDERER));
         nv = new NvFeatures();
@@ -1509,6 +1515,9 @@ public final class VkLive extends VkBase {
                 if (!ok) {
                     vkEndCommandBuffer(cb);
                     vkFreeCommandBuffers(device, commandPool, cb);
+                    // DLSS refused (its reason is in nv.dlssStatus) and the game carries on: that's no crash, so the next
+                    // start mustn't skip the NVIDIA features
+                    if (nvPending) { NvFeatures.markStarted(); nvPending = false; }
                     return 0;
                 }
                 if (!semaphores()) {

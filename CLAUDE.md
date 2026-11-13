@@ -13,7 +13,7 @@ Handoff from a long Cowork session (Nov 2026). Read this first, then `docs/TESTI
 
 | Repo | What | Build | Version |
 |---|---|---|---|
-| `tekkitsmp-pt` (this) | Tekkit SMP 1.12.2 path tracer mod `tekkitpt` in `pathtracer/`, plus bots, betasurvival, music, docs, tools | `cd pathtracer; .\gradlew build -x test -x downloadFernflower` (RetroFuturaGradle, toolchains Java 8 + 16, runs on JDK 25) | 2.0.33 |
+| `tekkitsmp-pt` (this) | Tekkit SMP 1.12.2 path tracer mod `tekkitpt` in `pathtracer/`, plus bots, betasurvival, music, docs, tools | `cd pathtracer; .\gradlew build -x test -x downloadFernflower` (RetroFuturaGradle, toolchains Java 8 + 16, runs on JDK 25) | 2.0.43 |
 | `betapt` | Beta 1.7.3 path tracer (Babric/Fabric, Kotlin DSL) | `.\gradlew build -x test` (Java 17) | 1.3.6 |
 | `alphapt` | Alpha 1.1.2_01 path tracer (OSL) | `.\gradlew build -x test` (Java 17) | 1.3.6 |
 
@@ -43,6 +43,7 @@ Hardware: Ryzen 9 7900X, NVIDIA GeForce RTX 5070 Ti since about 2026-11-10 (befo
 
 NVIDIA's OpenGL compiler inlines every function call and has an instruction limit: `pathtrace.comp` failed with "too many instructions" until 2.0.34 cut the tracer's call sites (bounces in one loop, the three reflection rays through one call). Keep new ray calls in `pt_light.glsl` inside the existing loops. Check before shipping, off screen, no game needed:
 `java -Djava.library.path=<lwjgl 2 natives> -cp <lwjgl-2.9.4 jar> tools\glcheck\GlCheck.java pathtracer\src\main\resources\assets\betapt\shaders pathtrace.comp primary.comp` (JDK 25; the LWJGL 2 jars are in the Gradle cache).
+Other NVIDIA limits that AMD doesn't have: 8 image units per shader, numbered 0-7 (FSR 3.1's images are renumbered as they load, `render/Fsr3Bindings.java`; the SPD tile counter is a storage buffer); about 250 Vulkan device extensions, too many for LWJGL's 64 KB `MemoryStack` (enumerate onto the heap).
 
 ## The test system (`pathtracer/src/main/java/com/mrmcclean/betapt/test/PackTest.java`)
 
@@ -67,22 +68,29 @@ Hitch log: `.minecraft\tekkitpt-hitches.log` gets the thread stack whenever the 
 
 ## State at handoff
 
-Last results (J25, 2.0.32/2.0.33):
-- Pipes, beds, chests, signs, AE2 blocks and cables trace correctly side by side.
+Last results (2026-11-12, RTX 5070 Ti, tests at 1280x720 in the background):
+- 2.0.43 in both packs. `rtx` part: 74 passed, 0 failed on Java 25 and on Java 8 (Vulkan ray tracing, DLSS in every mode, Reflex, SER, micromaps, FSR 3.1). `scenes,sky`: 18 of 18 on Java 25. Java 25 `everything` on 2.0.40: 217 passed, 15 failed, all 15 in scenes/sky and fixed since (they were test faults, below).
+- Pipes, beds, chests, signs, AE2 blocks, screens and cables trace correctly side by side (2.0.32's AE2 screens confirmed by the scenes).
 - Cable table: glass fibre carries geothermal EU 32+ blocks; insulated copper 4; gold/HV/bare copper 1; tin burns.
 
-Recent changes, not yet confirmed in game:
-- 2.0.32: layered/tinted faces flattened into composite tiles (`Atlas.composite`, spare grid rows, sent to Vulkan via `Atlas.drainComposites` in `VkBridge`): meant to fix AE2 terminal/monitor screens drawing dark.
-- 2.0.33: traced-model capture sorted nearest first (`EntityCapture.dryEntities`), lists raised to 1024 models / 16384 boxes (`VkLive.MAX_MOB_BOXES` must match `EntityCapture.MAX_BOXES`), log line "Traced models full ..." when they fill. Meant to fix iron chests under the pipes at (-49..-46, 63, 294) vanishing in MrMcClean's base. Check the log for that line if chests still vanish.
-- EntityCulling disabled in both packs' `config\entityculling.cfg` (backup `.before-tracer`); the tracer also switches it off during its own tile-entity pass.
+What 2.0.34 to 2.0.43 fixed, so it isn't looked for again:
+- NVIDIA: `pathtrace.comp` instruction limit; FSR 3.1's image units (`Fsr3Bindings`); Vulkan extension lists too big for LWJGL's stack (our `hasExtensions` on the heap; on the Java 8 pack LWJGL 3.3.6's own `VkInstance` does the same, so `VkBridge.loader()` sets `org.lwjgl.system.stackSize=1024` before LWJGL 3 loads).
+- DLSS: Streamline needs `PreferenceFlags::eUseFrameBasedResourceTagging` for `slSetTagForFrame` (else error 19), and works with ONE Vulkan device per process: `VkBase.kept` keeps the first device made after Streamline starts, later tracers adopt it (own command pool) and `cleanup()` leaves it alone. A second device made DLSS throw every frame until the game hung.
+- Tests: `align()` searched 66 px and found false matches (this, not a camera difference, was "Minecraft's reference sits well off": the two pictures agree to the pixel); the sky reference had Distant Horizons' clouds as a second layer (`DistantHorizonsBridge.hold`); Cleanroom re-maximizes the window after start-up (`Backdrop.keepBack` restores the size); on Java 8 Distant Horizons' ~90 non-daemon threads keep the JVM alive after Minecraft's thread ends (the test exits through `FMLCommonHandler.exitJava` after 30 s).
+- "2.0.38 failed to load" was a window closed during loading (log: "The game window is being closed by the player"). The `Unable to construct ... Mod container` error in every Cleanroom log is BetterInvalidSession's mod id, not ours.
+- Swapping jars: `.disabled` copies of the same version may already exist; never leave two `tekkitpt-*.jar` enabled.
+
+Still unconfirmed in play (needs MrMcClean in his own world): 2.0.33's iron chests under the pipes at (-49..-46, 63, 294); look for the log line "Traced models full ...".
+EntityCulling is disabled in both packs' `config\entityculling.cfg` (backup `.before-tracer`); the tracer also switches it off during its own tile-entity pass.
 
 Open items:
-1. Java 8 `TekkitSMP` full run (2026-11-10, 2.0.33) traced nothing: the NVIDIA shader limit above. Re-run on 2.0.34. AE2 did load on Forge. The Vulkan SPIR-V (`src/vk/resources/*.spv`) was not recompiled for 2.0.34's `pt_light.glsl` changes (no glslangValidator on this PC); same lighting, recompile when the Vulkan SDK is installed.
-2. Confirm 2.0.32 AE2 screens and 2.0.33 chest fix (run `scenes`, and have MrMcClean look at his base).
-3. AE2 Creative Energy Cell traces as the missing texture (creative only).
-4. Test: Minecraft's reference picture sits well off the traced one (vanilla camera differs); alignment is a workaround, the cause isn't found.
-5. Remaining test noise: redstone wall torch (red glow on wall is real tracer lighting), crops slightly darker traced.
-
+1. NEXT, in this order (MrMcClean agreed 2026-11-11): (a) DLSS super resolution: DONE in 2.0.39; (b) DLSS Ray Reconstruction (`sl_dlss_d.h`: a denoiser trained for ray tracing, could replace temporal + a-trous); (c) DeepDVC (`sl_deepdvc.h`) as a quick extra; (d) Frame Generation / MFG (`sl_dlss_g.h`) as its own larger project: it needs presenting through a Streamline swapchain and the game presents through Minecraft's OpenGL window; (e) DLSS 5 once NVIDIA publishes the plugin (announced GTC 2026, not in SDK 2.14.16). NIS (`sl_nis.h`) only if wanted.
+   (b) and (c) need files that aren't on this PC: `sl.dlss_d.dll` + `nvngx_dlssd.dll` and `sl.deepdvc.dll` + `nvngx_deepdvc.dll` from the Streamline SDK 2.14.16 release (the same version as the DLLs in `betapt-nvidia`), and its headers for the structure layouts. Ask MrMcClean before downloading.
+2. The Vulkan SPIR-V (`src/vk/resources/*.spv`) still holds the lighting code from before 2.0.34's `pt_light.glsl` restructure (same lighting, different loop shape): recompile with `scripts/compile-vk-shaders.sh` once glslangValidator (Vulkan SDK) is installed. Ask MrMcClean before downloading.
+3. Streamline logs "presentCommon() was not observed" (we don't present through it), so its per-frame garbage collection doesn't run. No effect seen yet.
+4. AE2 Creative Energy Cell traces as the missing texture (creative only). Also `twilightforest:sort_door` (item) and `minecraft:purple_glazed_terracotta` states 1 and 2.
+5. Test noise left: about 230 gallery colour warnings of 14,000 blocks, and about 9,000 gallery blocks "not drawn by Minecraft in time" (its renderer doesn't keep up, so those are checked on the traced side only); crops traced a little darker on the OpenGL tracer (one scene miss on Java 8).
+6. Audit leftovers nobody has decided on: dead Beta config in `BetaPTConfig` (autotest*, multiplayer/benchmark test modes) and `VkBridge.simulateUnavailable`; `VkProbe` + `vkprobe.*` ship unused; CI doesn't build `music`; `docs/NEXT-RUN.md` is mostly history; 88 + 44 empty catch blocks.
 ## World and pack facts (MrMcClean's TekkitSMP-J25 `World`)
 
 - Quarry at (-42, 63, 298), 3 Stirling engines + Forestry Electrical Engine at (-42, 63, 299). Geothermal generator moved next to it at (-42, 63, 300), ender tank (freq 7/7/7) at (-42, 63, 301) feeding lava. Backup before that move: `saves\World_backup_power_20261108_0141`.
