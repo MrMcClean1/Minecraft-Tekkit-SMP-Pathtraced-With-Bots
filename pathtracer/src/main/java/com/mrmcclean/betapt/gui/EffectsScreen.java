@@ -90,12 +90,9 @@ public class EffectsScreen extends GuiScreen {
             case 8 -> pt.darkNights = !pt.darkNights;
             case 9 -> pt.handCollide = !pt.handCollide;
             case 10 -> pt.particleLight = !pt.particleLight;
-            case 7 -> { // Off -> Quick -> Full -> Multiplayer (if a server is known) -> Benchmark -> Off
+            case 7 -> { // Off -> Quick -> Full -> Off
                 com.mrmcclean.betapt.config.BetaPTConfig.TestMode[] all = com.mrmcclean.betapt.config.BetaPTConfig.TestMode.values();
                 com.mrmcclean.betapt.config.BetaPTConfig.TestMode next = all[(com.mrmcclean.betapt.config.BetaPTConfig.testMode().ordinal() + 1) % all.length];
-                // 1.12: the pack test runs Quick or Full (no multiplayer or benchmark runs yet)
-                if (next == com.mrmcclean.betapt.config.BetaPTConfig.TestMode.MULTIPLAYER || next == com.mrmcclean.betapt.config.BetaPTConfig.TestMode.BENCHMARK)
-                    next = com.mrmcclean.betapt.config.BetaPTConfig.TestMode.OFF;
                 com.mrmcclean.betapt.config.BetaPTConfig.setTestMode(next);
                 if (next == com.mrmcclean.betapt.config.BetaPTConfig.TestMode.QUICK || next == com.mrmcclean.betapt.config.BetaPTConfig.TestMode.FULL)
                     com.mrmcclean.betapt.test.PackTest.armFromMenu(next == com.mrmcclean.betapt.config.BetaPTConfig.TestMode.FULL);

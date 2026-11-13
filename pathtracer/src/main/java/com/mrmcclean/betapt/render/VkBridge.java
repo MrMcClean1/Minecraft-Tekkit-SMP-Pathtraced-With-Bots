@@ -116,13 +116,7 @@ public final class VkBridge {
     private static Object lastMeshError;
     private static boolean liveFailed;
     /** True once the Vulkan tracer couldn't start or stopped; the OpenGL tracer is used from then on. */
-    public static boolean failed() { return liveFailed || simulated; }
-    private static boolean simulated;
-    /** Autotest: behave as if this PC had no Vulkan ray tracing (on), or go back to normal (off). */
-    public static void simulateUnavailable(boolean on) {
-        simulated = on;
-        liveError = on ? "Vulkan ray tracing not available (simulated by the autotest)" : null;
-    }
+    public static boolean failed() { return liveFailed; }
     /** The textures changed (texture pack): the Vulkan tracer starts over with the new ones next frame. */
     public static void reopen() { liveW = -1; PathTracer.INSTANCE.rrFailed = false; }
     /** The test: try the Vulkan tracer again after it stopped (it otherwise stays on OpenGL until the game restarts). */
@@ -228,7 +222,7 @@ public final class VkBridge {
      */
     public static int[] liveTrace(Minecraft mc, VoxelWorld voxels, int[] blockInfo, float[] blockBoxes, int w, int h,
                                   float[] params, int[] iparams, float[] lights, float[] mobBoxes, int mobCount, int[] mobEntity) {
-        if (liveFailed || simulated) return null;
+        if (liveFailed) return null;
         long t0 = System.nanoTime();
         // new mob skins are read from OpenGL here (LWJGL 2), outside the Vulkan side
         int skins = EntityCapture.skinVersion();

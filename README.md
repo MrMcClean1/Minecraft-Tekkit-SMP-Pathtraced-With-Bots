@@ -64,7 +64,7 @@ cd betasurvival && ./gradlew build   # build/libs/betasurvival-<version>.jar
 
 The version is `mod_version` in each project's `gradle.properties`. `JAVA_HOME` has to point at a Java 25 JDK when you run Gradle.
 
-Gradle runs on Java 25; the mods are compiled for Java 8 (Jabel lets the source use newer syntax). The first build downloads and decompiles Minecraft, which takes a few minutes. GitHub Actions builds the path tracer, the bots and Beta Survival on every push and attaches the jars to a release when a `v*` tag is pushed (`.github/workflows`).
+Gradle runs on Java 25; the mods are compiled for Java 8 (Jabel lets the source use newer syntax). The first build downloads and decompiles Minecraft, which takes a few minutes. GitHub Actions builds all four on every push and attaches the jars to a release when a `v*` tag is pushed (`.github/workflows`).
 
 ## Related
 

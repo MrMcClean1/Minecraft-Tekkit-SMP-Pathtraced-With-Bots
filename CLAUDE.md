@@ -1,6 +1,6 @@
 # CLAUDE.md: Tekkit SMP Path Tracer (and its Beta/Alpha siblings)
 
-Handoff from a long Cowork session (Nov 2026). Read this first, then `docs/TESTING.md` and `docs/NEXT-RUN.md`.
+Handoff from a long Cowork session (Nov 2026). Read this first, then `docs/TESTING.md` (and `docs/NEXT-RUN.md` for the bots' plans).
 
 ## Who / how to work
 
@@ -13,7 +13,7 @@ Handoff from a long Cowork session (Nov 2026). Read this first, then `docs/TESTI
 
 | Repo | What | Build | Version |
 |---|---|---|---|
-| `tekkitsmp-pt` (this) | Tekkit SMP 1.12.2 path tracer mod `tekkitpt` in `pathtracer/`, plus bots, betasurvival, music, docs, tools | `cd pathtracer; .\gradlew build -x test -x downloadFernflower` (RetroFuturaGradle, toolchains Java 8 + 16, runs on JDK 25) | 2.0.50 |
+| `tekkitsmp-pt` (this) | Tekkit SMP 1.12.2 path tracer mod `tekkitpt` in `pathtracer/`, plus bots, betasurvival, music, docs, tools | `cd pathtracer; .\gradlew build -x test -x downloadFernflower` (RetroFuturaGradle, toolchains Java 8 + 16, runs on JDK 25) | 2.0.51 |
 | `betapt` | Beta 1.7.3 path tracer (Babric/Fabric, Kotlin DSL) | `.\gradlew build -x test` (Java 17) | 1.3.6 |
 | `alphapt` | Alpha 1.1.2_01 path tracer (OSL) | `.\gradlew build -x test` (Java 17) | 1.3.6 |
 
@@ -69,7 +69,7 @@ Hitch log: `.minecraft\tekkitpt-hitches.log` gets the thread stack whenever the 
 ## State at handoff
 
 Last results (2026-11-12, RTX 5070 Ti, tests at 1280x720 in the background):
-- 2.0.50 in both packs; `rtx` on 2.0.50: 85 passed, 0 failed, the Dynamic Vibrance warning above. Before that, 2.0.46 in both packs. Full `everything` on Java 25: 231 passed, 0 failed (9.4 min). `rtx` on Java 8: 82 passed, 0 failed. Both include DLSS Ray Reconstruction at DLAA and Quality. Earlier: Java 8 `everything` on 2.0.43, 223 passed, 0 failed. About 260 warnings a run, see open item 5.
+- 2.0.51 in both packs (2026-11-13). Full `everything`: Java 25 234 passed, 0 failed; Java 8 233 passed, 0 failed (10 min each, Ray Reconstruction included; Dynamic Vibrance warns without NVIDIA's DLLs). One earlier Java 25 run crashed in Thaumic Augmentation's `RenderEventHandler.onRenderWorldLast` (ConcurrentModificationException during the block gallery): that mod's race, not ours, seen once.
 - Pipes, beds, chests, signs, AE2 blocks, screens and cables trace correctly side by side (2.0.32's AE2 screens confirmed by the scenes).
 - Cable table: glass fibre carries geothermal EU 32+ blocks; insulated copper 4; gold/HV/bare copper 1; tin burns.
 
@@ -84,14 +84,14 @@ Still unconfirmed in play (needs MrMcClean in his own world): 2.0.33's iron ches
 EntityCulling is disabled in both packs' `config\entityculling.cfg` (backup `.before-tracer`); the tracer also switches it off during its own tile-entity pass.
 
 Open items:
-1. NEXT, in this order (MrMcClean agreed 2026-11-11): (a) DLSS super resolution: DONE in 2.0.39; (b) DLSS Ray Reconstruction: DONE in 2.0.45 (see below); (c) DeepDVC: code DONE in 2.0.47 but BLOCKED (see below); (d) Frame Generation / MFG (`sl_dlss_g.h`) as its own larger project: it needs presenting through a Streamline swapchain and the game presents through Minecraft's OpenGL window; (e) DLSS 5 once NVIDIA publishes the plugin (announced GTC 2026, not in SDK 2.14.16). NIS (`sl_nis.h`) only if wanted.
+1. NEXT, in this order (MrMcClean agreed 2026-11-11): (a) DLSS super resolution: DONE in 2.0.39; (b) DLSS Ray Reconstruction: DONE in 2.0.45 (see below); (c) DeepDVC: code DONE in 2.0.47 but BLOCKED (see below); (d) Frame Generation / MFG (`sl_dlss_g.h`): NOT STARTED, looked into 2026-11-13. `docs/ProgrammingGuideDLSS_G.md` requires frames presented through a swap chain Streamline hooks (DXGI or Vulkan), Reflex through Streamline's `sl.reflex`/PCL (we use NvLowLatencyVk directly), Hardware-accelerated GPU Scheduling on, and back-buffer-sized Hudless and UI colour+alpha buffers. Minecraft presents with OpenGL through LWJGL 2 (Forge) or Cleanroom's window, so it means a Vulkan swap chain on the game's window replacing both packs' buffer swap, plus capturing the picture before and after the GUI: a redesign of the display path. Needs MrMcClean's decision before anyone starts it; (e) DLSS 5 once NVIDIA publishes the plugin (announced GTC 2026, not in SDK 2.14.16). NIS (`sl_nis.h`) only if wanted.
    The Streamline SDK 2.14.16 is in `C:\MinecraftBetaRaytracing\streamline-sdk-2.14.16` (zip, `include/`, `docs/`, `bin/x64/`; its DLLs are byte-identical to the ones in `betapt-nvidia`, the new ones NVIDIA-signed). DeepDVC (RTX Dynamic Vibrance, 2.0.47: Effects > NVIDIA RTX > Dynamic Vibrance Off/Low/Medium/High, `PathTracer.applyDvc` on the finished picture, `NvFeatures.dvcRecord` viewport 2) works, but the SDK's `nvngx_deepdvc.dll` draws "DeepDVC - DO NOT DISTRIBUTE - CONTACT NVIDIA TO OBTAIN DLLS FOR YOUR APPLICATION" across the picture (probably because our Streamline `applicationId` is 0; NVIDIA issues ids and DLLs per application). So its two DLLs are NOT in the packs; without them the tracer says "Dynamic Vibrance isn't supported here" and the test warns. Put `sl.deepdvc.dll` + `nvngx_deepdvc.dll` in `betapt-nvidia` only with a build from NVIDIA. The banner text came out upside down: DeepDVC (and so DLSS and RR) get the OpenGL picture bottom-up; harmless for DLSS/RR (they matched), worth knowing.
    Ray Reconstruction (2.0.45; Effects > NVIDIA RTX > Ray Reconstruction, needs DLSS; setting `rayReconstruction` in PtSettings; `sl.dlss_d.dll` + `nvngx_dlssd.dll` are in both packs' `betapt-nvidia`): PathTracer skips its own denoiser on RR frames (`denoiseHere`), composes the noisy HDR `hdr`, `rr_guides.comp` writes normal+roughness and specular albedo, `VkBridge.dlssRR` -> `VkLive.dlssRR` -> `NvFeatures.rrRecord` (viewport 1, `DLSSDOptions` 224 bytes, offsets from the header by hand) returns HDR at window size, then `tonemap.comp` runs at window size (it samples the sky/fog picture now). On failure: `rrFailed`, the own denoiser until the next Vulkan restart. Not done: roughness is 1 everywhere (not stored per pixel; the Vulkan SPIR-V would need recompiling to write it) and specular albedo a flat 0.04, so RR treats every surface as matte.
 2. The Vulkan SPIR-V (`src/vk/resources/*.spv`) still holds the lighting code from before 2.0.34's `pt_light.glsl` restructure (same lighting, different loop shape): recompile with `scripts/compile-vk-shaders.sh` once glslangValidator (Vulkan SDK) is installed. Ask MrMcClean before downloading.
 3. Streamline logs "presentCommon() was not observed" (we don't present through it), so its per-frame garbage collection doesn't run. No effect seen yet.
-4. AE2 Creative Energy Cell traces as the missing texture (creative only). Also `twilightforest:sort_door` (item) and `minecraft:purple_glazed_terracotta` states 1 and 2.
+4. Missing textures: the only one in every recent run was Debark's stripped Aether logs (states 8, 9), which have no texture in the pack itself (Minecraft draws the checkerboard too); the test no longer flags those (2.0.51). Earlier one-offs (AE2 Creative Energy Cell, Twilight Forest sort door item, purple glazed terracotta, Quark chests, purple wool) haven't come back consistently.
 5. Test noise left: about 230 gallery colour warnings of 14,000 blocks, and about 9,000 gallery blocks "not drawn by Minecraft in time" (its renderer doesn't keep up, so those are checked on the traced side only); crops traced a little darker on the OpenGL tracer (one scene miss on Java 8).
-6. Audit leftovers nobody has decided on: dead Beta config in `BetaPTConfig` (autotest*, multiplayer/benchmark test modes) and `VkBridge.simulateUnavailable`; `VkProbe` + `vkprobe.*` ship unused; CI doesn't build `music`; `docs/NEXT-RUN.md` is mostly history; 88 + 44 empty catch blocks.
+6. Audit leftovers: done in 2.0.51 (Beta config, simulate switch, VkProbe, CI builds music, NEXT-RUN.md marked). Left as they are on purpose: the ~130 empty catch blocks (nearly all optional mods read by reflection; each would need its own look).
 ## World and pack facts (MrMcClean's TekkitSMP-J25 `World`)
 
 - Quarry at (-42, 63, 298), 3 Stirling engines + Forestry Electrical Engine at (-42, 63, 299). Geothermal generator moved next to it at (-42, 63, 300), ender tank (freq 7/7/7) at (-42, 63, 301) feeding lava. Backup before that move: `saves\World_backup_power_20261108_0141`.
