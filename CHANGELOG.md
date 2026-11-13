@@ -1,5 +1,10 @@
 # Changelog
 
+## Path tracer 2.0.45 and 2.0.46 (November 2026): DLSS Ray Reconstruction
+
+- DLSS Ray Reconstruction (Effects > NVIDIA RTX, with DLSS on): NVIDIA's denoiser trained for ray tracing denoises and upscales in one go, in place of the path tracer's own denoiser. Needs `sl.dlss_d.dll` and `nvngx_dlssd.dll` (Streamline SDK 2.14.16) in `betapt-nvidia`. The RTX test checks it at DLAA and Quality.
+- FSR and DLSS took moving mobs' motion from the frame before (the motion pass read last frame's geometry).
+
 ## Path tracer 2.0.34 to 2.0.44 (November 2026): NVIDIA
 
 Developed on an AMD card until now; these make it work on NVIDIA (tested on an RTX 5070 Ti).

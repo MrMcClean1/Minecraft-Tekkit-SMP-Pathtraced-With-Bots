@@ -177,6 +177,7 @@ public final class VkLive extends VkBase {
         out.put("glRenderer", GL11C.glGetString(GL11C.GL_RENDERER));
         nv = new NvFeatures();
         if (wantDlss) nv.dlssAfterDevice(physical);
+        if (wantDlss && Boolean.TRUE.equals(in.get("rr"))) nv.rrAfterDevice(); // Ray Reconstruction rides on DLSS
         if (wantReflex) {
             if (timelineOn) nv.reflexStart(device, Boolean.TRUE.equals(in.get("reflexBoost")));
             else nv.reflexStatus = "Reflex: this driver has no timeline semaphores";
@@ -1159,6 +1160,7 @@ public final class VkLive extends VkBase {
         if (nv != null) {
             if (!nv.dlssStatus.isEmpty()) s.append(nv.dlssStatus);
             else if (NvFeatures.status.contains("skipped")) s.append(NvFeatures.status);
+            if (!nv.rrStatus.isEmpty()) s.append(s.length() > 0 ? "; " : "").append(nv.rrStatus);
             if (!nv.reflexStatus.isEmpty()) s.append(s.length() > 0 ? "; " : "").append(nv.reflexStatus);
         }
         s.append(s.length() > 0 ? "; " : "").append("SER ").append(serStatus).append("; micromaps ").append(ommStatus);
@@ -1486,13 +1488,41 @@ public final class VkLive extends VkBase {
      */
     public int dlss(int glColor, int glDepth, int glMv, int rw, int rh, int ow, int oh, int mode, float[] c, boolean reset) {
         if (!dlssReady()) return 0;
+        return runNv(false, dl, DL_VK, DL_GL, new int[]{glColor, glDepth, glMv}, rw, rh, ow, oh, mode, c, reset);
+    }
+
+    /**
+     * DLSS Ray Reconstruction: denoises and upscales in one go. glColor: the noisy HDR picture (RGBA16F, albedo x light +
+     * glow, not denoised); depth and motion as for dlss; glAlbedo the diffuse albedo, glSpec the specular albedo, glNormal
+     * the world normal with roughness in w (all RGBA16F, rw x rh). Returns the OpenGL texture with the HDR result
+     * (RGBA16F, ow x oh, to be exposed and tone mapped), or 0.
+     */
+    public int dlssRR(int glColor, int glDepth, int glMv, int glAlbedo, int glSpec, int glNormal, int rw, int rh, int ow, int oh, int mode, float[] c, boolean reset) {
+        if (!rrReady()) return 0;
+        return runNv(true, rr, RR_VK, RR_GL, new int[]{glColor, glDepth, glMv, glAlbedo, glSpec, glNormal}, rw, rh, ow, oh, mode, c, reset);
+    }
+
+    public boolean rrReady() { return nv != null && nv.rrReady(); }
+    public int[] rrSizes(int mode, int ow, int oh) { return rrReady() ? nv.rrSizes(mode, ow, oh) : null; }
+
+    private static final int[] RR_VK = {VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R32_SFLOAT, VK_FORMAT_R16G16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT,
+            VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT};
+    private static final int[] RR_GL = {GL30C.GL_RGBA16F, GL30C.GL_R32F, GL30C.GL_RG16F, GL30C.GL_RGBA16F, GL30C.GL_RGBA16F, GL30C.GL_RGBA16F, GL30C.GL_RGBA16F};
+    private final long[][] rr = new long[NvFeatures.RR_IMAGES][]; // as dl: the inputs at render size, the output at window size
+
+    /**
+     * Copies OpenGL's inputs (src, rw x rh) into images Vulkan shares, records DLSS or Ray Reconstruction into them
+     * (the last image, ow x oh, is the output) and submits it. Returns the output's OpenGL texture, or 0.
+     */
+    private int runNv(boolean rayRecon, long[][] imgs, int[] vkFormats, int[] glFormats, int[] src, int rw, int rh, int ow, int oh, int mode, float[] c, boolean reset) {
+        int n = imgs.length;
         try {
             waitDlss();
-            int[][] sz = {{rw, rh}, {rw, rh}, {rw, rh}, {ow, oh}};
-            for (int i = 0; i < 4; i++) {
-                if (dl[i] != null && dl[i][4] == sz[i][0] && dl[i][5] == sz[i][1]) continue;
-                if (dl[i] != null) { waitFrame(); vkDeviceWaitIdle(device); freeShared(dl[i]); dl[i] = null; }
-                dl[i] = sharedImage(sz[i][0], sz[i][1], DL_VK[i], DL_GL[i]);
+            for (int i = 0; i < n; i++) {
+                int w = i == n - 1 ? ow : rw, h = i == n - 1 ? oh : rh;
+                if (imgs[i] != null && imgs[i][4] == w && imgs[i][5] == h) continue;
+                if (imgs[i] != null) { waitFrame(); vkDeviceWaitIdle(device); freeShared(imgs[i]); imgs[i] = null; }
+                imgs[i] = sharedImage(w, h, vkFormats[i], glFormats[i]);
                 reset = true;
             }
             if (dlssFence == 0) {
@@ -1502,22 +1532,22 @@ public final class VkLive extends VkBase {
                     dlssFence = lp.get(0);
                 }
             }
-            int[] src = {glColor, glDepth, glMv};
-            for (int i = 0; i < 3; i++)
-                GL43C.glCopyImageSubData(src[i], GL11C.GL_TEXTURE_2D, 0, 0, 0, 0, (int) dl[i][7], GL11C.GL_TEXTURE_2D, 0, 0, 0, 0, rw, rh, 1);
+            for (int i = 0; i < src.length; i++)
+                GL43C.glCopyImageSubData(src[i], GL11C.GL_TEXTURE_2D, 0, 0, 0, 0, (int) imgs[i][7], GL11C.GL_TEXTURE_2D, 0, 0, 0, 0, rw, rh, 1);
             VkCommandBuffer cb = beginOneShot();
             try (MemoryStack stack = MemoryStack.stackPush()) {
                 VkMemoryBarrier.Buffer all = VkMemoryBarrier.calloc(1, stack);
                 all.get(0).sType$Default().srcAccessMask(VK_ACCESS_MEMORY_WRITE_BIT).dstAccessMask(VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT);
                 vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, all, null, null);
-                boolean ok = nv.dlssRecord(cb, mode, dl, c, reset);
+                boolean ok = rayRecon ? nv.rrRecord(cb, mode, imgs, c, reset) : nv.dlssRecord(cb, mode, imgs, c, reset);
                 vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, all, null, null);
                 if (!ok) {
                     vkEndCommandBuffer(cb);
                     vkFreeCommandBuffers(device, commandPool, cb);
-                    // DLSS refused (its reason is in nv.dlssStatus) and the game carries on: that's no crash, so the next
-                    // start mustn't skip the NVIDIA features
+                    // it refused (the reason is in nv.dlssStatus / rrStatus) and the game carries on: that's no crash, so
+                    // the next start mustn't skip the NVIDIA features
                     if (nvPending) { NvFeatures.markStarted(); nvPending = false; }
+                    out.put("nvidia", nvStatus());
                     return 0;
                 }
                 if (!semaphores()) {
@@ -1525,8 +1555,8 @@ public final class VkLive extends VkBase {
                     endOneShot(cb);    // and so is DLSS
                 } else {
                     check(vkEndCommandBuffer(cb), "end");
-                    IntBuffer texs = stack.mallocInt(4), layouts = stack.mallocInt(4);
-                    for (int i = 0; i < 4; i++) { texs.put(i, (int) dl[i][7]); layouts.put(i, EXTSemaphore.GL_LAYOUT_GENERAL_EXT); }
+                    IntBuffer texs = stack.mallocInt(n), layouts = stack.mallocInt(n);
+                    for (int i = 0; i < n; i++) { texs.put(i, (int) imgs[i][7]); layouts.put(i, EXTSemaphore.GL_LAYOUT_GENERAL_EXT); }
                     EXTSemaphore.glSignalSemaphoreEXT(glDone, stack.mallocInt(0), texs, layouts);
                     GL11C.glFlush();
                     check(vkQueueSubmit(queue, VkSubmitInfo.calloc(stack).sType$Default()
@@ -1537,14 +1567,13 @@ public final class VkLive extends VkBase {
                 }
             }
             if (nvPending) { NvFeatures.markStarted(); nvPending = false; }
-            return (int) dl[3][7];
+            return (int) imgs[n - 1][7];
         } catch (Throwable t) {
-            nv.dlssStatus = "DLSS stopped: " + t;
+            if (rayRecon) nv.rrStatus = "Ray Reconstruction stopped: " + t; else nv.dlssStatus = "DLSS stopped: " + t;
             out.put("nvidia", nvStatus());
             return 0;
         }
     }
-
     // ---- Reflex
 
     public boolean reflexOn() { return nv != null && nv.reflexOn(); }
@@ -1580,6 +1609,7 @@ public final class VkLive extends VkBase {
             if (dlssCb != null) { vkFreeCommandBuffers(device, commandPool, dlssCb); dlssCb = null; }
             if (dlssFence != 0) vkDestroyFence(device, dlssFence, null);
             for (int i = 0; i < 4; i++) if (dl[i] != null) { freeShared(dl[i]); dl[i] = null; }
+            for (int i = 0; i < rr.length; i++) if (rr[i] != null) { freeShared(rr[i]); rr[i] = null; }
             if (serPipeline != 0) vkDestroyPipeline(device, serPipeline, null);
             if (serModule != 0) vkDestroyShaderModule(device, serModule, null);
             if (nv != null) nv.close();
