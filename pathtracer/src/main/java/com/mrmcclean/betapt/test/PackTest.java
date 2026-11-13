@@ -69,6 +69,7 @@ public final class PackTest {
      * MouseHelperMixin, GuiScreenMixin), so other work goes on meanwhile and can't disturb it.
      */
     private boolean background;
+    private int backTicks;
     public static boolean background() { return INSTANCE.background; }
     private int state, ticks, settle;
     private final ArrayDeque<Runnable> steps = new ArrayDeque<>();
@@ -199,12 +200,17 @@ public final class PackTest {
         if (e.phase != TickEvent.Phase.END || !armed || done) return;
         Minecraft mc = Minecraft.getMinecraft();
         mc.gameSettings.pauseOnLostFocus = false;
+        if (background && ++backTicks % 40 == 0) { // every 2 seconds: still behind the other windows, and silent
+            Backdrop.keepBack();
+            mute(mc, true);
+        }
         if (state == 0) {
             GuiScreen s = mc.currentScreen;
             if (s == null || !(s.getClass().getSimpleName().contains("MainMenu") || s.getClass().getName().contains("custommainmenu"))) return;
             // the pack's full quick test: the bots' part goes first, then this one
             if (!System.getProperty("tekkitsmp.test", "").isEmpty() && net.minecraftforge.fml.common.Loader.isModLoaded("tekkitbots") && !Boolean.getBoolean("tekkitsmp.test.botsDone")) return;
             state = 1;
+            if (background) Backdrop.keepBack(); // the test size again, if the loader maximized the window meanwhile
             running = true;
             startNanos = System.nanoTime();
             String stamp = new java.text.SimpleDateFormat("yyyy-MM-dd_HH.mm.ss").format(new Date());
@@ -297,6 +303,19 @@ public final class PackTest {
         try { w.awaitTermination(2, java.util.concurrent.TimeUnit.MINUTES); } catch (InterruptedException ignored) {}
     }
 
+    /**
+     * A test in the background is silent: game sounds and music (Pack Music plays through the same sound engine) at
+     * about -80 dB. Only the sound engine's master volume changes, never the saved settings, so nothing can be saved
+     * muted; the engine sets its master volume from the settings again whenever it restarts, hence the repeat in tick().
+     * Not 0: at 0 Minecraft also stops every playing sound, which would break Pack Music's play/pause checks.
+     */
+    private static void mute(Minecraft mc, boolean on) {
+        try {
+            if (mc.getSoundHandler() != null) mc.getSoundHandler().setSoundLevel(net.minecraft.util.SoundCategory.MASTER,
+                    on ? 1e-4f : mc.gameSettings.getSoundLevel(net.minecraft.util.SoundCategory.MASTER));
+        } catch (Throwable ignored) {}
+    }
+
     private void wait(int frames) { settle = Math.max(settle, frames); }
     private java.util.function.BooleanSupplier until;
     private int untilTicks;
@@ -375,6 +394,7 @@ public final class PackTest {
 
     private void finish(Minecraft mc) {
         done = true; running = false; locked = false; background = false;
+        mute(mc, false);
         flushPngs();
         mc.gameSettings.hideGUI = false;
         mc.gameSettings.clouds = savedClouds;
@@ -395,7 +415,19 @@ public final class PackTest {
             LiveProbe.INSTANCE.queue("tracer on", "wait 120", "profile 10 traced", "wait 700", "tracer off", "wait 200", "profile 10 minecraft", "wait 700", "tracer on", "perf");
             for (File f : dir.listFiles()) if (f.getName().endsWith("-compare.png") || f.getName().endsWith("-flagged.png")) java.nio.file.Files.copy(f.toPath(), new File(live, f.getName()).toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
         } catch (Exception ignored) {}
-        if (!Boolean.getBoolean("tekkitpt.test.stay")) mc.shutdown(); // in the pack's full quick test this part is the last
+        if (!Boolean.getBoolean("tekkitpt.test.stay")) {
+            mc.shutdown(); // in the pack's full quick test this part is the last
+            // Minecraft's thread ends, but the process only goes when every other thread has: on the Java 8 pack Distant
+            // Horizons leaves some 90 running and the finished test sat there for good. Half a minute, then out
+            // (through Forge's own exit, the only one its security manager lets through).
+            Thread t = new Thread(() -> {
+                try { Thread.sleep(30_000); } catch (InterruptedException e) { return; }
+                BetaPT.LOGGER.info("Pack test: the game hasn't closed 30 s after the test ended (another mod's threads are still running), closing it");
+                net.minecraftforge.fml.common.FMLCommonHandler.instance().exitJava(0, true);
+            }, "tekkitpt-test-exit");
+            t.setDaemon(true);
+            t.start();
+        }
     }
 
     // ------------------------------------------------------------------ the parts
@@ -1281,11 +1313,17 @@ public final class PackTest {
         check(flagged <= checked / 10, "Vulkan blocks look like Minecraft's", (checked - flagged) + " of " + checked + " match" + (notDrawn > 0 ? ", " + notDrawn + " not drawn by Minecraft in time" : ""));
     }
 
-    /** The shift (dx, dy) of picture a against b around a point, within 66 pixels, where their brightness matches best. */
+    /**
+     * The shift (dx, dy) of picture a against b around a point where their brightness matches best: a few pixels at
+     * most (8 on a 2560 wide picture), and none unless it fits clearly better. The two pictures come from the same
+     * camera and agree to the pixel; a wide search (it was 66 pixels) found false matches instead, on the repeating
+     * cobblestone or where the traced thing is lit differently from Minecraft's, and the wrong patch got compared.
+     */
     private static int[] align(BufferedImage a, BufferedImage b, int cx, int cy, int half) {
-        double best = 1e18; int bx = 0, by = 0;
+        double best = 1e18, unshifted = 1e18; int bx = 0, by = 0;
         int step = Math.max(1, half / 6);
-        for (int dy = -66; dy <= 66; dy += 3) for (int dx = -66; dx <= 66; dx += 3) {
+        int jump = 1, range = Math.max(3, 8 * a.getWidth() / 2560);
+        for (int dy = -range; dy <= range; dy += jump) for (int dx = -range; dx <= range; dx += jump) {
             double s = 0;
             for (int k = 0; k < 49; k++) {
                 int px = cx + (k % 7 - 3) * step, py = cy + (k / 7 - 3) * step;
@@ -1294,9 +1332,11 @@ public final class PackTest {
                 double d = lum(average(a, qx, qy, 0)) - lum(average(b, px, py, 0));
                 s += d * d;
             }
+            if (dx == 0 && dy == 0) unshifted = s;
             s += (dx * dx + dy * dy) * 1e-5; // ties: the smaller shift
             if (s < best) { best = s; bx = dx; by = dy; }
         }
+        if (best > unshifted * 0.6) return new int[]{0, 0};
         return new int[]{bx, by};
     }
 
@@ -1557,8 +1597,7 @@ public final class PackTest {
             if (c == null) { warn(title + ": " + m.label, "out of view"); continue; }
             int half = Math.max(10, e == null ? 30 : (int) (Math.hypot(e[0] - c[0], e[1] - c[1]) * 1.3));
             int r = Math.max(2, half / 5);
-            // Minecraft's picture can sit a few pixels off the traced one (its camera is read at another moment of the
-            // frame): line the two up around this thing first
+            // Minecraft's picture can sit a pixel or two off the traced one: line the two up around this thing first
             int[] sh = align(van, tr, c[0], c[1], half);
             int vx = c[0] + sh[0], vy = c[1] + sh[1];
             double[] a = average(van, vx, vy, r), b = average(tr, c[0], c[1], r);
@@ -1604,6 +1643,8 @@ public final class PackTest {
             line("");
             line("== Clouds and sky from the ground");
             mc.gameSettings.clouds = 2;
+            // Minecraft's clouds alone in its picture: with the tracer off Distant Horizons would add its own layer
+            com.mrmcclean.betapt.compat.DistantHorizonsBridge.hold = true;
             command("time set 6000");
             lock(x0 + 0.5, 6.62, z0 + 0.5, 180f, -28f);
             tracer(false);
@@ -1613,6 +1654,7 @@ public final class PackTest {
         step(() -> shot("sky-minecraft", img -> van[0] = img));
         step(() -> { tracer(true); wait(60); });
         step(() -> shot("sky-traced", img -> {
+            com.mrmcclean.betapt.compat.DistantHorizonsBridge.hold = false;
             BufferedImage a = van[0];
             if (a == null) { fail("clouds", "no Minecraft picture"); return; }
             int w = img.getWidth(), h = img.getHeight(), top = h * 45 / 100;

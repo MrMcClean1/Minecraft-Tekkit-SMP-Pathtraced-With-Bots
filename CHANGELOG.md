@@ -1,6 +1,24 @@
 # Changelog
 
+## Path tracer 2.0.34 to 2.0.40 (November 2026): NVIDIA
 
+Developed on an AMD card until now; these make it work on NVIDIA (tested on an RTX 5070 Ti).
+
+- The OpenGL tracer's main shader didn't build on NVIDIA ("too many instructions") and that switched the whole tracer off. The bounces are one loop and the three reflection rays share one call, so it builds, and in 20 s instead of 33.
+- The Vulkan tracer starts on NVIDIA (it ran out of stack listing the card's 250 extensions).
+- FSR 3.1 builds on NVIDIA (8 image units a shader: its images are renumbered as they load).
+- DLSS works, in every mode, with Reflex, shader execution reordering and opacity micromaps: Streamline is told about frame-based tagging, and one Vulkan device is kept for the whole game (changing the DLSS mode or the window size made a second one, and the game died).
+- Tests run in the background: a 1280 x 720 window in the corner behind the others, focus handed back, no mouse grab, keys and clicks ignored, sound off. Pictures are written on background threads (a full run takes about 10 minutes instead of 16), and a test stops after start-up if the tracer didn't start.
+
+## Path tracer 2.0.3 to 2.0.33, Tekkit Bots 2.1.0 and 2.1.1 (November 2026)
+
+- 2.0.26 to 2.0.33: wall torches and other tilted models, BuildCraft pipes textured as tubes, beds and chests no longer vanish (EntityCulling), AE2 screens (layered faces flattened into one tile), busy bases keep their nearest models (1024 models, 16384 boxes), a hitch log (`tekkitpt-hitches.log`), Distant Horizons' fade and clouds set while tracing. Tests: eye-level scenes against Minecraft's picture, sky, power, IC2 cables; testing is off by default every launch.
+- NVIDIA RTX extras, all optional: DLSS, Reflex, shader execution reordering, opacity micromaps, with their own test part (`rtx`, `everything`) and report.html.
+- Performance: no GPU wait every frame unless Low latency is on; Vulkan's settings kept on the CPU.
+- Light blocks seen directly show their own texture; crops and other sheet models traced as sheets.
+- 2.0.12 to 2.0.17: under Cleanroom (Java 25) the Vulkan tracer runs on the game's own LWJGL; mob textures (up to 1024); dropped and held items traced texel by texel; player skin overlays; Distant Horizons terrain in the right place behind the traced world.
+- 2.0.3 to 2.0.10: your hand and held item take the traced light; tile-entity models no longer jiggle; the test survives a hard crash in the gallery; OpenGL pixel state reset before every upload.
+- Tekkit Bots 2.1.0 and 2.1.1: bots build houses, towers, walls and castles from shared plans, farm wheat, and reach 6 blocks out when building.
 
 ## 2.0 (release)
 

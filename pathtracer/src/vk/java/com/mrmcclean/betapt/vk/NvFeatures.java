@@ -66,7 +66,9 @@ public final class NvFeatures {
             DLSSOptimalSettings_renderHeightMax = 56, DLSSOptimalSettings_VERSION = 1;
     static final byte[] DLSSOptimalSettings_GUID = g(0x57, 0x09, 0x1d, 0xef, 0x58, 0xfd, 0xf7, 0x4d, 0xb5, 0x04, 0x8b, 0x69, 0xd8, 0xaa, 0x6b, 0x76);
     static final int RENDER_API_VULKAN = 2, ENGINE_CUSTOM = 0, LOG_DEFAULT = 1, LOG_VERBOSE = 2;
-    static final long PREF_DISABLE_CL_STATE_TRACKING = 1;
+    // sl_core_types.h PreferenceFlags: eDisableCLStateTracking 1 << 0, eUseFrameBasedResourceTagging 1 << 7. The second is
+    // required for slSetTagForFrame: without it every tag call fails with eErrorInvalidIntegration (19)
+    static final long PREF_DISABLE_CL_STATE_TRACKING = 1, PREF_FRAME_BASED_TAGGING = 1L << 7;
     public static final int DLSS_PERF = 1, DLSS_BALANCED = 2, DLSS_QUALITY = 3, DLSS_ULTRA_PERF = 4, DLSS_DLAA = 6;
     static final int B_FALSE = 0, B_TRUE = 1, RESULT_OK = 0;
     // ---- end of generated part
@@ -193,7 +195,7 @@ public final class NvFeatures {
             MemoryUtil.memPutAddress(prefs + Preferences_pathsToPlugins, paths);
             MemoryUtil.memPutInt(prefs + Preferences_numPathsToPlugins, 1);
             MemoryUtil.memPutAddress(prefs + Preferences_pathToLogsAndData, logDir);
-            MemoryUtil.memPutLong(prefs + Preferences_flags, PREF_DISABLE_CL_STATE_TRACKING); // no over-the-air downloads
+            MemoryUtil.memPutLong(prefs + Preferences_flags, PREF_DISABLE_CL_STATE_TRACKING | PREF_FRAME_BASED_TAGGING); // no over-the-air downloads
             MemoryUtil.memPutAddress(prefs + Preferences_featuresToLoad, features);
             MemoryUtil.memPutInt(prefs + Preferences_numFeaturesToLoad, 1);
             MemoryUtil.memPutInt(prefs + Preferences_applicationId, 0);

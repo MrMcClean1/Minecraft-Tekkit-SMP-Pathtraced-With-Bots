@@ -54,6 +54,10 @@ public final class VkBridge {
         Path dir = BetaPTConfig.gameDir().resolve("betapt").resolve("vk");
         Files.createDirectories(dir);
         ClassLoader game = gameLwjgl3();
+        // Our own LWJGL 3.3.6 lists a device's extensions on its 64 KB thread stack when it makes a Vulkan instance
+        // (VkInstance.getAvailableDeviceExtensions): NVIDIA has about 250 of 260 bytes each, and it ran out ("Out of
+        // stack space"). 1 MB, set before LWJGL 3 first loads. (Cleanroom's LWJGL 3.4 is the game's, already running.)
+        if (game == null && System.getProperty("org.lwjgl.system.stackSize") == null) System.setProperty("org.lwjgl.system.stackSize", "1024");
         String[] files = game != null ? SHARED_FILES : FILES;
         URL[] urls = new URL[files.length];
         for (int i = 0; i < files.length; i++) {

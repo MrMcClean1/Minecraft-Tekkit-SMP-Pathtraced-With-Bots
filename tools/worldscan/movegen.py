@@ -1,5 +1,5 @@
 import sys, os, struct, zlib, gzip
-sys.path.insert(0, os.path.expanduser('~/scan'))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # nbt.py and nbt2.py sit next to this script
 import nbt2
 from nbt import rd
 W=sys.argv[1]; R=W+'/region/r.-1.0.mca'; DRY=len(sys.argv)>2

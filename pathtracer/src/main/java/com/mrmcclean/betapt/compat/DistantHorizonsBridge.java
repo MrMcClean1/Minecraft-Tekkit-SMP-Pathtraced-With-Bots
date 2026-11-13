@@ -63,11 +63,14 @@ public final class DistantHorizonsBridge {
             {"com.seibel.distanthorizons.core.config.Config$Client$Advanced$Graphics$Quality", "vanillaFadeMode", "enum:com.seibel.distanthorizons.api.enums.config.EDhApiMcRenderingFadeMode:NONE"},
             {"com.seibel.distanthorizons.core.config.Config$Client$Advanced$Graphics$Quality", "ditherDhFade", "false"},
             {"com.seibel.distanthorizons.core.config.Config$Client$Advanced$Graphics$GenericRendering", "enableCloudRendering", "false"}};
+    /** The pack test's sky check: the overrides stay on for Minecraft's own picture too (else DH's clouds are in it as a second layer). */
+    public static boolean hold;
     /** What the overrides did, for the pack test. */
     public static String overrideStatus = "";
 
     @SuppressWarnings({"unchecked", "rawtypes"})
     public static void overrides(boolean tracing) {
+        tracing |= hold;
         if (overrideFailed || tracing == overridden || !active() || Boolean.getBoolean("betapt.dhKeepSettings")) return;
         overridden = tracing;
         StringBuilder s = new StringBuilder();
