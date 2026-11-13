@@ -1,5 +1,10 @@
 # Changelog
 
+## Path tracer 2.0.47 to 2.0.50 (November 2026): RTX Dynamic Vibrance, test window
+
+- RTX Dynamic Vibrance (Effects > NVIDIA RTX: Off, Low, Medium, High): NVIDIA's AI vibrance filter on the finished picture. It needs NVIDIA's own `sl.deepdvc.dll` and `nvngx_deepdvc.dll`; the ones in the public Streamline SDK draw a "do not distribute" banner, so the packs don't include them and it reports "isn't supported" until real ones are in `betapt-nvidia`.
+- Tests in the background keep the window at 1280 x 720 even when the loader replaces its window after start-up (Cleanroom did, and one run went full size).
+
 ## Path tracer 2.0.45 and 2.0.46 (November 2026): DLSS Ray Reconstruction
 
 - DLSS Ray Reconstruction (Effects > NVIDIA RTX, with DLSS on): NVIDIA's denoiser trained for ray tracing denoises and upscales in one go, in place of the path tracer's own denoiser. Needs `sl.dlss_d.dll` and `nvngx_dlssd.dll` (Streamline SDK 2.14.16) in `betapt-nvidia`. The RTX test checks it at DLAA and Quality.

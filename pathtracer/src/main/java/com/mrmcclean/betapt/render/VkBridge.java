@@ -250,6 +250,7 @@ public final class VkBridge {
                     PathTracer nvp = PathTracer.INSTANCE; // NVIDIA RTX extras, each only if switched on
                     in.put("dlss", nvp.upscaler == PathTracer.UPSCALER_DLSS);
                     in.put("rr", nvp.upscaler == PathTracer.UPSCALER_DLSS && nvp.rayReconstruction);
+                    in.put("dvc", nvp.deepDvc);
                     in.put("reflex", nvp.lowLatency == 2);
                     in.put("ser", nvp.ser);
                     in.put("omm", nvp.omm);
@@ -270,6 +271,8 @@ public final class VkBridge {
                     mDlssRR = c.getMethod("dlssRR", int.class, int.class, int.class, int.class, int.class, int.class, int.class, int.class, int.class, int.class, int.class, float[].class, boolean.class);
                     mRrSizes = c.getMethod("rrSizes", int.class, int.class, int.class);
                     mRrReady = c.getMethod("rrReady");
+                    mDeepDvc = c.getMethod("deepDvc", int.class, int.class, int.class, boolean.class, float.class, float.class);
+                    mDvcReady = c.getMethod("dvcReady");
                     mReflex = c.getMethod("reflexFrame", int.class);
                     mReflexOn = c.getMethod("reflexOn");
                     mNvStatus = c.getMethod("nvStatus");
@@ -435,7 +438,18 @@ public final class VkBridge {
         catch (Throwable t) { nvStatus = "DLSS: " + t; return 0; }
     }
 
-    private static Method mDlssRR, mRrSizes, mRrReady;
+    private static Method mDlssRR, mRrSizes, mRrReady, mDeepDvc, mDvcReady;
+
+    public static boolean dvcReady() {
+        try { return live != null && mDvcReady != null && (Boolean) mDvcReady.invoke(live); } catch (Throwable t) { return false; }
+    }
+
+    /** RTX Dynamic Vibrance on the finished picture (VkLive.deepDvc): the OpenGL texture with the result, or 0. */
+    public static int deepDvc(int tex, int w, int h, boolean hdr16, float intensity, float saturation) {
+        if (live == null || liveFailed || mDeepDvc == null) return 0;
+        try { return (Integer) withLwjgl3(() -> mDeepDvc.invoke(live, tex, w, h, hdr16, intensity, saturation)); }
+        catch (Throwable t) { nvStatus = "Dynamic Vibrance: " + t; return 0; }
+    }
 
     public static boolean rrReady() {
         try { return live != null && mRrReady != null && (Boolean) mRrReady.invoke(live); } catch (Throwable t) { return false; }

@@ -85,6 +85,11 @@ public final class NvFeatures {
     static final byte[] DLSSDOptimalSettings_GUID = g(0x37, 0xc6, 0xd0, 0xfb, 0x8f, 0xa2, 0xf2, 0x41, 0xbc, 0x91, 0xb4, 0x21, 0xfa, 0xee, 0x8e, 0x1e);
     static final int NORMAL_ROUGHNESS_PACKED = 1; // roughness in the normals' w
 
+    // ---- RTX Dynamic Vibrance (sl_deepdvc.h): a filter on the finished, tone-mapped picture
+    static final int FEATURE_DEEPDVC = 5;
+    static final int DeepDVCOptions_SIZE = 48, DeepDVCOptions_mode = 32, DeepDVCOptions_intensity = 36, DeepDVCOptions_saturationBoost = 40, DeepDVCOptions_VERSION = 1;
+    static final byte[] DeepDVCOptions_GUID = g(0xad, 0x8a, 0x28, 0x23, 0x7e, 0x7e, 0x2a, 0xbe, 0x91, 0x67, 0x27, 0xda, 0x30, 0xa3, 0x04, 0x6b);
+
     private static byte[] g(int... b) { byte[] r = new byte[b.length]; for (int i = 0; i < b.length; i++) r[i] = (byte) b[i]; return r; }
 
     /** A BaseStructure: zeroed, with its GUID and version filled in (SL_STRUCT_BEGIN). */
@@ -198,9 +203,13 @@ public final class NvFeatures {
             long logDir = MemoryUtil.memAddress(MemoryUtil.memUTF16(logs.getAbsolutePath()));
             // Ray Reconstruction too when its plugin is there (sl.dlss_d.dll and nvngx_dlssd.dll from the same SDK)
             boolean rr = new File(d, "sl.dlss_d.dll").isFile() && new File(d, "nvngx_dlssd.dll").isFile();
-            long features = MemoryUtil.nmemCalloc(2, 4);
-            MemoryUtil.memPutInt(features, FEATURE_DLSS);
-            if (rr) MemoryUtil.memPutInt(features + 4, FEATURE_DLSS_RR);
+            // and RTX Dynamic Vibrance when its plugin is there (sl.deepdvc.dll and nvngx_deepdvc.dll)
+            boolean dvc = new File(d, "sl.deepdvc.dll").isFile() && new File(d, "nvngx_deepdvc.dll").isFile();
+            long features = MemoryUtil.nmemCalloc(3, 4);
+            int nFeatures = 0;
+            MemoryUtil.memPutInt(features + 4L * nFeatures++, FEATURE_DLSS);
+            if (rr) MemoryUtil.memPutInt(features + 4L * nFeatures++, FEATURE_DLSS_RR);
+            if (dvc) MemoryUtil.memPutInt(features + 4L * nFeatures++, FEATURE_DEEPDVC);
             long engineVersion = MemoryUtil.memAddress(MemoryUtil.memUTF8("1.0"));
             long projectId = MemoryUtil.memAddress(MemoryUtil.memUTF8("6a1b8f3e-0c47-4b5e-9d1a-7f2e5c3b9a10"));
             keep.put("prefs", prefs); keep.put("pluginDir", pluginDir); keep.put("paths", paths); keep.put("logDir", logDir);
@@ -212,7 +221,7 @@ public final class NvFeatures {
             MemoryUtil.memPutAddress(prefs + Preferences_pathToLogsAndData, logDir);
             MemoryUtil.memPutLong(prefs + Preferences_flags, PREF_DISABLE_CL_STATE_TRACKING | PREF_FRAME_BASED_TAGGING); // no over-the-air downloads
             MemoryUtil.memPutAddress(prefs + Preferences_featuresToLoad, features);
-            MemoryUtil.memPutInt(prefs + Preferences_numFeaturesToLoad, rr ? 2 : 1);
+            MemoryUtil.memPutInt(prefs + Preferences_numFeaturesToLoad, nFeatures);
             MemoryUtil.memPutInt(prefs + Preferences_applicationId, 0);
             MemoryUtil.memPutInt(prefs + Preferences_engine, ENGINE_CUSTOM);
             MemoryUtil.memPutAddress(prefs + Preferences_engineVersion, engineVersion);
@@ -417,6 +426,7 @@ public final class NvFeatures {
             r = slSetConstants.call(constants, token, rrViewport);
             if (r != RESULT_OK) { rrStatus = "Ray Reconstruction: constants error " + r; return 0; }
         }
+        tokenFresh = true; // Dynamic Vibrance, later in the same frame, uses this token too
         return token;
     }
 
@@ -539,6 +549,80 @@ public final class NvFeatures {
         return true;
     }
 
+    // ---- RTX Dynamic Vibrance for one VkLive
+
+    private Fn slDeepDVCSetOptions;
+    private long dvcViewport, dvcOptions, dvcResource, dvcTag, dvcInputs;
+    private boolean dvcReady, tokenFresh;
+    public String dvcStatus = "";
+
+    /** After the Vulkan device is made through Streamline: is Dynamic Vibrance there (plugin loaded) and supported? */
+    boolean dvcAfterDevice(VkPhysicalDevice physical) {
+        if (!slStarted) { dvcStatus = "Dynamic Vibrance: " + status; return false; }
+        try {
+            if (adapter == 0) {
+                adapter = struct(AdapterInfo_SIZE, AdapterInfo_GUID, AdapterInfo_VERSION);
+                MemoryUtil.memPutAddress(adapter + AdapterInfo_vkPhysicalDevice, physical.address());
+            }
+            int r = slIsFeatureSupported.call(FEATURE_DEEPDVC, adapter);
+            if (r != RESULT_OK) { dvcStatus = "Dynamic Vibrance isn't supported here (Streamline result " + r + "; are sl.deepdvc.dll and nvngx_deepdvc.dll in " + dir().getName() + "?)"; return false; }
+            try (MemoryStack stack = MemoryStack.stackPush()) {
+                PointerBuffer p = stack.callocPointer(1);
+                r = slGetFeatureFunction.call(FEATURE_DEEPDVC, MemoryUtil.memAddress(stack.UTF8("slDeepDVCSetOptions")), p.address());
+                if (r != RESULT_OK || p.get(0) == 0) { dvcStatus = "Dynamic Vibrance: no slDeepDVCSetOptions (" + r + ")"; return false; }
+                slDeepDVCSetOptions = new Fn(p.get(0), "PP");
+            }
+            dvcViewport = struct(ViewportHandle_SIZE, ViewportHandle_GUID, ViewportHandle_VERSION);
+            MemoryUtil.memPutInt(dvcViewport + ViewportHandle_value, 2); // its own viewport: DLSS has 0, Ray Reconstruction 1
+            dvcOptions = struct(DeepDVCOptions_SIZE, DeepDVCOptions_GUID, DeepDVCOptions_VERSION);
+            dvcResource = struct(Resource_SIZE, Resource_GUID, Resource_VERSION);
+            dvcTag = struct(ResourceTag_SIZE, ResourceTag_GUID, ResourceTag_VERSION);
+            MemoryUtil.memPutAddress(dvcTag + ResourceTag_resource, dvcResource);
+            MemoryUtil.memPutInt(dvcTag + ResourceTag_type, BUF_OUT_COLOR);
+            MemoryUtil.memPutInt(dvcTag + ResourceTag_lifecycle, LIFE_VALID_UNTIL_EVALUATE);
+            dvcInputs = MemoryUtil.nmemCalloc(1, 8);
+            MemoryUtil.memPutAddress(dvcInputs, dvcViewport);
+            if (tokenSlot == 0) { tokenSlot = MemoryUtil.nmemCalloc(1, 8); frameIndex = MemoryUtil.nmemCalloc(1, 4); }
+            dvcReady = true;
+            dvcStatus = "Dynamic Vibrance ready";
+            return true;
+        } catch (Throwable t) {
+            dvcStatus = "Dynamic Vibrance: " + t;
+            return false;
+        }
+    }
+
+    boolean dvcReady() { return dvcReady; }
+
+    /**
+     * Records Dynamic Vibrance into cb: it filters image ({VkImage, memory, view, VkFormat, width, height, usage}, the
+     * finished picture) in place. intensity and saturation boost 0..1.
+     */
+    boolean dvcRecord(VkCommandBuffer cb, long[] image, float intensity, float saturation) {
+        if (!dvcReady) return false;
+        MemoryUtil.memPutInt(dvcOptions + DeepDVCOptions_mode, 1); // on
+        MemoryUtil.memPutFloat(dvcOptions + DeepDVCOptions_intensity, intensity);
+        MemoryUtil.memPutFloat(dvcOptions + DeepDVCOptions_saturationBoost, saturation);
+        int r = slDeepDVCSetOptions.call(dvcViewport, dvcOptions);
+        if (r != RESULT_OK) { dvcStatus = "Dynamic Vibrance: options error " + r; return false; }
+        putResource(dvcResource, image);
+        long token;
+        if (tokenFresh) token = MemoryUtil.memGetAddress(tokenSlot); // DLSS or Ray Reconstruction made this frame's
+        else {
+            MemoryUtil.memPutInt(frameIndex, MemoryUtil.memGetInt(frameIndex) + 1);
+            r = slGetNewFrameToken.call(tokenSlot, frameIndex);
+            token = MemoryUtil.memGetAddress(tokenSlot);
+            if (r != RESULT_OK || token == 0) { dvcStatus = "Dynamic Vibrance: frame token error " + r; return false; }
+        }
+        tokenFresh = false;
+        r = slSetTagForFrame.call(token, dvcViewport, dvcTag, 1, cb.address());
+        if (r != RESULT_OK) { dvcStatus = "Dynamic Vibrance: tag error " + r; return false; }
+        r = slEvaluateFeature.call(FEATURE_DEEPDVC, token, dvcInputs, 1, cb.address());
+        if (r != RESULT_OK) { dvcStatus = "Dynamic Vibrance: evaluate error " + r; return false; }
+        dvcStatus = "Dynamic Vibrance running";
+        return true;
+    }
+
     private static void putResource(long res, long[] im) {
         MemoryUtil.memPutByte(res + Resource_type, (byte) 0); // a 2D texture
         MemoryUtil.memPutAddress(res + Resource_native, im[0]);
@@ -634,9 +718,10 @@ public final class NvFeatures {
         }
         dlssReady = false; rrReady = false;
         long[] mem = {viewport, adapter, options, optimal, constants, resources, tags, inputs, tokenSlot, frameIndex,
-                rrViewport, rrOptions, rrOptimal, rrResources, rrTags, rrInputs};
+                rrViewport, rrOptions, rrOptimal, rrResources, rrTags, rrInputs, dvcViewport, dvcOptions, dvcResource, dvcTag, dvcInputs};
         for (long p : mem) if (p != 0) MemoryUtil.nmemFree(p);
         viewport = adapter = options = optimal = constants = resources = tags = inputs = tokenSlot = frameIndex = 0;
         rrViewport = rrOptions = rrOptimal = rrResources = rrTags = rrInputs = 0;
+        dvcViewport = dvcOptions = dvcResource = dvcTag = dvcInputs = 0; dvcReady = false;
     }
 }
