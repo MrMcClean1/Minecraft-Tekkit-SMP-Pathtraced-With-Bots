@@ -14,9 +14,4 @@ public final class J8 {
         for (int n; (n = in.read(b)) > 0; ) o.write(b, 0, n);
         return o.toByteArray();
     }
-    public static <K, V> Map<K, V> mapOf(Object... kv) {
-        Map<K, V> m = new LinkedHashMap<>();
-        for (int i = 0; i + 1 < kv.length; i += 2) { @SuppressWarnings("unchecked") K k = (K) kv[i]; @SuppressWarnings("unchecked") V v = (V) kv[i + 1]; m.put(k, v); }
-        return Collections.unmodifiableMap(m);
-    }
 }

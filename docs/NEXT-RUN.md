@@ -1,5 +1,8 @@
 # Next run
 
+> November 2026: the path tracer's state and open items are in CLAUDE.md (State at handoff, Open items); the tracer notes below are from October and mostly done. The bots' plans further down (the language model, death chests, machine loading) still stand.
+
+
 ## Open from the full test (10/31)
 
 - Done: paler colours were the test measuring block edges (a large orange floor traces vivid); fruit leaves fixed (base tint); missing-texture faces use the particle texture.

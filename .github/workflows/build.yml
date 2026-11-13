@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        project: [pathtracer, bots, betasurvival]
+        project: [pathtracer, bots, music, betasurvival]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4

@@ -744,7 +744,9 @@ public final class PackTest {
             double[] a = average(van, px[0], px[1], r), b = average(tr, px[0], px[1], r);
             if (skyish(a)) { // Minecraft hadn't drawn that chunk yet: only the traced side can be checked
                 gallerySkipped++;
-                if (checker(tr, px[0], px[1], r)) {
+                // (an averaged magenta and black checkerboard passes for sky too: when Minecraft's picture has the
+                // missing texture there as well, the block has none in the pack, and the tracer is right to show it so)
+                if (checker(tr, px[0], px[1], r) && !checker(van, px[0], px[1], r * 2)) {
                     galleryFlagged++;
                     g.drawRect(px[0] - r * 3, px[1] - r * 3, r * 6, r * 6);
                     warn("block " + name(st), "purple/black in the traced picture (its texture wasn't found)");
@@ -756,7 +758,9 @@ public final class PackTest {
             int[] fp = project(cam, wx + SPACING * 0.5, FLOOR_Y + 0.02, wz, tr.getWidth(), tr.getHeight());
             if (!stoneAt(van, cam, wx + SPACING * 0.5, FLOOR_Y + 0.02, wz) || fp != null && colourProblem(average(van, fp[0], fp[1], r), a) == null && Math.abs(lum(average(van, fp[0], fp[1], r)) - lum(a)) < 0.04) {
                 gallerySkipped++;
-                if (checker(tr, px[0], px[1], r)) { galleryFlagged++; g.drawRect(px[0] - r * 3, px[1] - r * 3, r * 6, r * 6); warn("block " + name(st), "purple/black in the traced picture (its texture wasn't found)"); }
+                // (an averaged magenta and black checkerboard passes for sky too: when Minecraft's picture has the
+                // missing texture there as well, the block has none in the pack, and the tracer is right to show it so)
+                if (checker(tr, px[0], px[1], r) && !checker(van, px[0], px[1], r * 2)) { galleryFlagged++; g.drawRect(px[0] - r * 3, px[1] - r * 3, r * 6, r * 6); warn("block " + name(st), "purple/black in the traced picture (its texture wasn't found)"); }
                 continue;
             }
             galleryChecked++;

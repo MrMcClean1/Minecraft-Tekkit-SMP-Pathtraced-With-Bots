@@ -1,5 +1,11 @@
 # Changelog
 
+## Path tracer 2.0.51 (November 2026): clean-up
+
+- The Beta tracer's leftovers are gone: the benchmark, multiplayer and autotest settings in `betapt.properties` (no longer read), the "simulate no Vulkan" switch, and the unused Vulkan probe and its shader. Effects > "Test at title screen" cycles Off, Quick, Full.
+- The block gallery no longer flags blocks that have no texture in the pack itself (Minecraft draws them as the purple and black checkerboard too, e.g. Debark's stripped Aether logs).
+- GitHub Actions builds Pack Music too.
+
 ## Path tracer 2.0.47 to 2.0.50 (November 2026): RTX Dynamic Vibrance, test window
 
 - RTX Dynamic Vibrance (Effects > NVIDIA RTX: Off, Low, Medium, High): NVIDIA's AI vibrance filter on the finished picture. It needs NVIDIA's own `sl.deepdvc.dll` and `nvngx_deepdvc.dll`; the ones in the public Streamline SDK draw a "do not distribute" banner, so the packs don't include them and it reports "isn't supported" until real ones are in `betapt-nvidia`.
