@@ -316,6 +316,15 @@ public final class PackTest {
         } catch (Throwable ignored) {}
     }
 
+    /**
+     * While the test itself runs in the background no sound starts at all: the travel whoosh of each dimension change
+     * came through the low volume above (the sound engine takes its volume from the settings again as it restarts).
+     * Only while it runs, so the pack test's music check before it still hears its own tracks.
+     */
+    @SubscribeEvent
+    public void sound(net.minecraftforge.client.event.sound.PlaySoundEvent e) {
+        if (background && running) e.setResultSound(null);
+    }
     private void wait(int frames) { settle = Math.max(settle, frames); }
     private java.util.function.BooleanSupplier until;
     private int untilTicks;
