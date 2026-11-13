@@ -77,7 +77,7 @@ The game closes when it's done. In `tekkitpt-test/<date>/` the picture to send i
 How to start it:
 
 - In game: Options > Video Settings > Path Tracer... > Effects... > "Test at title screen" (Quick or Full), then restart.
-- Or a file `.minecraft/tekkitpt-test/run` with a word in it: `quick` (or empty), `full`, `vulkan`, `rtx` (the Vulkan check and the NVIDIA extras: DLSS in every mode, Reflex, shader execution reordering, micromaps), `everything` (full, Vulkan forced on, the NVIDIA extras and the performance part; about 10 minutes), or a comma list of parts: `gallery, lights, mobs, items, menus, keys, presets, vulkan, rtx, perf, scenes, sky, power, cables, dims`.
+- Or a file `.minecraft/tekkitpt-test/run` with a word in it: `quick` (or empty), `full`, `vulkan`, `rtx` (the Vulkan check and the NVIDIA extras: DLSS in every mode, Ray Reconstruction, Reflex, shader execution reordering, micromaps), `everything` (full, Vulkan forced on, the NVIDIA extras and the performance part; about 10 minutes), or a comma list of parts: `gallery, lights, mobs, items, menus, keys, presets, vulkan, rtx, perf, scenes, sky, power, cables, dims`.
 - Or the JVM argument `-Dtekkitpt.test=quick|full` (add `-Dtekkitpt.test.only=gallery,lights,mobs,menus,keys,presets,dims` for some parts).
 
 It makes a flat creative world `TekkitPTTest` and checks:

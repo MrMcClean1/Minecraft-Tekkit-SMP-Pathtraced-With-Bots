@@ -124,7 +124,7 @@ public final class VkBridge {
         liveError = on ? "Vulkan ray tracing not available (simulated by the autotest)" : null;
     }
     /** The textures changed (texture pack): the Vulkan tracer starts over with the new ones next frame. */
-    public static void reopen() { liveW = -1; }
+    public static void reopen() { liveW = -1; PathTracer.INSTANCE.rrFailed = false; }
     /** The test: try the Vulkan tracer again after it stopped (it otherwise stays on OpenGL until the game restarts). */
     public static void retryAfterFailure() { liveFailed = false; liveError = null; liveW = -1; }
     /** Why the Vulkan tracer stopped (shown on F3), or null. */
@@ -249,6 +249,7 @@ public final class VkBridge {
                     in.put("blockLum", blockLum());
                     PathTracer nvp = PathTracer.INSTANCE; // NVIDIA RTX extras, each only if switched on
                     in.put("dlss", nvp.upscaler == PathTracer.UPSCALER_DLSS);
+                    in.put("rr", nvp.upscaler == PathTracer.UPSCALER_DLSS && nvp.rayReconstruction);
                     in.put("reflex", nvp.lowLatency == 2);
                     in.put("ser", nvp.ser);
                     in.put("omm", nvp.omm);
@@ -266,6 +267,9 @@ public final class VkBridge {
                     mDlss = c.getMethod("dlss", int.class, int.class, int.class, int.class, int.class, int.class, int.class, int.class, float[].class, boolean.class);
                     mDlssSizes = c.getMethod("dlssSizes", int.class, int.class, int.class);
                     mDlssReady = c.getMethod("dlssReady");
+                    mDlssRR = c.getMethod("dlssRR", int.class, int.class, int.class, int.class, int.class, int.class, int.class, int.class, int.class, int.class, int.class, float[].class, boolean.class);
+                    mRrSizes = c.getMethod("rrSizes", int.class, int.class, int.class);
+                    mRrReady = c.getMethod("rrReady");
                     mReflex = c.getMethod("reflexFrame", int.class);
                     mReflexOn = c.getMethod("reflexOn");
                     mNvStatus = c.getMethod("nvStatus");
@@ -429,6 +433,27 @@ public final class VkBridge {
         if (live == null || liveFailed || mDlss == null) return 0;
         try { return (Integer) withLwjgl3(() -> mDlss.invoke(live, color, depth, motion, rw, rh, ow, oh, mode, c, reset)); }
         catch (Throwable t) { nvStatus = "DLSS: " + t; return 0; }
+    }
+
+    private static Method mDlssRR, mRrSizes, mRrReady;
+
+    public static boolean rrReady() {
+        try { return live != null && mRrReady != null && (Boolean) mRrReady.invoke(live); } catch (Throwable t) { return false; }
+    }
+
+    public static int[] rrSizes(int mode, int ow, int oh) {
+        if (live == null || mRrSizes == null) return null;
+        try { return (int[]) withLwjgl3(() -> mRrSizes.invoke(live, mode, ow, oh)); } catch (Throwable t) { return null; }
+    }
+
+    /**
+     * DLSS Ray Reconstruction on the Vulkan side (VkLive.dlssRR): the OpenGL texture with the denoised, window-sized
+     * HDR picture, or 0 (then the tracer's own denoiser and DLSS or FSR).
+     */
+    public static int dlssRR(int color, int depth, int motion, int albedo, int specular, int normal, int rw, int rh, int ow, int oh, int mode, float[] c, boolean reset) {
+        if (live == null || liveFailed || mDlssRR == null) return 0;
+        try { return (Integer) withLwjgl3(() -> mDlssRR.invoke(live, color, depth, motion, albedo, specular, normal, rw, rh, ow, oh, mode, c, reset)); }
+        catch (Throwable t) { nvStatus = "Ray Reconstruction: " + t; return 0; }
     }
 
     private static Method mSteps;

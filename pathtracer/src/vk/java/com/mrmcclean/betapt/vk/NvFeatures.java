@@ -73,6 +73,18 @@ public final class NvFeatures {
     static final int B_FALSE = 0, B_TRUE = 1, RESULT_OK = 0;
     // ---- end of generated part
 
+    // ---- DLSS Ray Reconstruction (sl_dlss_d.h, sl_core_types.h of the Streamline 2.14.16 SDK). Offsets worked out from
+    // the header by hand: BaseStructure is 32 bytes, Boolean one byte, enums 4, float4x4 sixteen floats (row major).
+    static final int FEATURE_DLSS_RR = 1001;
+    static final int BUF_ALBEDO = 7, BUF_SPECULAR_ALBEDO = 8, BUF_NORMAL_ROUGHNESS = 14;
+    static final int DLSSDOptions_SIZE = 224, DLSSDOptions_mode = 32, DLSSDOptions_outputWidth = 36, DLSSDOptions_outputHeight = 40,
+            DLSSDOptions_sharpness = 44, DLSSDOptions_preExposure = 48, DLSSDOptions_exposureScale = 52, DLSSDOptions_colorBuffersHDR = 56,
+            DLSSDOptions_normalRoughnessMode = 60, DLSSDOptions_worldToCameraView = 64, DLSSDOptions_cameraViewToWorld = 128,
+            DLSSDOptions_alphaUpscalingEnabled = 192, DLSSDOptions_VERSION = 3;
+    static final byte[] DLSSDOptions_GUID = g(0x04, 0x75, 0xd8, 0x0a, 0x4e, 0x77, 0xf3, 0x4b, 0x96, 0x33, 0xa4, 0x4d, 0x1f, 0x7f, 0x9c, 0xb8);
+    static final byte[] DLSSDOptimalSettings_GUID = g(0x37, 0xc6, 0xd0, 0xfb, 0x8f, 0xa2, 0xf2, 0x41, 0xbc, 0x91, 0xb4, 0x21, 0xfa, 0xee, 0x8e, 0x1e);
+    static final int NORMAL_ROUGHNESS_PACKED = 1; // roughness in the normals' w
+
     private static byte[] g(int... b) { byte[] r = new byte[b.length]; for (int i = 0; i < b.length; i++) r[i] = (byte) b[i]; return r; }
 
     /** A BaseStructure: zeroed, with its GUID and version filled in (SL_STRUCT_BEGIN). */
@@ -184,8 +196,11 @@ public final class NvFeatures {
             File logs = new File(d, "logs");
             logs.mkdirs();
             long logDir = MemoryUtil.memAddress(MemoryUtil.memUTF16(logs.getAbsolutePath()));
-            long features = MemoryUtil.nmemCalloc(1, 4);
+            // Ray Reconstruction too when its plugin is there (sl.dlss_d.dll and nvngx_dlssd.dll from the same SDK)
+            boolean rr = new File(d, "sl.dlss_d.dll").isFile() && new File(d, "nvngx_dlssd.dll").isFile();
+            long features = MemoryUtil.nmemCalloc(2, 4);
             MemoryUtil.memPutInt(features, FEATURE_DLSS);
+            if (rr) MemoryUtil.memPutInt(features + 4, FEATURE_DLSS_RR);
             long engineVersion = MemoryUtil.memAddress(MemoryUtil.memUTF8("1.0"));
             long projectId = MemoryUtil.memAddress(MemoryUtil.memUTF8("6a1b8f3e-0c47-4b5e-9d1a-7f2e5c3b9a10"));
             keep.put("prefs", prefs); keep.put("pluginDir", pluginDir); keep.put("paths", paths); keep.put("logDir", logDir);
@@ -197,7 +212,7 @@ public final class NvFeatures {
             MemoryUtil.memPutAddress(prefs + Preferences_pathToLogsAndData, logDir);
             MemoryUtil.memPutLong(prefs + Preferences_flags, PREF_DISABLE_CL_STATE_TRACKING | PREF_FRAME_BASED_TAGGING); // no over-the-air downloads
             MemoryUtil.memPutAddress(prefs + Preferences_featuresToLoad, features);
-            MemoryUtil.memPutInt(prefs + Preferences_numFeaturesToLoad, 1);
+            MemoryUtil.memPutInt(prefs + Preferences_numFeaturesToLoad, rr ? 2 : 1);
             MemoryUtil.memPutInt(prefs + Preferences_applicationId, 0);
             MemoryUtil.memPutInt(prefs + Preferences_engine, ENGINE_CUSTOM);
             MemoryUtil.memPutAddress(prefs + Preferences_engineVersion, engineVersion);
@@ -337,8 +352,22 @@ public final class NvFeatures {
             MemoryUtil.memPutInt(res + Resource_flags, 0);
             MemoryUtil.memPutInt(res + Resource_usage, (int) im[6]);
         }
+        long token = frame((int) images[0][4], (int) images[0][5], c, reset);
+        if (token == 0) return false;
+        int r = slSetTagForFrame.call(token, viewport, tags, 4, cb.address());
+        if (r != RESULT_OK) { dlssStatus = "DLSS: tag error " + r; return false; }
+        r = slEvaluateFeature.call(FEATURE_DLSS, token, inputs, 1, cb.address());
+        if (r != RESULT_OK) { dlssStatus = "DLSS: evaluate error " + r; return false; }
+        dlssStatus = "DLSS running";
+        return true;
+    }
+
+    /**
+     * The camera constants for this frame (shared by DLSS and Ray Reconstruction) and a new frame token with them set
+     * on both viewports, or 0 (dlssStatus says why).
+     */
+    private long frame(int rw, int rh, float[] c, boolean reset) {
         // constants: a projection with no far plane (depth = 1 - near / distance, as the FSR inputs make it)
-        int rw = (int) images[0][4], rh = (int) images[0][5];
         float aspect = (float) rw / rh, tan = c[2], near = c[3];
         float sy = 1f / tan, sx = sy / aspect;
         float[] proj = {sx, 0, 0, 0, 0, sy, 0, 0, 0, 0, 1, 1, 0, 0, -near, 0}; // row major, row vectors (as Streamline's float4x4)
@@ -381,15 +410,148 @@ public final class NvFeatures {
         MemoryUtil.memPutInt(frameIndex, MemoryUtil.memGetInt(frameIndex) + 1);
         int r = slGetNewFrameToken.call(tokenSlot, frameIndex);
         long token = MemoryUtil.memGetAddress(tokenSlot);
-        if (r != RESULT_OK || token == 0) { dlssStatus = "DLSS: frame token error " + r; return false; }
+        if (r != RESULT_OK || token == 0) { dlssStatus = "DLSS: frame token error " + r; return 0; }
         r = slSetConstants.call(constants, token, viewport);
-        if (r != RESULT_OK) { dlssStatus = "DLSS: constants error " + r; return false; }
-        r = slSetTagForFrame.call(token, viewport, tags, 4, cb.address());
-        if (r != RESULT_OK) { dlssStatus = "DLSS: tag error " + r; return false; }
-        r = slEvaluateFeature.call(FEATURE_DLSS, token, inputs, 1, cb.address());
-        if (r != RESULT_OK) { dlssStatus = "DLSS: evaluate error " + r; return false; }
-        dlssStatus = "DLSS running";
+        if (r != RESULT_OK) { dlssStatus = "DLSS: constants error " + r; return 0; }
+        if (rrViewport != 0) {
+            r = slSetConstants.call(constants, token, rrViewport);
+            if (r != RESULT_OK) { rrStatus = "Ray Reconstruction: constants error " + r; return 0; }
+        }
+        return token;
+    }
+
+    // ---- DLSS Ray Reconstruction for one VkLive: denoises and upscales in one go, from the noisy HDR picture and guides
+
+    private Fn slDLSSDSetOptions, slDLSSDGetOptimalSettings;
+    private long rrViewport, rrOptions, rrOptimal, rrResources, rrTags, rrInputs;
+    private boolean rrReady;
+    public String rrStatus = "";
+    private int rrLastMode = -1, rrLastOw, rrLastOh;
+
+    /** After DLSS is ready: is Ray Reconstruction there (its plugin loaded) and supported on this GPU? */
+    boolean rrAfterDevice() {
+        if (!dlssReady) { rrStatus = ""; return false; }
+        try {
+            int r = slIsFeatureSupported.call(FEATURE_DLSS_RR, adapter);
+            if (r != RESULT_OK) { rrStatus = "Ray Reconstruction isn't supported here (Streamline result " + r + "; are sl.dlss_d.dll and nvngx_dlssd.dll in " + dir().getName() + "?)"; return false; }
+            try (MemoryStack stack = MemoryStack.stackPush()) {
+                PointerBuffer p = stack.callocPointer(1);
+                r = slGetFeatureFunction.call(FEATURE_DLSS_RR, MemoryUtil.memAddress(stack.UTF8("slDLSSDSetOptions")), p.address());
+                if (r != RESULT_OK || p.get(0) == 0) { rrStatus = "Ray Reconstruction: no slDLSSDSetOptions (" + r + ")"; return false; }
+                slDLSSDSetOptions = new Fn(p.get(0), "PP");
+                p.put(0, 0);
+                r = slGetFeatureFunction.call(FEATURE_DLSS_RR, MemoryUtil.memAddress(stack.UTF8("slDLSSDGetOptimalSettings")), p.address());
+                if (r != RESULT_OK || p.get(0) == 0) { rrStatus = "Ray Reconstruction: no slDLSSDGetOptimalSettings (" + r + ")"; return false; }
+                slDLSSDGetOptimalSettings = new Fn(p.get(0), "PP");
+            }
+            rrViewport = struct(ViewportHandle_SIZE, ViewportHandle_GUID, ViewportHandle_VERSION);
+            MemoryUtil.memPutInt(rrViewport + ViewportHandle_value, 1); // its own viewport: DLSS keeps 0
+            rrOptions = struct(DLSSDOptions_SIZE, DLSSDOptions_GUID, DLSSDOptions_VERSION);
+            rrOptimal = struct(DLSSOptimalSettings_SIZE, DLSSDOptimalSettings_GUID, DLSSOptimalSettings_VERSION); // same layout as DLSS's
+            rrResources = MemoryUtil.nmemCalloc(RR_IMAGES, Resource_SIZE);
+            rrTags = MemoryUtil.nmemCalloc(RR_IMAGES, ResourceTag_SIZE);
+            int[] types = {BUF_IN_COLOR, BUF_DEPTH, BUF_MVEC, BUF_ALBEDO, BUF_SPECULAR_ALBEDO, BUF_NORMAL_ROUGHNESS, BUF_OUT_COLOR};
+            for (int i = 0; i < RR_IMAGES; i++) {
+                long res = rrResources + (long) i * Resource_SIZE, tag = rrTags + (long) i * ResourceTag_SIZE;
+                for (int k = 0; k < 16; k++) {
+                    MemoryUtil.memPutByte(res + BASE_structType + k, Resource_GUID[k]);
+                    MemoryUtil.memPutByte(tag + BASE_structType + k, ResourceTag_GUID[k]);
+                }
+                MemoryUtil.memPutLong(res + BASE_structVersion, Resource_VERSION);
+                MemoryUtil.memPutLong(tag + BASE_structVersion, ResourceTag_VERSION);
+                MemoryUtil.memPutAddress(tag + ResourceTag_resource, res);
+                MemoryUtil.memPutInt(tag + ResourceTag_type, types[i]);
+                MemoryUtil.memPutInt(tag + ResourceTag_lifecycle, LIFE_VALID_UNTIL_EVALUATE);
+            }
+            rrInputs = MemoryUtil.nmemCalloc(1, 8);
+            MemoryUtil.memPutAddress(rrInputs, rrViewport);
+            rrReady = true;
+            rrStatus = "Ray Reconstruction ready";
+            return true;
+        } catch (Throwable t) {
+            rrStatus = "Ray Reconstruction: " + t;
+            return false;
+        }
+    }
+
+    boolean rrReady() { return rrReady; }
+
+    /** Images handed to Ray Reconstruction: noisy colour, depth, motion, diffuse albedo, specular albedo, normal + roughness, output. */
+    static final int RR_IMAGES = 7;
+
+    private void putRrOptions(int mode, int ow, int oh, float[] c) {
+        MemoryUtil.memPutInt(rrOptions + DLSSDOptions_mode, mode);
+        MemoryUtil.memPutInt(rrOptions + DLSSDOptions_outputWidth, ow);
+        MemoryUtil.memPutInt(rrOptions + DLSSDOptions_outputHeight, oh);
+        MemoryUtil.memPutFloat(rrOptions + DLSSDOptions_sharpness, 0f);
+        MemoryUtil.memPutFloat(rrOptions + DLSSDOptions_preExposure, 1f);
+        MemoryUtil.memPutFloat(rrOptions + DLSSDOptions_exposureScale, 1f);
+        MemoryUtil.memPutByte(rrOptions + DLSSDOptions_colorBuffersHDR, (byte) B_TRUE); // Ray Reconstruction takes HDR only
+        MemoryUtil.memPutInt(rrOptions + DLSSDOptions_normalRoughnessMode, NORMAL_ROUGHNESS_PACKED);
+        MemoryUtil.memPutByte(rrOptions + DLSSDOptions_alphaUpscalingEnabled, (byte) B_FALSE);
+        // world to camera view, row vectors (v * M): the camera's right, up and forward as columns, then the position
+        float[] w2v = id4(), v2w = id4();
+        if (c != null) {
+            float px = c[4], py = c[5], pz = c[6];
+            float[] f = {c[7], c[8], c[9]}, rt = {c[10], c[11], c[12]}, up = {c[13], c[14], c[15]};
+            for (int k = 0; k < 3; k++) {
+                w2v[k * 4] = rt[k]; w2v[k * 4 + 1] = up[k]; w2v[k * 4 + 2] = f[k];
+                v2w[k] = rt[k]; v2w[4 + k] = up[k]; v2w[8 + k] = f[k];
+            }
+            w2v[12] = -(px * rt[0] + py * rt[1] + pz * rt[2]);
+            w2v[13] = -(px * up[0] + py * up[1] + pz * up[2]);
+            w2v[14] = -(px * f[0] + py * f[1] + pz * f[2]);
+            v2w[12] = px; v2w[13] = py; v2w[14] = pz;
+        }
+        putMatrix(rrOptions + DLSSDOptions_worldToCameraView, w2v);
+        putMatrix(rrOptions + DLSSDOptions_cameraViewToWorld, v2w);
+    }
+
+    private static float[] id4() { return new float[]{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}; }
+
+    /** {optimal w, h, min w, h, max w, h} for Ray Reconstruction at a mode and window size, or null. */
+    int[] rrSizes(int mode, int ow, int oh) {
+        if (!rrReady) return null;
+        putRrOptions(mode, ow, oh, null);
+        int r = slDLSSDGetOptimalSettings.call(rrOptions, rrOptimal);
+        if (r != RESULT_OK) { rrStatus = "Ray Reconstruction: optimal settings error " + r; return null; }
+        return new int[]{MemoryUtil.memGetInt(rrOptimal + DLSSOptimalSettings_optimalRenderWidth), MemoryUtil.memGetInt(rrOptimal + DLSSOptimalSettings_optimalRenderHeight),
+                MemoryUtil.memGetInt(rrOptimal + DLSSOptimalSettings_renderWidthMin), MemoryUtil.memGetInt(rrOptimal + DLSSOptimalSettings_renderHeightMin),
+                MemoryUtil.memGetInt(rrOptimal + DLSSOptimalSettings_renderWidthMax), MemoryUtil.memGetInt(rrOptimal + DLSSOptimalSettings_renderHeightMax)};
+    }
+
+    /** Records Ray Reconstruction into cb. images: RR_IMAGES of {VkImage, memory, view, VkFormat, width, height, usage}; c as for dlssRecord. */
+    boolean rrRecord(VkCommandBuffer cb, int mode, long[][] images, float[] c, boolean reset) {
+        if (!rrReady) return false;
+        int ow = (int) images[RR_IMAGES - 1][4], oh = (int) images[RR_IMAGES - 1][5];
+        putRrOptions(mode, ow, oh, c); // the camera matrices change every frame
+        int r = slDLSSDSetOptions.call(rrViewport, rrOptions);
+        if (r != RESULT_OK) { rrStatus = "Ray Reconstruction: options error " + r; return false; }
+        if (mode != rrLastMode || ow != rrLastOw || oh != rrLastOh) { reset = true; rrLastMode = mode; rrLastOw = ow; rrLastOh = oh; }
+        for (int i = 0; i < RR_IMAGES; i++) putResource(rrResources + (long) i * Resource_SIZE, images[i]);
+        long token = frame((int) images[0][4], (int) images[0][5], c, reset);
+        if (token == 0) { if (rrStatus.isEmpty() || rrStatus.endsWith("ready")) rrStatus = "Ray Reconstruction: " + dlssStatus; return false; }
+        r = slSetTagForFrame.call(token, rrViewport, rrTags, RR_IMAGES, cb.address());
+        if (r != RESULT_OK) { rrStatus = "Ray Reconstruction: tag error " + r; return false; }
+        r = slEvaluateFeature.call(FEATURE_DLSS_RR, token, rrInputs, 1, cb.address());
+        if (r != RESULT_OK) { rrStatus = "Ray Reconstruction: evaluate error " + r; return false; }
+        rrStatus = "Ray Reconstruction running";
         return true;
+    }
+
+    private static void putResource(long res, long[] im) {
+        MemoryUtil.memPutByte(res + Resource_type, (byte) 0); // a 2D texture
+        MemoryUtil.memPutAddress(res + Resource_native, im[0]);
+        MemoryUtil.memPutAddress(res + Resource_memory, im[1]);
+        MemoryUtil.memPutAddress(res + Resource_view, im[2]);
+        MemoryUtil.memPutInt(res + Resource_state, VK_IMAGE_LAYOUT_GENERAL);
+        MemoryUtil.memPutInt(res + Resource_width, (int) im[4]);
+        MemoryUtil.memPutInt(res + Resource_height, (int) im[5]);
+        MemoryUtil.memPutInt(res + Resource_nativeFormat, (int) im[3]);
+        MemoryUtil.memPutInt(res + Resource_mipLevels, 1);
+        MemoryUtil.memPutInt(res + Resource_arrayLayers, 1);
+        MemoryUtil.memPutInt(res + Resource_flags, 0);
+        MemoryUtil.memPutInt(res + Resource_usage, (int) im[6]);
     }
 
     private static void putMatrix(long p, float[] m) { for (int i = 0; i < 16; i++) MemoryUtil.memPutFloat(p + 4L * i, m[i]); }
@@ -470,9 +632,11 @@ public final class NvFeatures {
             try { new Fn(llLib.getFunctionAddress("NvLL_VK_DestroyLowLatencyDevice"), "P").call(llDevice); } catch (Throwable ignored) {}
             llDevice = 0;
         }
-        dlssReady = false;
-        long[] mem = {viewport, adapter, options, optimal, constants, resources, tags, inputs, tokenSlot, frameIndex};
+        dlssReady = false; rrReady = false;
+        long[] mem = {viewport, adapter, options, optimal, constants, resources, tags, inputs, tokenSlot, frameIndex,
+                rrViewport, rrOptions, rrOptimal, rrResources, rrTags, rrInputs};
         for (long p : mem) if (p != 0) MemoryUtil.nmemFree(p);
         viewport = adapter = options = optimal = constants = resources = tags = inputs = tokenSlot = frameIndex = 0;
+        rrViewport = rrOptions = rrOptimal = rrResources = rrTags = rrInputs = 0;
     }
 }
