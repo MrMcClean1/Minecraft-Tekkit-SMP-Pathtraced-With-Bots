@@ -34,10 +34,13 @@ import java.util.*;
  *   perf                        frame time, GPU time, hand-off and stages
  *   info                        where you are, what you look at, the tracer's state
  *   gui                         close any open screen (pause menu, chat)
+ *   quit                        close the game
  *
  * Autostart: a file tekkitpt-live/autostart makes the game go from the title screen straight into the tracer's test
  * world, run the test parts named in it (vulkan if it's empty; any of gallery,lights,mobs,menus,keys,presets,vulkan,dims)
  * and stay there taking commands. The report and the comparison pictures are copied into tekkitpt-live.
+ * "world:<save folder>" in it opens that save instead (in the background, as a test runs) and waits for commands: use a
+ * copy of a world, since playing it changes it.
  */
 public final class LiveProbe {
     public static final LiveProbe INSTANCE = new LiveProbe();
@@ -94,8 +97,17 @@ public final class LiveProbe {
             autostarted = true;
             File a = new File(dir(), "autostart");
             if (a.isFile()) try {
-                PackTest.armForLive(new String(Files.readAllBytes(a.toPath()), StandardCharsets.UTF_8).trim());
-                log("autostart: into the test world");
+                String what = new String(Files.readAllBytes(a.toPath()), StandardCharsets.UTF_8).trim();
+                if (what.startsWith("world:")) {
+                    String folder = what.substring(6).trim();
+                    if (!new File(new File(mc.gameDir, "saves"), folder).isDirectory()) { log("autostart: no save " + folder); return; }
+                    PackTest.backgroundOnly();
+                    mc.launchIntegratedServer(folder, folder, null);
+                    log("autostart: into the save " + folder);
+                } else {
+                    PackTest.armForLive(what);
+                    log("autostart: into the test world");
+                }
             } catch (Exception ex) { log("autostart failed: " + ex); }
         }
         if (locked && mc.player != null) { mc.player.setPositionAndRotation(lx, ly, lz, lyaw, lpitch); mc.player.motionX = mc.player.motionY = mc.player.motionZ = 0; }
@@ -246,6 +258,7 @@ public final class LiveProbe {
                 break;
             }
             case "gui": mc.displayGuiScreen(null); mc.setIngameFocus(); log("screen closed"); break;
+            case "quit": log("closing the game"); mc.shutdown(); break;
             default: log("unknown command: " + l);
         }
     }

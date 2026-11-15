@@ -71,6 +71,11 @@ public final class PackTest {
     private boolean background;
     private int backTicks;
     public static boolean background() { return INSTANCE.background; }
+    /** The live probe's world:<save> autostart: no test, but the same background mode (window, input, sound). */
+    public static void backgroundOnly() {
+        INSTANCE.background = true;
+        Backdrop.apply();
+    }
     private int state, ticks, settle;
     private final ArrayDeque<Runnable> steps = new ArrayDeque<>();
     private Runnable current;
@@ -197,13 +202,14 @@ public final class PackTest {
 
     @SubscribeEvent
     public void tick(TickEvent.ClientTickEvent e) {
-        if (e.phase != TickEvent.Phase.END || !armed || done) return;
+        if (e.phase != TickEvent.Phase.END) return;
         Minecraft mc = Minecraft.getMinecraft();
-        mc.gameSettings.pauseOnLostFocus = false;
         if (background && ++backTicks % 40 == 0) { // every 2 seconds: still behind the other windows, and silent
             Backdrop.keepBack();
             mute(mc, true);
         }
+        if (!armed || done) return;
+        mc.gameSettings.pauseOnLostFocus = false;
         if (state == 0) {
             GuiScreen s = mc.currentScreen;
             if (s == null || !(s.getClass().getSimpleName().contains("MainMenu") || s.getClass().getName().contains("custommainmenu"))) return;
