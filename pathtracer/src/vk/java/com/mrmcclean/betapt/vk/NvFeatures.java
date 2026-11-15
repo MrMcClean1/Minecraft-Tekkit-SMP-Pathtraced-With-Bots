@@ -68,7 +68,7 @@ public final class NvFeatures {
     static final int RENDER_API_VULKAN = 2, ENGINE_CUSTOM = 0, LOG_DEFAULT = 1, LOG_VERBOSE = 2;
     // sl_core_types.h PreferenceFlags: eDisableCLStateTracking 1 << 0, eUseFrameBasedResourceTagging 1 << 7. The second is
     // required for slSetTagForFrame: without it every tag call fails with eErrorInvalidIntegration (19)
-    static final long PREF_DISABLE_CL_STATE_TRACKING = 1, PREF_FRAME_BASED_TAGGING = 1L << 7;
+    static final long PREF_DISABLE_CL_STATE_TRACKING = 1, PREF_FRAME_BASED_TAGGING = 1L << 7, PREF_ALLOW_OTA = 1L << 3, PREF_LOAD_DOWNLOADED = 1L << 6;
     public static final int DLSS_PERF = 1, DLSS_BALANCED = 2, DLSS_QUALITY = 3, DLSS_ULTRA_PERF = 4, DLSS_DLAA = 6;
     static final int B_FALSE = 0, B_TRUE = 1, RESULT_OK = 0;
     // ---- end of generated part
@@ -87,6 +87,15 @@ public final class NvFeatures {
 
     // ---- RTX Dynamic Vibrance (sl_deepdvc.h): a filter on the finished, tone-mapped picture
     static final int FEATURE_DEEPDVC = 5;
+
+    // ---- DLSS Frame Generation (sl_dlss_g.h): so far only asked whether it can run here and what it needs
+    static final int FEATURE_DLSS_G = 1000, FEATURE_REFLEX = 3;
+    // FeatureRequirements, version 2 (sl_core_types.h; Version is three uint32)
+    static final int FeatureRequirements_SIZE = 184, FeatureRequirements_flags = 32, FeatureRequirements_driverDetected = 80,
+            FeatureRequirements_driverRequired = 92, FeatureRequirements_vkComputeQueues = 104, FeatureRequirements_vkGraphicsQueues = 108,
+            FeatureRequirements_vkNumDeviceExt = 112, FeatureRequirements_vkDeviceExt = 120, FeatureRequirements_vkNumInstanceExt = 128,
+            FeatureRequirements_vkInstanceExt = 136, FeatureRequirements_vkOpticalFlowQueues = 176, FeatureRequirements_VERSION = 2;
+    static final byte[] FeatureRequirements_GUID = g(0x97, 0x40, 0x71, 0x66, 0x6d, 0xac, 0xc6, 0x4b, 0x89, 0x15, 0x1e, 0x0f, 0x55, 0xa6, 0xb6, 0x1f);
     static final int DeepDVCOptions_SIZE = 48, DeepDVCOptions_mode = 32, DeepDVCOptions_intensity = 36, DeepDVCOptions_saturationBoost = 40, DeepDVCOptions_VERSION = 1;
     static final byte[] DeepDVCOptions_GUID = g(0xad, 0x8a, 0x28, 0x23, 0x7e, 0x7e, 0x2a, 0xbe, 0x91, 0x67, 0x27, 0xda, 0x30, 0xa3, 0x04, 0x6b);
 
@@ -150,7 +159,49 @@ public final class NvFeatures {
 
     private static boolean slStarted, slTried;
     private static SharedLibrary interposer;
-    private static Fn slInit, slIsFeatureSupported, slGetFeatureFunction, slGetNewFrameToken, slSetConstants, slSetTagForFrame, slEvaluateFeature;
+    private static Fn slInit, slIsFeatureSupported, slGetFeatureFunction, slGetNewFrameToken, slSetConstants, slSetTagForFrame, slEvaluateFeature, slGetFeatureRequirements;
+    private static boolean fgLoaded;
+    /** What DLSS Frame Generation said about this GPU (fgCheck), "" if its plugin isn't there. */
+    public static String fgStatus = "";
+
+    /**
+     * Frame Generation, first step: is it supported on this device, and what does it need (flags, Vulkan queues and
+     * extensions)? Nothing is switched on. Needs the adapter from dlssAfterDevice or dvcAfterDevice.
+     */
+    void fgCheck() {
+        if (!fgLoaded || adapter == 0) return;
+        try {
+            int r = slIsFeatureSupported.call(FEATURE_DLSS_G, adapter);
+            StringBuilder s = new StringBuilder("Frame Generation: ").append(r == RESULT_OK ? "supported" : "not supported (Streamline result " + r + ")");
+            long req = struct(FeatureRequirements_SIZE, FeatureRequirements_GUID, FeatureRequirements_VERSION);
+            int q = slGetFeatureRequirements.call(FEATURE_DLSS_G, req);
+            if (q == RESULT_OK) {
+                int fl = MemoryUtil.memGetInt(req + FeatureRequirements_flags);
+                s.append("; flags").append((fl & 4) != 0 ? " vulkan" : " no-vulkan").append((fl & 8) != 0 ? " vsync-off" : "").append((fl & 16) != 0 ? " gpu-scheduling" : "");
+                s.append("; driver ").append(ver(req + FeatureRequirements_driverDetected)).append(" (needs ").append(ver(req + FeatureRequirements_driverRequired)).append(")");
+                s.append("; queues compute ").append(MemoryUtil.memGetInt(req + FeatureRequirements_vkComputeQueues))
+                        .append(" graphics ").append(MemoryUtil.memGetInt(req + FeatureRequirements_vkGraphicsQueues))
+                        .append(" optical flow ").append(MemoryUtil.memGetInt(req + FeatureRequirements_vkOpticalFlowQueues));
+                s.append("; device ext ").append(names(req + FeatureRequirements_vkNumDeviceExt, req + FeatureRequirements_vkDeviceExt));
+                s.append("; instance ext ").append(names(req + FeatureRequirements_vkNumInstanceExt, req + FeatureRequirements_vkInstanceExt));
+            } else s.append("; requirements error ").append(q);
+            MemoryUtil.nmemFree(req);
+            fgStatus = s.toString();
+        } catch (Throwable t) {
+            fgStatus = "Frame Generation: " + t;
+        }
+        System.out.println("[BetaPT] " + fgStatus);
+    }
+
+    private static String ver(long p) { return MemoryUtil.memGetInt(p) + "." + MemoryUtil.memGetInt(p + 4) + "." + MemoryUtil.memGetInt(p + 8); }
+
+    private static String names(long countAt, long arrayAt) {
+        int n = MemoryUtil.memGetInt(countAt);
+        long a = MemoryUtil.memGetAddress(arrayAt);
+        StringBuilder s = new StringBuilder("[");
+        for (int i = 0; i < n && a != 0; i++) s.append(i > 0 ? " " : "").append(MemoryUtil.memUTF8(MemoryUtil.memGetAddress(a + 8L * i)));
+        return s.append("]").toString();
+    }
     private static final Map<String, Long> keep = new HashMap<>(); // strings and arrays Streamline keeps pointers to
     public static String status = "";
 
@@ -193,6 +244,7 @@ public final class NvFeatures {
             slSetConstants = new Fn(interposer.getFunctionAddress("slSetConstants"), "PPP");
             slSetTagForFrame = new Fn(interposer.getFunctionAddress("slSetTagForFrame"), "PPPIP");
             slEvaluateFeature = new Fn(interposer.getFunctionAddress("slEvaluateFeature"), "IPPIP");
+            slGetFeatureRequirements = new Fn(interposer.getFunctionAddress("slGetFeatureRequirements"), "IP");
 
             long prefs = struct(Preferences_SIZE, Preferences_GUID, Preferences_VERSION);
             long pluginDir = MemoryUtil.memAddress(MemoryUtil.memUTF16(d.getAbsolutePath())); // wchar_t on Windows
@@ -204,12 +256,15 @@ public final class NvFeatures {
             // Ray Reconstruction too when its plugin is there (sl.dlss_d.dll and nvngx_dlssd.dll from the same SDK)
             boolean rr = new File(d, "sl.dlss_d.dll").isFile() && new File(d, "nvngx_dlssd.dll").isFile();
             // and RTX Dynamic Vibrance when its plugin is there (sl.deepdvc.dll and nvngx_deepdvc.dll)
-            boolean dvc = new File(d, "sl.deepdvc.dll").isFile() && new File(d, "nvngx_deepdvc.dll").isFile();
-            long features = MemoryUtil.nmemCalloc(3, 4);
+            boolean dvc = new File(d, "sl.deepdvc.dll").isFile(); // its model can also come from the driver (over the air), not only nvngx_deepdvc.dll
+            // and DLSS Frame Generation (with Reflex, which it needs) when its plugin is there
+            fgLoaded = new File(d, "sl.dlss_g.dll").isFile() && new File(d, "nvngx_dlssg.dll").isFile();
+            long features = MemoryUtil.nmemCalloc(5, 4);
             int nFeatures = 0;
             MemoryUtil.memPutInt(features + 4L * nFeatures++, FEATURE_DLSS);
             if (rr) MemoryUtil.memPutInt(features + 4L * nFeatures++, FEATURE_DLSS_RR);
             if (dvc) MemoryUtil.memPutInt(features + 4L * nFeatures++, FEATURE_DEEPDVC);
+            if (fgLoaded) { MemoryUtil.memPutInt(features + 4L * nFeatures++, FEATURE_DLSS_G); MemoryUtil.memPutInt(features + 4L * nFeatures++, FEATURE_REFLEX); }
             long engineVersion = MemoryUtil.memAddress(MemoryUtil.memUTF8("1.0"));
             long projectId = MemoryUtil.memAddress(MemoryUtil.memUTF8("6a1b8f3e-0c47-4b5e-9d1a-7f2e5c3b9a10"));
             keep.put("prefs", prefs); keep.put("pluginDir", pluginDir); keep.put("paths", paths); keep.put("logDir", logDir);
@@ -219,7 +274,10 @@ public final class NvFeatures {
             MemoryUtil.memPutAddress(prefs + Preferences_pathsToPlugins, paths);
             MemoryUtil.memPutInt(prefs + Preferences_numPathsToPlugins, 1);
             MemoryUtil.memPutAddress(prefs + Preferences_pathToLogsAndData, logDir);
-            MemoryUtil.memPutLong(prefs + Preferences_flags, PREF_DISABLE_CL_STATE_TRACKING | PREF_FRAME_BASED_TAGGING); // no over-the-air downloads
+            // -Dbetapt.nvidia.ota=true: let NVIDIA's driver fetch and use its own newer copies of the features (eAllowOTA,
+            // eLoadDownloadedPlugins); off by default so every run uses the DLLs in betapt-nvidia
+            long ota = Boolean.getBoolean("betapt.nvidia.ota") ? PREF_ALLOW_OTA | PREF_LOAD_DOWNLOADED : 0;
+            MemoryUtil.memPutLong(prefs + Preferences_flags, PREF_DISABLE_CL_STATE_TRACKING | PREF_FRAME_BASED_TAGGING | ota);
             MemoryUtil.memPutAddress(prefs + Preferences_featuresToLoad, features);
             MemoryUtil.memPutInt(prefs + Preferences_numFeaturesToLoad, nFeatures);
             MemoryUtil.memPutInt(prefs + Preferences_applicationId, 0);

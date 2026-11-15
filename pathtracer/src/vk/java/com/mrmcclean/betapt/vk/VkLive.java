@@ -179,6 +179,7 @@ public final class VkLive extends VkBase {
         if (wantDlss) nv.dlssAfterDevice(physical);
         if (wantDlss && Boolean.TRUE.equals(in.get("rr"))) nv.rrAfterDevice(); // Ray Reconstruction rides on DLSS
         if (wantDvc) nv.dvcAfterDevice(physical);
+        if (wantDlss) nv.fgCheck(); // Frame Generation: only asked whether it could run, for now
         if (wantReflex) {
             if (timelineOn) nv.reflexStart(device, Boolean.TRUE.equals(in.get("reflexBoost")));
             else nv.reflexStatus = "Reflex: this driver has no timeline semaphores";
