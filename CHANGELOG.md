@@ -1,5 +1,10 @@
 # Changelog
 
+## Path tracer 2.0.52 and 2.0.53 (November 2026): Vulkan shaders up to date, Ray Reconstruction guides
+
+- The Vulkan tracer's compiled shaders were from before 2.0.34's lighting restructure; recompiled (glslang 16.6.0), same picture.
+- Ray Reconstruction gets each pixel's roughness and reflectance (water, glass, ice, metal blocks, diamond, obsidian, wet ground), so it keeps mirror surfaces sharp instead of treating everything as matte.
+
 ## Path tracer 2.0.51 (November 2026): clean-up
 
 - The Beta tracer's leftovers are gone: the benchmark, multiplayer and autotest settings in `betapt.properties` (no longer read), the "simulate no Vulkan" switch, and the unused Vulkan probe and its shader. Effects > "Test at title screen" cycles Off, Quick, Full.

@@ -627,13 +627,15 @@ public final class PathTracer {
             rrOutW = outW; rrOutH = outH;
         }
         GL20.glUseProgram(rrGuidesProgram);
-        uni2i(rrGuidesProgram, "uResolution", width, height);
+        cameraUniforms(rrGuidesProgram, cam); // resolution and view rays (the specular albedo depends on the view angle)
         bindImage(0, geom[cur ^ 1], GL15.GL_READ_ONLY); // this frame's (see fsrUpscale)
         bindImage(1, rrNormal, GL15.GL_WRITE_ONLY);
         bindImage(2, rrSpecular, GL15.GL_WRITE_ONLY);
+        bindImage(3, albedoTex, GL15.GL_READ_ONLY); // roughness in a
+        bindImage(4, extraTex, GL15.GL_READ_ONLY);  // reflectance in a
         GL43.glDispatchCompute((width + 7) / 8, (height + 7) / 8, 1);
         GL42.glMemoryBarrier(GL42.GL_TEXTURE_UPDATE_BARRIER_BIT | GL42.GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
-        for (int u = 0; u < 3; u++) GL42.glBindImageTexture(u, 0, 0, false, 0, GL15.GL_READ_ONLY, GL11.GL_RGBA8);
+        for (int u = 0; u < 5; u++) GL42.glBindImageTexture(u, 0, 0, false, 0, GL15.GL_READ_ONLY, GL11.GL_RGBA8);
         float[] c = {jitX, jitY, tanHalfFov, FSR_NEAR, (float) cam.x, (float) cam.y, (float) cam.z,
                 cam.fx, cam.fy, cam.fz, cam.rx, cam.ry, cam.rz, cam.ux, cam.uy, cam.uz};
         int t = VkBridge.dlssRR(hdr, fsrDepth, fsrMotion, albedoTex, rrSpecular, rrNormal, width, height, outW, outH, dlssMode(), c, reset);

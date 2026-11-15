@@ -586,8 +586,15 @@ void main() {
     }
 
     imageStore(outLight, px, vec4(max(light, vec3(0.0)), 1.0));
-    imageStore(outAlbedo, px, vec4(albedo, 1.0));
-    imageStore(outExtra, px, vec4(max(extra, vec3(0.0)), 1.0));
+    // DLSS Ray Reconstruction's guides (rr_guides.comp) ride in the spare alphas: the roughness of what the camera sees
+    // (1 = matte) and its reflectance (F0; -1 = a metal, whose colour is its reflectance). Only where a mirror ray was
+    // traced: a surface the tracer doesn't reflect on is matte to it too.
+    float gRough = 1.0, gF0 = 0.0;
+    if (rS >= 0) { gRough = m.x; gF0 = m.z > 0.5 ? -1.0 : m.y; }
+    if (rG >= 0) { gRough = 0.0; gF0 = 0.04; } // clear glass in front
+    if (rW >= 0) { gRough = 0.0; gF0 = 0.02; } // a water or ice surface in front
+    imageStore(outAlbedo, px, vec4(albedo, gRough));
+    imageStore(outExtra, px, vec4(max(extra, vec3(0.0)), gF0));
     storeGeom(px, geom);
     imageStore(outDepth, px, vec4(h.water ? h.waterT : (h.hit ? h.t : -1.0)));
     imageStore(outSkyFog, px, max(skyFog, vec4(0.0)));
