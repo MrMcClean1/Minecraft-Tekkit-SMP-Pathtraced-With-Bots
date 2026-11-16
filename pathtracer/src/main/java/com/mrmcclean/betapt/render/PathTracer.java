@@ -204,6 +204,11 @@ public final class PathTracer {
      * in place of this tracer's own denoiser (temporal + a-trous). Needs sl.dlss_d.dll and nvngx_dlssd.dll in betapt-nvidia.
      */
     public boolean rayReconstruction = false;
+    /**
+     * Frame Generation (NVIDIA DLSS-G, Vulkan tracer with Streamline): the finished frame, world and GUI, is shown through a
+     * Vulkan swap chain on a window over the game's (VkPresent), which DLSS-G needs to put generated frames in between.
+     */
+    public boolean frameGeneration = false;
     /** Ray Reconstruction made this frame's picture. */
     public boolean rrActive;
     /** It failed once since the Vulkan tracer last (re)started: the tracer's own denoiser until the next restart. */

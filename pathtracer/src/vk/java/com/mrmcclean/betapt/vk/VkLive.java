@@ -169,6 +169,7 @@ public final class VkLive extends VkBase {
         // has them, and each tracer turns them on or off for itself (serOn, ommOn below)
         if (wantSer || keepDevice()) { opt.add(EXT_RT_PIPELINE); opt.add(EXT_SER); }
         if (wantOmm || keepDevice()) { opt.add(EXT_OMM); opt.add(EXT_SYNC2); }
+        if (keepDevice()) opt.add(EXT_SWAPCHAIN); // VkPresent (Frame Generation)
         optionalExtensions = opt.toArray(new String[0]);
         createDevice(uuid, windows ? KHRExternalMemoryWin32.VK_KHR_EXTERNAL_MEMORY_WIN32_EXTENSION_NAME : KHRExternalMemoryFd.VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME);
         serOn &= wantSer;
@@ -1080,8 +1081,8 @@ public final class VkLive extends VkBase {
     }
 
     // ---- GPU hand-off between OpenGL and Vulkan ----
-    private long vkWaitGl, vkSignalGl, frameFence; // Vulkan's ends of the two semaphores, and this frame's fence
-    private int glDone, glReady;                   // OpenGL's ends
+    long vkWaitGl, vkSignalGl; private long frameFence; // Vulkan's ends of the two semaphores, and this frame's fence
+    int glDone, glReady;                           // OpenGL's ends
     private VkCommandBuffer frameCb;               // the frame in flight, if any
     private double lastGpuMs;
     /** Hand frames over with the CPU waiting even though semaphores work: on some drivers that's faster. */
@@ -1422,7 +1423,7 @@ public final class VkLive extends VkBase {
     /** {optimal width, height, min width, height, max width, height} for a DLSS mode and window size, or null. */
     public int[] dlssSizes(int mode, int ow, int oh) { return dlssReady() ? nv.dlssSizes(mode, ow, oh) : null; }
 
-    private boolean semaphores() { return glDone != 0 && !cpuSync; }
+    boolean semaphores() { return glDone != 0 && !cpuSync; }
 
     private void waitDlss() {
         if (dlssCb == null) return;
@@ -1435,7 +1436,7 @@ public final class VkLive extends VkBase {
     }
 
     /** An image Vulkan and OpenGL share, in GENERAL layout. */
-    private long[] sharedImage(int w, int h, int vkFormat, int glFormat) {
+    long[] sharedImage(int w, int h, int vkFormat, int glFormat) {
         int handleType = windows ? VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_WIN32_BIT : VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT;
         int usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
         long img = image(w, h, vkFormat, usage, handleType);
@@ -1475,7 +1476,7 @@ public final class VkLive extends VkBase {
 
     private static final int GL12C_CLAMP = 0x812F; // GL_CLAMP_TO_EDGE
 
-    private void freeShared(long[] d) {
+    void freeShared(long[] d) {
         vkDestroyImageView(device, d[2], null);
         vkDestroyImage(device, d[0], null);
         buffers.removeIf(x -> x[0] == VK_NULL_HANDLE && x[1] == d[1]);
@@ -1595,6 +1596,29 @@ public final class VkLive extends VkBase {
             return 0;
         }
     }
+    // ---- showing frames through Vulkan (VkPresent, for Frame Generation)
+
+    private VkPresent presenter;
+    private boolean presentFailed;
+
+    /** Shows Minecraft's finished frame (OpenGL texture glTex, w x h, RGBA8) in a Vulkan window over the game's; false if it can't. */
+    public boolean present(int glTex, int w, int h, boolean vsync) {
+        if (presentFailed) return false;
+        if (!surfaceOn || !optionalEnabled.contains(EXT_SWAPCHAIN)) { presentFailed = true; out.put("present", "Vulkan window: needs NVIDIA Streamline (DLSS on)"); return false; }
+        if (presenter == null) presenter = new VkPresent(this);
+        if (!presenter.present(glTex, w, h, vsync)) { presentFailed = true; presenter = null; }
+        out.put("present", presenter != null ? presenter.status : "Vulkan window: off after an error");
+        return !presentFailed;
+    }
+
+    /** The game's own picture shows again. */
+    public void stopPresent() {
+        if (presenter != null) { presenter.close(); presenter = null; }
+        presentFailed = false;
+    }
+
+    public String presentStatus() { Object s = out.get("present"); return s != null ? s.toString() : ""; }
+
     // ---- Reflex
 
     public boolean reflexOn() { return nv != null && nv.reflexOn(); }
@@ -1611,6 +1635,7 @@ public final class VkLive extends VkBase {
         mesher.shutdownNow();
         try { mesher.awaitTermination(5, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException ignored) {}
         if (device != null) {
+            stopPresent();
             for (Object[] r; (r = meshed.poll()) != null; ) { discard((Part) r[4]); discard((Part) r[5]); }
             vkDeviceWaitIdle(device);
             if (frameCb != null) { vkFreeCommandBuffers(device, commandPool, frameCb); frameCb = null; }

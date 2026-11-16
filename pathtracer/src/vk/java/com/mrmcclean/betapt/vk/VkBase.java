@@ -55,6 +55,9 @@ abstract class VkBase {
             EXT_OMM = "VK_EXT_opacity_micromap", EXT_SYNC2 = "VK_KHR_synchronization2";
     /** Newer features the device was made with (each only when asked for through optionalExtensions and the GPU has it). */
     protected boolean timelineOn, rtPipelineOn, serOn, ommOn;
+    /** The instance has the window-surface extensions (VkPresent). */
+    protected boolean surfaceOn;
+    protected static final String EXT_SWAPCHAIN = "VK_KHR_swapchain";
 
     /**
      * @param uuid  if not null, only the Vulkan device with this UUID (the one OpenGL is running on,
@@ -73,7 +76,7 @@ abstract class VkBase {
         VkInstance instance; VkPhysicalDevice physical; VkDevice device; VkQueue queue; int queueFamily;
         VkPhysicalDeviceMemoryProperties memProps;
         java.util.Set<String> optionalEnabled;
-        boolean timelineOn, rtPipelineOn, serOn, ommOn;
+        boolean timelineOn, rtPipelineOn, serOn, ommOn, surfaceOn;
         Map<String, Object> out;
     }
     /** Only the live tracer keeps or reuses it (the probe makes its device without the memory sharing the tracer needs). */
@@ -84,7 +87,7 @@ abstract class VkBase {
         Kept k = new Kept();
         k.instance = instance; k.physical = physical; k.device = device; k.queue = queue; k.queueFamily = queueFamily;
         k.memProps = memProps; k.optionalEnabled = new java.util.LinkedHashSet<>(optionalEnabled);
-        k.timelineOn = timelineOn; k.rtPipelineOn = rtPipelineOn; k.serOn = serOn; k.ommOn = ommOn;
+        k.timelineOn = timelineOn; k.rtPipelineOn = rtPipelineOn; k.serOn = serOn; k.ommOn = ommOn; k.surfaceOn = surfaceOn;
         k.out = new HashMap<>(out);
         kept = k; usesKept = true;
     }
@@ -93,7 +96,7 @@ abstract class VkBase {
         instance = k.instance; physical = k.physical; device = k.device; queue = k.queue; queueFamily = k.queueFamily;
         memProps = k.memProps;
         optionalEnabled.clear(); optionalEnabled.addAll(k.optionalEnabled);
-        timelineOn = k.timelineOn; rtPipelineOn = k.rtPipelineOn; serOn = k.serOn; ommOn = k.ommOn;
+        timelineOn = k.timelineOn; rtPipelineOn = k.rtPipelineOn; serOn = k.serOn; ommOn = k.ommOn; surfaceOn = k.surfaceOn;
         for (String key : new String[]{"devices", "device", "vram", "rtExtras"}) out.put(key, k.out.get(key));
         usesKept = true;
         LongBuffer lp = stack.mallocLong(1);
@@ -111,8 +114,12 @@ abstract class VkBase {
             VkApplicationInfo app = VkApplicationInfo.calloc(stack).sType$Default()
                     .pApplicationName(stack.UTF8("BetaPT RT probe")).apiVersion(VK_API_VERSION_1_2);
             PointerBuffer pp = stack.mallocPointer(1);
-            check(vkCreateInstance(VkInstanceCreateInfo.calloc(stack).sType$Default().pApplicationInfo(app), null, pp), "vkCreateInstance");
-            instance = new VkInstance(pp.get(0), VkInstanceCreateInfo.calloc(stack).sType$Default().pApplicationInfo(app));
+            VkInstanceCreateInfo ici = VkInstanceCreateInfo.calloc(stack).sType$Default().pApplicationInfo(app);
+            // the kept device (Streamline) can also show frames in a window (VkPresent, for Frame Generation)
+            surfaceOn = keepDevice() && org.lwjgl.system.Platform.get() == org.lwjgl.system.Platform.WINDOWS;
+            if (surfaceOn) ici.ppEnabledExtensionNames(stack.pointers(stack.UTF8("VK_KHR_surface"), stack.UTF8("VK_KHR_win32_surface")));
+            check(vkCreateInstance(ici, null, pp), "vkCreateInstance");
+            instance = new VkInstance(pp.get(0), ici);
 
             IntBuffer n = stack.mallocInt(1);
             vkEnumeratePhysicalDevices(instance, n, null);

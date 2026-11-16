@@ -111,15 +111,17 @@ public final class NvFeatures {
 
     // ---- calls through libffi: argument types as letters (P pointer, J 64-bit, I 32-bit, F float, B 8-bit), result 32-bit int
 
-    private static final class Fn {
+    static final class Fn {
         final long address; final String sig; final FFICIF cif; final PointerBuffer types;
-        Fn(long address, String sig) {
+        Fn(long address, String sig) { this(address, sig, false); }
+        /** wide: the result is 64 bits (a pointer or handle, read with callP). */
+        Fn(long address, String sig, boolean wide) {
             if (address == 0) throw new IllegalStateException("missing function");
             this.address = address; this.sig = sig;
             cif = FFICIF.calloc();
             types = MemoryUtil.memAllocPointer(Math.max(1, sig.length()));
             for (int i = 0; i < sig.length(); i++) types.put(i, type(sig.charAt(i)).address());
-            int r = ffi_prep_cif(cif, FFI_DEFAULT_ABI, ffi_type_sint32, sig.isEmpty() ? null : types);
+            int r = ffi_prep_cif(cif, FFI_DEFAULT_ABI, wide ? ffi_type_pointer : ffi_type_sint32, sig.isEmpty() ? null : types);
             if (r != FFI_OK) throw new IllegalStateException("ffi_prep_cif " + r);
         }
         private static FFIType type(char c) {
@@ -132,7 +134,8 @@ public final class NvFeatures {
                 default: throw new IllegalArgumentException(String.valueOf(c));
             }
         }
-        int call(long... a) {
+        int call(long... a) { return (int) callP(a); }
+        long callP(long... a) {
             try (MemoryStack stack = MemoryStack.stackPush()) {
                 ByteBuffer vals = stack.calloc(8 * Math.max(1, a.length));
                 PointerBuffer ptrs = stack.mallocPointer(Math.max(1, a.length));
@@ -148,7 +151,7 @@ public final class NvFeatures {
                 }
                 ByteBuffer ret = stack.calloc(16);
                 ffi_call(cif, address, ret, a.length == 0 ? null : ptrs);
-                return ret.getInt(0);
+                return ret.getLong(0);
             }
         }
     }

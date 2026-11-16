@@ -25,7 +25,8 @@ public class RtxScreen extends GuiScreen {
         this.buttonList.add(new GuiButton(4, right, top + 24, 150, 20, text(4)));
         this.buttonList.add(new GuiButton(5, left, top + 48, 150, 20, text(5)));
         this.buttonList.add(new GuiButton(6, right, top + 48, 150, 20, text(6)));
-        this.buttonList.add(new GuiButton(200, this.width / 2 - 100, top + 132, 200, 20, "Done"));
+        this.buttonList.add(new GuiButton(7, left, top + 72, 150, 20, text(7)));
+        this.buttonList.add(new GuiButton(200, this.width / 2 - 100, top + 156, 200, 20, "Done"));
     }
 
     private static String onOff(boolean b) { return b ? "ON" : "OFF"; }
@@ -48,6 +49,7 @@ public class RtxScreen extends GuiScreen {
             case 4 -> "Opacity micromaps: " + onOff(pt.omm);
             case 5 -> "Ray Reconstruction: " + onOff(pt.rayReconstruction);
             case 6 -> "Dynamic Vibrance: " + (!pt.deepDvc ? "OFF" : DVC_NAMES[dvcLevel(pt)]);
+            case 7 -> "Frame Generation: " + onOff(pt.frameGeneration);
             default -> "";
         };
     }
@@ -60,6 +62,7 @@ public class RtxScreen extends GuiScreen {
             "RTX 40/50: plants' see-through pixels skipped in hardware.",
             "With DLSS: NVIDIA's ray tracing denoiser replaces ours.",
             "RTX: AI colour vibrance on the finished picture.",
+            "With DLSS: shown through Vulkan, for NVIDIA Frame Generation.",
     };
 
     @Override
@@ -71,6 +74,7 @@ public class RtxScreen extends GuiScreen {
             case 3 -> { pt.ser = !pt.ser; VkBridge.reopen(); }
             case 4 -> { pt.omm = !pt.omm; VkBridge.reopen(); }
             case 5 -> { pt.rayReconstruction = !pt.rayReconstruction; VkBridge.reopen(); }
+            case 7 -> pt.frameGeneration = !pt.frameGeneration; // VkBridge.presentFrame picks it up on the next frame
             case 6 -> { // OFF, Low, Medium, High, then OFF again
                 int next = !pt.deepDvc ? 0 : dvcLevel(pt) + 1;
                 boolean wasOn = pt.deepDvc;
@@ -92,10 +96,10 @@ public class RtxScreen extends GuiScreen {
         int hovered = 0;
         for (Object o : this.buttonList) {
             GuiButton w = (GuiButton) o;
-            if (w.id >= 1 && w.id <= 6 && mouseX >= w.x && mouseY >= w.y && mouseX < w.x + 150 && mouseY < w.y + 20) hovered = w.id;
+            if (w.id >= 1 && w.id <= 7 && mouseX >= w.x && mouseY >= w.y && mouseX < w.x + 150 && mouseY < w.y + 20) hovered = w.id;
         }
         String status = VkBridge.nvStatus.isEmpty() ? "Status shows once the Vulkan tracer runs (Hardware RT: ON)." : VkBridge.nvStatus;
-        this.drawCenteredString(this.fontRenderer, hovered > 0 ? HELP[hovered] : "", this.width / 2, top + 78, 0xA0A0A0);
+        this.drawCenteredString(this.fontRenderer, hovered > 0 ? HELP[hovered] : "", this.width / 2, top + 102, 0xA0A0A0);
         // the status can be long: split it over lines that fit
         java.util.List<String> lines = new java.util.ArrayList<>();
         StringBuilder line = new StringBuilder();
@@ -106,7 +110,7 @@ public class RtxScreen extends GuiScreen {
         }
         lines.add(line.toString());
         for (int i = 0; i < Math.min(3, lines.size()); i++)
-            this.drawCenteredString(this.fontRenderer, lines.get(i), this.width / 2, top + 92 + i * 11, 0x80FF80);
+            this.drawCenteredString(this.fontRenderer, lines.get(i), this.width / 2, top + 116 + i * 11, 0x80FF80);
         super.drawScreen(mouseX, mouseY, delta);
     }
 }
