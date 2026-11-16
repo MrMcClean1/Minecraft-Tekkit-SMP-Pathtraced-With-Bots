@@ -32,6 +32,12 @@ public abstract class MinecraftMixin {
         com.mrmcclean.betapt.render.VkBridge.shutdown();
     }
 
+    /** Frame Generation: the finished frame (world and GUI) goes out through Vulkan too, just before OpenGL's own swap. */
+    @Inject(method = "updateDisplay", at = @At("HEAD"))
+    private void tekkitpt$present(CallbackInfo ci) {
+        com.mrmcclean.betapt.render.VkBridge.presentFrame((Minecraft) (Object) this);
+    }
+
     /** A test in the background: clicks and keys in the world are dropped (no block broken or placed, no key acted on). */
     @Inject(method = "runTickMouse", at = @At("HEAD"), cancellable = true)
     private void tekkitpt$noMouse(CallbackInfo ci) {

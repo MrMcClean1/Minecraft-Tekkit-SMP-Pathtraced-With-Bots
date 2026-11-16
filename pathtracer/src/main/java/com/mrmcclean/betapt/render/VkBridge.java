@@ -270,6 +270,10 @@ public final class VkBridge {
                     mReflex = c.getMethod("reflexFrame", int.class);
                     mReflexOn = c.getMethod("reflexOn");
                     mNvStatus = c.getMethod("nvStatus");
+                    mPresent = c.getMethod("present", int.class, int.class, int.class, boolean.class);
+                    mStopPresent = c.getMethod("stopPresent");
+                    mPresentStatus = c.getMethod("presentStatus");
+                    presenting = false; // a new tracer: its window is made on the first frame
                     nvStatus = (String) mNvStatus.invoke(live);
                     System.out.println("[BetaPT] NVIDIA features: " + nvStatus);
                     mSetBlockTable = c.getMethod("setBlockTable", int[].class, float[].class, int[].class);
@@ -462,6 +466,33 @@ public final class VkBridge {
         if (live == null || liveFailed || mDlssRR == null) return 0;
         try { return (Integer) withLwjgl3(() -> mDlssRR.invoke(live, color, depth, motion, albedo, specular, normal, rw, rh, ow, oh, mode, c, reset)); }
         catch (Throwable t) { nvStatus = "Ray Reconstruction: " + t; return 0; }
+    }
+
+    // ---- showing frames through Vulkan (VkLive.present, for Frame Generation)
+    private static Method mPresent, mStopPresent, mPresentStatus;
+    private static boolean presenting;
+    public static String presentStatus = "";
+
+    /** Called just before the game swaps its window: with Frame Generation on, its finished frame goes out through Vulkan. */
+    public static void presentFrame(Minecraft mc) {
+        boolean want = PathTracer.INSTANCE.frameGeneration && live != null && !liveFailed && mPresent != null
+                && net.minecraft.client.renderer.OpenGlHelper.isFramebufferEnabled();
+        if (!want) { if (presenting) stopPresent(mc); return; }
+        net.minecraft.client.shader.Framebuffer fb = mc.getFramebuffer();
+        boolean vsync = mc.gameSettings.enableVsync;
+        try {
+            boolean ok = (Boolean) withLwjgl3(() -> mPresent.invoke(live, fb.framebufferTexture, fb.framebufferTextureWidth, fb.framebufferTextureHeight, vsync));
+            presentStatus = (String) mPresentStatus.invoke(live);
+            if (ok && !presenting) org.lwjgl.opengl.Display.setVSyncEnabled(false); // Vulkan waits for the screen instead, if vsync is on
+            if (!ok && presenting) org.lwjgl.opengl.Display.setVSyncEnabled(vsync);
+            presenting = ok;
+        } catch (Throwable t) { presentStatus = "Vulkan window: " + t; stopPresent(mc); }
+    }
+
+    private static void stopPresent(Minecraft mc) {
+        presenting = false;
+        try { if (live != null && mStopPresent != null) withLwjgl3(() -> mStopPresent.invoke(live)); } catch (Throwable ignored) {}
+        org.lwjgl.opengl.Display.setVSyncEnabled(mc.gameSettings.enableVsync);
     }
 
     private static Method mSteps;
