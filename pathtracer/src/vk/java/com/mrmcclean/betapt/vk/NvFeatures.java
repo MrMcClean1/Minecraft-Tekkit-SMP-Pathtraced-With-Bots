@@ -196,6 +196,125 @@ public final class NvFeatures {
         System.out.println("[BetaPT] " + fgStatus);
     }
 
+    // ---- DLSS Frame Generation for one VkLive: VkPresent's swap chain gets generated frames between the real ones.
+    // Needs Streamline's Reflex (its sleep and PCL markers, with this frame's token) instead of NvLowLatencyVk.
+
+    static final int FEATURE_PCL = 4, LIFE_VALID_UNTIL_PRESENT = 1;
+    static final int DLSSGOptions_SIZE = 120, DLSSGOptions_mode = 32, DLSSGOptions_numFramesToGenerate = 36, DLSSGOptions_numBackBuffers = 52,
+            DLSSGOptions_mvecDepthWidth = 56, DLSSGOptions_mvecDepthHeight = 60, DLSSGOptions_colorWidth = 64, DLSSGOptions_colorHeight = 68,
+            DLSSGOptions_colorBufferFormat = 72, DLSSGOptions_mvecBufferFormat = 76, DLSSGOptions_depthBufferFormat = 80, DLSSGOptions_VERSION = 5;
+    static final byte[] DLSSGOptions_GUID = g(0xcb, 0xf1, 0xc5, 0xfa, 0xfd, 0x2d, 0x36, 0x4f, 0xa1, 0xe6, 0x3a, 0x9e, 0x86, 0x52, 0x56, 0xc5);
+    static final int DLSSGState_SIZE = 88, DLSSGState_status = 40, DLSSGState_numFramesActuallyPresented = 48, DLSSGState_numFramesToGenerateMax = 52, DLSSGState_VERSION = 4;
+    static final byte[] DLSSGState_GUID = g(0xe1, 0xc8, 0x8a, 0xcc, 0x79, 0xa1, 0xf5, 0x44, 0x97, 0xfa, 0xe7, 0x41, 0x12, 0xf9, 0xbc, 0x61);
+    static final int ReflexOptions_SIZE = 48, ReflexOptions_mode = 32, ReflexOptions_VERSION = 1;
+    static final byte[] ReflexOptions_GUID = g(0x1a, 0xf8, 0x3a, 0xf0, 0x0b, 0x6d, 0x02, 0x49, 0xa6, 0x51, 0xc4, 0x96, 0x5e, 0x21, 0x54, 0x34);
+    private static final int VK_FORMAT_R16G16_SFLOAT = 83, VK_FORMAT_R32_SFLOAT = 100;
+
+    private Fn slDLSSGSetOptions, slDLSSGGetState, slReflexSetOptions, slReflexSleep, slPCLSetMarker;
+    private long fgOptions, fgState;
+    /** fgOn: started for this tracer; fgHeld: this frame's token was made at its start; fgActive: DLSS-G switched on. */
+    private boolean fgOn, fgHeld, fgActive;
+    private int fgW, fgH, fgN, fgFormat, fgFrames = 1, lastRw, lastRh;
+    public String fgRunStatus = "";
+
+    private static Fn feature(int id, String name, String sig) {
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            PointerBuffer p = stack.callocPointer(1);
+            int r = slGetFeatureFunction.call(id, MemoryUtil.memAddress(stack.UTF8(name)), p.address());
+            if (r != RESULT_OK || p.get(0) == 0) throw new IllegalStateException("no " + name + " (" + r + ")");
+            return new Fn(p.get(0), sig);
+        }
+    }
+
+    /** After DLSS is ready: Frame Generation with Streamline's Reflex; generated frames per real one: 1 (2x) to 3 (4x). */
+    boolean fgStart(int generated) {
+        if (!fgLoaded || !dlssReady) { fgRunStatus = "Frame Generation needs DLSS and sl.dlss_g.dll + nvngx_dlssg.dll in " + dir().getName(); return false; }
+        try {
+            int r = slIsFeatureSupported.call(FEATURE_DLSS_G, adapter);
+            if (r != RESULT_OK) { fgRunStatus = "Frame Generation isn't supported here (Streamline result " + r + ")"; return false; }
+            slDLSSGSetOptions = feature(FEATURE_DLSS_G, "slDLSSGSetOptions", "PP");
+            slDLSSGGetState = feature(FEATURE_DLSS_G, "slDLSSGGetState", "PPP");
+            slReflexSetOptions = feature(FEATURE_REFLEX, "slReflexSetOptions", "P");
+            slReflexSleep = feature(FEATURE_REFLEX, "slReflexSleep", "P");
+            slPCLSetMarker = feature(FEATURE_PCL, "slPCLSetMarker", "IP");
+            long ro = struct(ReflexOptions_SIZE, ReflexOptions_GUID, ReflexOptions_VERSION);
+            MemoryUtil.memPutInt(ro + ReflexOptions_mode, 1); // low latency
+            r = slReflexSetOptions.call(ro);
+            MemoryUtil.nmemFree(ro);
+            if (r != RESULT_OK) { fgRunStatus = "Frame Generation: Reflex options error " + r; return false; }
+            fgOptions = struct(DLSSGOptions_SIZE, DLSSGOptions_GUID, DLSSGOptions_VERSION);
+            fgState = struct(DLSSGState_SIZE, DLSSGState_GUID, DLSSGState_VERSION);
+            fgFrames = Math.max(1, Math.min(3, generated));
+            fgOn = true;
+            fgRunStatus = "Frame Generation ready";
+            return true;
+        } catch (Throwable t) {
+            fgRunStatus = "Frame Generation: " + t;
+            return false;
+        }
+    }
+
+    boolean fgOn() { return fgOn; }
+
+    /** Start of a frame: its token, Reflex's sleep, then "simulation start". */
+    void fgFrameStart() {
+        if (!fgOn) return;
+        MemoryUtil.memPutInt(frameIndex, MemoryUtil.memGetInt(frameIndex) + 1);
+        int r = slGetNewFrameToken.call(tokenSlot, frameIndex);
+        long token = MemoryUtil.memGetAddress(tokenSlot);
+        fgHeld = r == RESULT_OK && token != 0;
+        if (!fgHeld) return;
+        slReflexSleep.call(token);
+        pcl(0);
+    }
+
+    /** A latency marker for this frame (0 simulation start .. 5 present end, as Reflex's). */
+    void pcl(int marker) {
+        if (fgOn && fgHeld) slPCLSetMarker.call(marker, MemoryUtil.memGetAddress(tokenSlot));
+    }
+
+    /** Just before the swap chain presents: DLSS-G on for this size (set again only when something changed), "present start". */
+    void fgBeforePresent(int w, int h, int images, int format) {
+        if (!fgOn || !fgHeld || lastRw == 0) return; // no traced frame this time: nothing to generate from
+        if (!fgActive || w != fgW || h != fgH || images != fgN || format != fgFormat) {
+            MemoryUtil.memPutInt(fgOptions + DLSSGOptions_mode, 1); // on
+            MemoryUtil.memPutInt(fgOptions + DLSSGOptions_numFramesToGenerate, fgFrames);
+            MemoryUtil.memPutInt(fgOptions + DLSSGOptions_numBackBuffers, images);
+            MemoryUtil.memPutInt(fgOptions + DLSSGOptions_mvecDepthWidth, lastRw);
+            MemoryUtil.memPutInt(fgOptions + DLSSGOptions_mvecDepthHeight, lastRh);
+            MemoryUtil.memPutInt(fgOptions + DLSSGOptions_colorWidth, w);
+            MemoryUtil.memPutInt(fgOptions + DLSSGOptions_colorHeight, h);
+            MemoryUtil.memPutInt(fgOptions + DLSSGOptions_colorBufferFormat, format);
+            MemoryUtil.memPutInt(fgOptions + DLSSGOptions_mvecBufferFormat, VK_FORMAT_R16G16_SFLOAT);
+            MemoryUtil.memPutInt(fgOptions + DLSSGOptions_depthBufferFormat, VK_FORMAT_R32_SFLOAT);
+            int r = slDLSSGSetOptions.call(viewport, fgOptions);
+            if (r != RESULT_OK) { fgRunStatus = "Frame Generation: options error " + r; fgOn = false; return; }
+            fgActive = true; fgW = w; fgH = h; fgN = images; fgFormat = format;
+            fgRunStatus = "Frame Generation on, " + (fgFrames + 1) + "x";
+        }
+        pcl(4);
+    }
+
+    void fgAfterPresent() { pcl(5); fgHeld = false; }
+
+    /** DLSS-G off, before the swap chain changes or goes (NVIDIA: it must be off while the swap chain is resized). */
+    void fgOff() {
+        if (!fgActive) return;
+        MemoryUtil.memPutInt(fgOptions + DLSSGOptions_mode, 0);
+        slDLSSGSetOptions.call(viewport, fgOptions);
+        fgActive = false;
+    }
+
+    /** DLSS-G's own report: status bits, frames presented since the last call, the most it can generate. */
+    String fgReport() {
+        if (!fgOn || fgState == 0) return fgRunStatus;
+        int r = slDLSSGGetState.call(viewport, fgState, 0);
+        if (r != RESULT_OK) return fgRunStatus + "; state error " + r;
+        return fgRunStatus + "; status " + MemoryUtil.memGetInt(fgState + DLSSGState_status) + ", frames presented "
+                + MemoryUtil.memGetInt(fgState + DLSSGState_numFramesActuallyPresented) + ", up to "
+                + MemoryUtil.memGetInt(fgState + DLSSGState_numFramesToGenerateMax) + " generated";
+    }
+
     private static String ver(long p) { return MemoryUtil.memGetInt(p) + "." + MemoryUtil.memGetInt(p + 4) + "." + MemoryUtil.memGetInt(p + 8); }
 
     private static String names(long countAt, long arrayAt) {
@@ -262,12 +381,16 @@ public final class NvFeatures {
             boolean dvc = new File(d, "sl.deepdvc.dll").isFile(); // its model can also come from the driver (over the air), not only nvngx_deepdvc.dll
             // and DLSS Frame Generation (with Reflex, which it needs) when its plugin is there
             fgLoaded = new File(d, "sl.dlss_g.dll").isFile() && new File(d, "nvngx_dlssg.dll").isFile();
-            long features = MemoryUtil.nmemCalloc(5, 4);
+            long features = MemoryUtil.nmemCalloc(6, 4);
             int nFeatures = 0;
             MemoryUtil.memPutInt(features + 4L * nFeatures++, FEATURE_DLSS);
             if (rr) MemoryUtil.memPutInt(features + 4L * nFeatures++, FEATURE_DLSS_RR);
             if (dvc) MemoryUtil.memPutInt(features + 4L * nFeatures++, FEATURE_DEEPDVC);
-            if (fgLoaded) { MemoryUtil.memPutInt(features + 4L * nFeatures++, FEATURE_DLSS_G); MemoryUtil.memPutInt(features + 4L * nFeatures++, FEATURE_REFLEX); }
+            if (fgLoaded) { // with Streamline's Reflex and its latency markers (PCL), which it needs
+                MemoryUtil.memPutInt(features + 4L * nFeatures++, FEATURE_DLSS_G);
+                MemoryUtil.memPutInt(features + 4L * nFeatures++, FEATURE_REFLEX);
+                MemoryUtil.memPutInt(features + 4L * nFeatures++, FEATURE_PCL);
+            }
             long engineVersion = MemoryUtil.memAddress(MemoryUtil.memUTF8("1.0"));
             long projectId = MemoryUtil.memAddress(MemoryUtil.memUTF8("6a1b8f3e-0c47-4b5e-9d1a-7f2e5c3b9a10"));
             keep.put("prefs", prefs); keep.put("pluginDir", pluginDir); keep.put("paths", paths); keep.put("logDir", logDir);
@@ -422,6 +545,9 @@ public final class NvFeatures {
             MemoryUtil.memPutInt(res + Resource_flags, 0);
             MemoryUtil.memPutInt(res + Resource_usage, (int) im[6]);
         }
+        // Frame Generation reads depth and motion when the frame is presented, after DLSS
+        for (int i = 1; i <= 2; i++) MemoryUtil.memPutInt(tags + (long) i * ResourceTag_SIZE + ResourceTag_lifecycle, fgOn ? LIFE_VALID_UNTIL_PRESENT : LIFE_VALID_UNTIL_EVALUATE);
+        lastRw = (int) images[0][4]; lastRh = (int) images[0][5];
         long token = frame((int) images[0][4], (int) images[0][5], c, reset);
         if (token == 0) return false;
         int r = slSetTagForFrame.call(token, viewport, tags, 4, cb.address());
@@ -477,8 +603,11 @@ public final class NvFeatures {
         MemoryUtil.memPutByte(constants + Constants_motionVectorsJittered, (byte) B_FALSE);
         MemoryUtil.memPutFloat(constants + Constants_minRelativeLinearDepthObjectSeparation, 40f);
 
-        MemoryUtil.memPutInt(frameIndex, MemoryUtil.memGetInt(frameIndex) + 1);
-        int r = slGetNewFrameToken.call(tokenSlot, frameIndex);
+        int r = RESULT_OK;
+        if (!fgHeld) { // with Frame Generation, the token was made at the start of the frame (fgFrameStart)
+            MemoryUtil.memPutInt(frameIndex, MemoryUtil.memGetInt(frameIndex) + 1);
+            r = slGetNewFrameToken.call(tokenSlot, frameIndex);
+        }
         long token = MemoryUtil.memGetAddress(tokenSlot);
         if (r != RESULT_OK || token == 0) { dlssStatus = "DLSS: frame token error " + r; return 0; }
         r = slSetConstants.call(constants, token, viewport);
@@ -600,10 +729,16 @@ public final class NvFeatures {
         if (r != RESULT_OK) { rrStatus = "Ray Reconstruction: options error " + r; return false; }
         if (mode != rrLastMode || ow != rrLastOw || oh != rrLastOh) { reset = true; rrLastMode = mode; rrLastOw = ow; rrLastOh = oh; }
         for (int i = 0; i < RR_IMAGES; i++) putResource(rrResources + (long) i * Resource_SIZE, images[i]);
+        for (int i = 1; i <= 2; i++) MemoryUtil.memPutInt(rrTags + (long) i * ResourceTag_SIZE + ResourceTag_lifecycle, fgOn ? LIFE_VALID_UNTIL_PRESENT : LIFE_VALID_UNTIL_EVALUATE);
+        lastRw = (int) images[0][4]; lastRh = (int) images[0][5];
         long token = frame((int) images[0][4], (int) images[0][5], c, reset);
         if (token == 0) { if (rrStatus.isEmpty() || rrStatus.endsWith("ready")) rrStatus = "Ray Reconstruction: " + dlssStatus; return false; }
         r = slSetTagForFrame.call(token, rrViewport, rrTags, RR_IMAGES, cb.address());
         if (r != RESULT_OK) { rrStatus = "Ray Reconstruction: tag error " + r; return false; }
+        if (fgOn) { // Frame Generation works on the DLSS viewport: the same depth and motion, tagged there too
+            r = slSetTagForFrame.call(token, viewport, rrTags + ResourceTag_SIZE, 2, cb.address());
+            if (r != RESULT_OK) fgRunStatus = "Frame Generation: tag error " + r;
+        }
         r = slEvaluateFeature.call(FEATURE_DLSS_RR, token, rrInputs, 1, cb.address());
         if (r != RESULT_OK) { rrStatus = "Ray Reconstruction: evaluate error " + r; return false; }
         rrStatus = "Ray Reconstruction running";
@@ -777,6 +912,11 @@ public final class NvFeatures {
             try { new Fn(llLib.getFunctionAddress("NvLL_VK_DestroyLowLatencyDevice"), "P").call(llDevice); } catch (Throwable ignored) {}
             llDevice = 0;
         }
+        try { fgOff(); } catch (Throwable ignored) {}
+        fgOn = false; fgHeld = false;
+        if (fgOptions != 0) MemoryUtil.nmemFree(fgOptions);
+        if (fgState != 0) MemoryUtil.nmemFree(fgState);
+        fgOptions = fgState = 0;
         dlssReady = false; rrReady = false;
         long[] mem = {viewport, adapter, options, optimal, constants, resources, tags, inputs, tokenSlot, frameIndex,
                 rrViewport, rrOptions, rrOptimal, rrResources, rrTags, rrInputs, dvcViewport, dvcOptions, dvcResource, dvcTag, dvcInputs};
