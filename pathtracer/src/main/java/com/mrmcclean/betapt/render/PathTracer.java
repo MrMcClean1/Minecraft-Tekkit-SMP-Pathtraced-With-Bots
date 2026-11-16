@@ -848,7 +848,7 @@ public final class PathTracer {
         resumed = false;
 
         lastTickDelta = tickDelta;
-        if (lowLatency == 2 && VkBridge.reflexOn()) { VkBridge.reflexFrame(0); VkBridge.reflexFrame(1); VkBridge.reflexFrame(2); }
+        if ((lowLatency == 2 || frameGeneration) && VkBridge.reflexOn()) { VkBridge.reflexFrame(0); VkBridge.reflexFrame(1); VkBridge.reflexFrame(2); }
         else if (lowLatency >= 1) GL11.glFinish(); // low latency: no frame waits in line, so input shows up sooner
         cpuStamp(0);
         timer.begin();
@@ -943,7 +943,7 @@ public final class PathTracer {
             GL13.glActiveTexture(GL13.GL_TEXTURE0);
             stages.stamp(); // end of exposure + tone map
             fsrActive = useFsr && fsrUpscale(cam, now);
-            if (lowLatency == 2) VkBridge.reflexFrame(3); // Reflex: the frame's commands are all handed over
+            if (lowLatency == 2 || frameGeneration) VkBridge.reflexFrame(3); // Reflex: the frame's commands are all handed over
             if (!fsrActive) upscaleAndSharpen();
             stages.stamp(); // end of upscale + sharpen
         } else {

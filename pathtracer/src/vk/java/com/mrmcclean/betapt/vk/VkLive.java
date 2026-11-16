@@ -180,8 +180,9 @@ public final class VkLive extends VkBase {
         if (wantDlss) nv.dlssAfterDevice(physical);
         if (wantDlss && Boolean.TRUE.equals(in.get("rr"))) nv.rrAfterDevice(); // Ray Reconstruction rides on DLSS
         if (wantDvc) nv.dvcAfterDevice(physical);
-        if (wantDlss) nv.fgCheck(); // Frame Generation: only asked whether it could run, for now
-        if (wantReflex) {
+        if (wantDlss) nv.fgCheck(); // Frame Generation: what it says about this GPU (the log)
+        if (wantDlss && Boolean.TRUE.equals(in.get("fg"))) nv.fgStart(Integer.getInteger("betapt.fg.generated", 1)); // with Streamline's Reflex
+        if (wantReflex && !nv.fgOn()) {
             if (timelineOn) nv.reflexStart(device, Boolean.TRUE.equals(in.get("reflexBoost")));
             else nv.reflexStatus = "Reflex: this driver has no timeline semaphores";
         }
@@ -1152,7 +1153,7 @@ public final class VkLive extends VkBase {
 
     // ================================================================== NVIDIA RTX features (all optional)
 
-    private NvFeatures nv;
+    NvFeatures nv;
     private boolean nvPending;            // the "starting" breadcrumb is still there (cleared after DLSS's first frame)
     private int traceStage = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT; // where the tracer runs (ray tracing stage with SER)
     private String serStatus = "off", ommStatus = "off";
@@ -1166,6 +1167,7 @@ public final class VkLive extends VkBase {
             if (!nv.rrStatus.isEmpty()) s.append(s.length() > 0 ? "; " : "").append(nv.rrStatus);
             if (!nv.dvcStatus.isEmpty()) s.append(s.length() > 0 ? "; " : "").append(nv.dvcStatus);
             if (!nv.reflexStatus.isEmpty()) s.append(s.length() > 0 ? "; " : "").append(nv.reflexStatus);
+            if (!nv.fgRunStatus.isEmpty()) s.append(s.length() > 0 ? "; " : "").append(nv.fgRunStatus);
         }
         s.append(s.length() > 0 ? "; " : "").append("SER ").append(serStatus).append("; micromaps ").append(ommStatus);
         return s.toString();
@@ -1600,6 +1602,7 @@ public final class VkLive extends VkBase {
 
     private VkPresent presenter;
     private boolean presentFailed;
+    private long presented;
 
     /** Shows Minecraft's finished frame (OpenGL texture glTex, w x h, RGBA8) in a Vulkan window over the game's; false if it can't. */
     public boolean present(int glTex, int w, int h, boolean vsync) {
@@ -1608,6 +1611,7 @@ public final class VkLive extends VkBase {
         if (presenter == null) presenter = new VkPresent(this);
         if (!presenter.present(glTex, w, h, vsync)) { presentFailed = true; presenter = null; }
         out.put("present", presenter != null ? presenter.status : "Vulkan window: off after an error");
+        if (nv != null && nv.fgOn() && ++presented % 600 == 0) System.out.println("[BetaPT] " + nv.fgReport());
         return !presentFailed;
     }
 
@@ -1621,11 +1625,12 @@ public final class VkLive extends VkBase {
 
     // ---- Reflex
 
-    public boolean reflexOn() { return nv != null && nv.reflexOn(); }
+    public boolean reflexOn() { return nv != null && (nv.reflexOn() || nv.fgOn()); }
 
     /** 0: start of the frame (Reflex's sleep, then "simulation start"); 1..5: Reflex's markers for this frame. */
     public void reflexFrame(int phase) {
         if (!reflexOn()) return;
+        if (nv.fgOn()) { if (phase == 0) nv.fgFrameStart(); else nv.pcl(phase); return; } // Streamline's Reflex
         if (phase == 0) nv.reflexFrameStart();
         else nv.marker(phase);
     }

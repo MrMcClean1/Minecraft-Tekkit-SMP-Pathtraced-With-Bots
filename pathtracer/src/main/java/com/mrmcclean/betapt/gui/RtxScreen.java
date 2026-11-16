@@ -74,7 +74,7 @@ public class RtxScreen extends GuiScreen {
             case 3 -> { pt.ser = !pt.ser; VkBridge.reopen(); }
             case 4 -> { pt.omm = !pt.omm; VkBridge.reopen(); }
             case 5 -> { pt.rayReconstruction = !pt.rayReconstruction; VkBridge.reopen(); }
-            case 7 -> pt.frameGeneration = !pt.frameGeneration; // VkBridge.presentFrame picks it up on the next frame
+            case 7 -> { pt.frameGeneration = !pt.frameGeneration; VkBridge.reopen(); }
             case 6 -> { // OFF, Low, Medium, High, then OFF again
                 int next = !pt.deepDvc ? 0 : dvcLevel(pt) + 1;
                 boolean wasOn = pt.deepDvc;

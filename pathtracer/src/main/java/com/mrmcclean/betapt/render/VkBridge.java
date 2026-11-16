@@ -246,6 +246,7 @@ public final class VkBridge {
                     in.put("rr", nvp.upscaler == PathTracer.UPSCALER_DLSS && nvp.rayReconstruction);
                     in.put("dvc", nvp.deepDvc);
                     in.put("reflex", nvp.lowLatency == 2);
+                    in.put("fg", nvp.upscaler == PathTracer.UPSCALER_DLSS && nvp.frameGeneration); // with Streamline's Reflex instead
                     in.put("ser", nvp.ser);
                     in.put("omm", nvp.omm);
                     live = c.getMethod("open", Map.class).invoke(null, in);

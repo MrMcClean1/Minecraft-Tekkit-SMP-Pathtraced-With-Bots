@@ -32,7 +32,7 @@ final class VkPresent {
 
     private long parent, child, surface, swapchain;
     private long[] images = new long[0], done = new long[0];
-    private int sw, sh;
+    private int sw, sh, swapFormat;
     private boolean swapVsync, stale;
     private long[] shared; // VkLive.sharedImage: Minecraft's frame, copied from OpenGL
     private long acquired, fence;
@@ -114,8 +114,10 @@ final class VkPresent {
                 VkBase.check(vkQueueSubmit(v.queue, submit, fence), "present submit");
                 if (sem) EXTSemaphore.glWaitSemaphoreEXT(v.glReady, stack.mallocInt(0), texs, layouts);
                 else waitDone(); // the next frame's copy mustn't overwrite the picture before the blit read it
+                if (v.nv != null) v.nv.fgBeforePresent(sw, sh, images.length, swapFormat); // Frame Generation: on, "present start"
                 r = vkQueuePresentKHR(v.queue, VkPresentInfoKHR.calloc(stack).sType$Default().pWaitSemaphores(stack.longs(done[i]))
                         .swapchainCount(1).pSwapchains(stack.longs(swapchain)).pImageIndices(stack.ints(i)));
+                if (v.nv != null) v.nv.fgAfterPresent();
                 if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR) stale = true;
                 else VkBase.check(r, "vkQueuePresentKHR");
             }
@@ -177,6 +179,7 @@ final class VkPresent {
 
     /** (Re)makes the swap chain at the window's size; false while the window has no size (minimized). */
     private boolean swapchain(boolean vsync) {
+        if (v.nv != null) v.nv.fgOff(); // NVIDIA: Frame Generation off while the swap chain changes (back on at the next present)
         waitDone();
         vkQueueWaitIdle(v.queue);
         try (MemoryStack stack = MemoryStack.stackPush()) {
@@ -220,7 +223,7 @@ final class VkPresent {
                 VkBase.check(vkCreateSemaphore(v.device, VkSemaphoreCreateInfo.calloc(stack).sType$Default(), null, lp), "semaphore");
                 done[i] = lp.get(0);
             }
-            sw = w; sh = h; swapVsync = vsync; stale = false;
+            sw = w; sh = h; swapFormat = format; swapVsync = vsync; stale = false;
             status = "Vulkan window: " + w + "x" + h + (mode == VK_PRESENT_MODE_IMMEDIATE_KHR ? ", no vsync" : ", vsync");
             System.out.println("[BetaPT] " + status);
             return true;
@@ -228,6 +231,7 @@ final class VkPresent {
     }
 
     void close() {
+        if (v.nv != null) try { v.nv.fgOff(); } catch (Throwable ignored) {}
         if (v.device != null) {
             try { waitDone(); } catch (Throwable ignored) {}
             vkQueueWaitIdle(v.queue);
