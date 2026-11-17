@@ -112,9 +112,8 @@ public final class PackTest {
             if (BetaPTConfig.modtestOnce) BetaPTConfig.setTestMode(BetaPTConfig.TestMode.OFF);
         }
         if (t.armed) {
-            BetaPT.LOGGER.info("Pack test armed ({}): it starts at the title screen, in the background", t.quick ? "quick" : "full");
-            t.background = true;
-            Backdrop.apply();
+            BetaPT.LOGGER.info("Pack test armed ({}): it starts at the title screen, {}", t.quick ? "quick" : "full", foregroundRun ? "in front" : "in the background");
+            if (!foregroundRun) { t.background = true; Backdrop.apply(); }
         }
     }
 
@@ -122,8 +121,13 @@ public final class PackTest {
      * The run file's word (or -Dtekkitpt.test=): quick, full, vulkan (just the Vulkan check), rtx (the Vulkan check
      * and the NVIDIA extras), everything (the full test with the Vulkan tracer forced on, plus the NVIDIA extras).
      */
+    /** The run file said "foreground": no background mode (window size, focus and input as normal). */
+    private static boolean foregroundRun;
+
     private static void mode(String m) {
         m = m.trim().toLowerCase(Locale.ROOT);
+        // "foreground" with the other words: a normal window in front (Minecraft draws every gallery block in time to compare)
+        if (m.contains("foreground")) { foregroundRun = true; m = m.replace("foreground", "").replace(",", " ").trim().replaceAll("\\s+", ","); }
         PackTest t = INSTANCE;
         t.quick = !(m.equals("full") || m.equals("everything"));
         if (m.equals("vulkan")) System.setProperty("tekkitpt.test.only", "vulkan");

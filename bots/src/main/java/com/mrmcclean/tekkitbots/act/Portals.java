@@ -241,7 +241,10 @@ public final class Portals {
                     }
                     boolean ok = b.body.pourWater(p);
                     if (DEBUG) com.mrmcclean.tekkitbots.TekkitBots.LOG.info("[{}] pool: water at {} -> {} (now {})", b.name, p, ok, w.getBlockState(p));
-                    if (++waited > 40) return fail("couldn't fill the pool");
+                    if (++waited > 40) { // the water won't stay here (a gap it drains into, flowing ground): another spot, a few times
+                        if (++searched > 5) return fail("couldn't fill the pool");
+                        corner = null; step = 0; waited = 0; return Status.RUNNING;
+                    }
                     return Status.RUNNING;
                 }
                 case 2: // a plant on every rim block
