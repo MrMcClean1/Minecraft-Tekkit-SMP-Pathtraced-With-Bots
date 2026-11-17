@@ -112,6 +112,8 @@ public class GuiBotMenu extends GuiScreen {
             if (op()) {
                 b.add(new String[]{"Teleport to me", "/bot tp %s"}); b.add(new String[]{"Unstuck (cmd)", "/bot unstuck %s"}); b.add(new String[]{"Cancel (cmd)", "/bot cancel %s"});
                 b.add(new String[]{"Roll back 10 min", "/bot rollback %s 10"}); b.add(new String[]{"Status", "/bot status %s"}); b.add(new String[]{"Model status", "/bot model"});
+                // the AI model off frees its graphics memory for the path tracer (singleplayer: the model runs on this PC)
+                b.add(new String[]{"AI model off", "/bot model off"}); b.add(new String[]{"AI model on", "/bot model on"});
             }
         }
         for (int i = 0; i < b.size(); i++) {
