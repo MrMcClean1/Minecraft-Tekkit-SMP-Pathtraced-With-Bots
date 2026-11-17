@@ -465,7 +465,11 @@ public final class VkBridge {
      */
     public static int dlssRR(int color, int depth, int motion, int albedo, int specular, int normal, int rw, int rh, int ow, int oh, int mode, float[] c, boolean reset) {
         if (live == null || liveFailed || mDlssRR == null) return 0;
-        try { return (Integer) withLwjgl3(() -> mDlssRR.invoke(live, color, depth, motion, albedo, specular, normal, rw, rh, ow, oh, mode, c, reset)); }
+        try {
+            int t = (Integer) withLwjgl3(() -> mDlssRR.invoke(live, color, depth, motion, albedo, specular, normal, rw, rh, ow, oh, mode, c, reset));
+            if (t == 0 && mNvStatus != null) nvStatus = (String) mNvStatus.invoke(live); // this frame's reason, for the log
+            return t;
+        }
         catch (Throwable t) { nvStatus = "Ray Reconstruction: " + t; return 0; }
     }
 

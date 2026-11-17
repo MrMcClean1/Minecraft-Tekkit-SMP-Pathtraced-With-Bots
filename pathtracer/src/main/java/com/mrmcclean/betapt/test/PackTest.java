@@ -1925,6 +1925,8 @@ public final class PackTest {
         Rtx rr() { rayRecon = true; return this; }
         boolean vibrance; // RTX Dynamic Vibrance (it changes the colours on purpose)
         Rtx dvc() { vibrance = true; return this; }
+        boolean frameGen; // DLSS Frame Generation: the frame also goes out through the Vulkan window (VkPresent)
+        Rtx fg() { frameGen = true; return this; }
     }
 
     private final Map<String, BufferedImage> rtxShots = new LinkedHashMap<>();
@@ -1954,14 +1956,15 @@ public final class PackTest {
                 new Rtx("dlss-rr-dlaa", D, 1f, 0, false, false).rr(),
                 new Rtx("dlss-rr-quality", D, 0.67f, 0, false, false).rr(),
                 new Rtx("vibrance", F, 1f, 0, false, false).dvc(),
+                new Rtx("dlss-framegen", D, 0.67f, 0, false, false).fg(),
                 new Rtx("low-latency", F, 1f, 1, false, false),
                 new Rtx("reflex", F, 1f, 2, false, false),
                 new Rtx("everything", D, 0.67f, 2, true, true)};
         step(() -> {
             line("");
-            line("== NVIDIA RTX extras (DLSS, Ray Reconstruction, Dynamic Vibrance, Reflex, SER, opacity micromaps)");
+            line("== NVIDIA RTX extras (DLSS, Ray Reconstruction, Dynamic Vibrance, Frame Generation, Reflex, SER, opacity micromaps)");
             PathTracer pt = PathTracer.INSTANCE;
-            rtxSaved = new int[]{pt.upscaler, pt.lowLatency, pt.ser ? 1 : 0, pt.omm ? 1 : 0, pt.rayReconstruction ? 1 : 0, pt.deepDvc ? 1 : 0};
+            rtxSaved = new int[]{pt.upscaler, pt.lowLatency, pt.ser ? 1 : 0, pt.omm ? 1 : 0, pt.rayReconstruction ? 1 : 0, pt.deepDvc ? 1 : 0, pt.frameGeneration ? 1 : 0};
             rtxSavedScale = pt.renderScale;
             rtxSavedFx = new boolean[]{pt.fxWaving, pt.fxWaves};
             pt.fxWaving = false; pt.fxWaves = false; // moving plants and water would make every comparison differ
@@ -2012,7 +2015,7 @@ public final class PackTest {
         step(() -> {
             PathTracer pt = PathTracer.INSTANCE;
             pt.fxWaving = rtxSavedFx[0]; pt.fxWaves = rtxSavedFx[1];
-            pt.upscaler = rtxSaved[0]; pt.lowLatency = rtxSaved[1]; pt.ser = rtxSaved[2] != 0; pt.omm = rtxSaved[3] != 0; pt.rayReconstruction = rtxSaved[4] != 0; pt.deepDvc = rtxSaved[5] != 0; pt.renderScale = rtxSavedScale;
+            pt.upscaler = rtxSaved[0]; pt.lowLatency = rtxSaved[1]; pt.ser = rtxSaved[2] != 0; pt.omm = rtxSaved[3] != 0; pt.rayReconstruction = rtxSaved[4] != 0; pt.deepDvc = rtxSaved[5] != 0; pt.frameGeneration = rtxSaved[6] != 0; pt.renderScale = rtxSavedScale;
             System.clearProperty("betapt.omm.leaves");
             com.mrmcclean.betapt.render.VkBridge.reopen();
             check(!new File(mc.gameDir, "betapt-nvidia-starting.txt").isFile(), "NVIDIA start-up finished cleanly", "no breadcrumb left");
@@ -2031,7 +2034,7 @@ public final class PackTest {
             }
             pt.hardwareRt = true;
             lock(700 + 8.5, FLOOR_Y + 60 + 2.2, -5.5, 0f, 12f); // the same view for every setting (the motion check turns it)
-            pt.upscaler = c.upscaler; pt.renderScale = c.scale; pt.lowLatency = c.latency; pt.ser = c.ser; pt.omm = c.omm; pt.rayReconstruction = c.rayRecon; pt.deepDvc = c.vibrance; pt.dvcIntensity = 0.5f; pt.dvcSaturation = 0.25f;
+            pt.upscaler = c.upscaler; pt.renderScale = c.scale; pt.lowLatency = c.latency; pt.ser = c.ser; pt.omm = c.omm; pt.rayReconstruction = c.rayRecon; pt.deepDvc = c.vibrance; pt.frameGeneration = c.frameGen; pt.dvcIntensity = 0.5f; pt.dvcSaturation = 0.25f;
             if (c.name.equals("micromaps-leaves")) System.setProperty("betapt.omm.leaves", "true"); else System.clearProperty("betapt.omm.leaves");
             com.mrmcclean.betapt.render.VkBridge.reopen();
             wait(30);
@@ -2059,6 +2062,11 @@ public final class PackTest {
             if (c.upscaler == PathTracer.UPSCALER_DLSS && !c.rayRecon) feature(c.name, "DLSS", pt.dlssActive && st.contains("DLSS running"), st.contains("isn't supported") || st.contains("Windows only"), st);
             if (c.latency == 2) feature(c.name, "Reflex", st.contains("Reflex on"), st.contains("Reflex isn't available"), st);
             if (c.vibrance) feature(c.name, "Dynamic Vibrance", pt.dvcActive && st.contains("Dynamic Vibrance running"), st.contains("Dynamic Vibrance isn't supported"), st);
+            if (c.frameGen) { // switched on and presenting (a window in the background has DLSS-G hold back its generated frames)
+                String win = com.mrmcclean.betapt.render.VkBridge.presentStatus;
+                feature(c.name, "Frame Generation", st.contains("Frame Generation on") && win.startsWith("Vulkan window: ") && !win.contains("stopped") && !win.contains("off"),
+                        st.contains("Frame Generation isn't supported") || st.contains("Frame Generation needs"), st + "; " + win);
+            }
             if (c.rayRecon) feature(c.name, "Ray Reconstruction", pt.rrActive && st.contains("Ray Reconstruction running"), st.contains("Ray Reconstruction isn't supported"), st);
             if (!c.name.equals("base") && rtxRef != null) {
                 double d = diffGround(rtxRef, img); // below the horizon: the sky's clouds drift between settings

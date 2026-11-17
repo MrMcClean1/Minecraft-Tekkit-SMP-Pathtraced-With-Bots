@@ -259,7 +259,7 @@ public final class NvFeatures {
     /** Start of a frame: its token, Reflex's sleep, then "simulation start". */
     void fgFrameStart() {
         if (!fgOn) return;
-        MemoryUtil.memPutInt(frameIndex, MemoryUtil.memGetInt(frameIndex) + 1);
+        MemoryUtil.memPutInt(frameIndex, ++frameCounter);
         int r = slGetNewFrameToken.call(tokenSlot, frameIndex);
         long token = MemoryUtil.memGetAddress(tokenSlot);
         fgHeld = r == RESULT_OK && token != 0;
@@ -431,6 +431,11 @@ public final class NvFeatures {
 
     private Fn slDLSSSetOptions, slDLSSGetOptimalSettings;
     private long viewport, adapter, options, optimal, constants, resources, tags, inputs, tokenSlot, frameIndex;
+    /**
+     * Frame numbers for Streamline's tokens, for the whole game: each new tracer (a setting changed) has its own
+     * NvFeatures, and starting again at 1 reused numbers Streamline still had constants for (error 27, duplicated).
+     */
+    private static int frameCounter;
     private boolean dlssReady;
     public String dlssStatus = "";
 
@@ -605,7 +610,7 @@ public final class NvFeatures {
 
         int r = RESULT_OK;
         if (!fgHeld) { // with Frame Generation, the token was made at the start of the frame (fgFrameStart)
-            MemoryUtil.memPutInt(frameIndex, MemoryUtil.memGetInt(frameIndex) + 1);
+            MemoryUtil.memPutInt(frameIndex, ++frameCounter);
             r = slGetNewFrameToken.call(tokenSlot, frameIndex);
         }
         long token = MemoryUtil.memGetAddress(tokenSlot);
@@ -805,7 +810,7 @@ public final class NvFeatures {
         long token;
         if (tokenFresh) token = MemoryUtil.memGetAddress(tokenSlot); // DLSS or Ray Reconstruction made this frame's
         else {
-            MemoryUtil.memPutInt(frameIndex, MemoryUtil.memGetInt(frameIndex) + 1);
+            MemoryUtil.memPutInt(frameIndex, ++frameCounter);
             r = slGetNewFrameToken.call(tokenSlot, frameIndex);
             token = MemoryUtil.memGetAddress(tokenSlot);
             if (r != RESULT_OK || token == 0) { dvcStatus = "Dynamic Vibrance: frame token error " + r; return false; }
