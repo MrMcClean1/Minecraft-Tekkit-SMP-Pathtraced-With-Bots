@@ -112,6 +112,14 @@ public class CommandBot extends CommandBase {
                 return;
             }
             case "model":
+                if (a.length == 2 && (a[1].equalsIgnoreCase("off") || a[1].equalsIgnoreCase("on"))) {
+                    // /bot model off: no model, its graphics memory back to the path tracer; /bot model on: back again
+                    if (!admin(server, s)) throw new CommandException("Only an admin can switch the model.");
+                    boolean on = a[1].equalsIgnoreCase("on");
+                    LocalModel.setOn(on);
+                    msg(s, on ? "Bots' AI model on: checking " + LocalModel.model() + " (/bot model to see)." : "Bots' AI model off: scripted chat and plans, and its graphics memory is free for the path tracer.");
+                    return;
+                }
                 if (a.length >= 3 && a[1].equalsIgnoreCase("use")) {
                     // swap the model without a restart: /bot model use <model> [url] [ollama|openai]; saved to the config
                     if (!admin(server, s)) throw new CommandException("Only an admin can change the model.");
@@ -186,6 +194,7 @@ public class CommandBot extends CommandBase {
             return getListOfStringsMatchingLastWord(a, n);
         }
         if (a.length == 3 && a[0].equals("perm")) return getListOfStringsMatchingLastWord(a, "break", "place", "containers", "trade", "pvp");
+        if (a.length == 2 && a[0].equals("model")) return getListOfStringsMatchingLastWord(a, "off", "on", "use", "retry");
         return Collections.emptyList();
     }
 }

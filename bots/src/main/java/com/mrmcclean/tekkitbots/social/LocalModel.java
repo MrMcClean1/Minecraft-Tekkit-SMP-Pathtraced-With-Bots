@@ -84,6 +84,26 @@ public final class LocalModel {
         start();
     }
 
+    /**
+     * The model off or on while the game runs (/bot model off|on, the bot menu), saved to the config. Off, bots use
+     * their scripted chat and fixed priorities, and Ollama is told to unload the model at once, which gives its graphics
+     * memory back to the path tracer. On is the config's "auto" (on in single player).
+     */
+    public static void setOn(boolean on) {
+        String was = model(), at = url();
+        boolean ollama = !"openai".equalsIgnoreCase(api());
+        BotConfig.llmMode = on ? "auto" : "off";
+        if (BotConfig.cfg != null) { BotConfig.cfg.get("localmodel", "mode", BotConfig.llmMode).set(BotConfig.llmMode); BotConfig.cfg.save(); }
+        if (!on) {
+            queue.clear();
+            if (ollama) {
+                JsonObject req = new JsonObject(); req.addProperty("model", was); req.addProperty("keep_alive", 0);
+                Thread t = new Thread(() -> post(at + "/api/generate", req.toString(), 10000), "tekkitbots model unload");
+                t.setDaemon(true); t.start();
+            }
+        }
+        start();
+    }
     /** Requests waiting (and the one being answered). */
     public static int waiting() { return queue.size() + (busy ? 1 : 0); }
 

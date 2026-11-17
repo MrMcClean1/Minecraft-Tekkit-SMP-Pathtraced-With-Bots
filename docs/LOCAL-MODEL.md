@@ -35,6 +35,9 @@ To download it yourself instead: `ollama pull bonsai-2:9b`.
 | `llama3.2:3b` | ~2 GB | Fastest of these, and good at following the ACTION format. |
 | `gemma4:e4b` | ~10 GB download | Gemma 4's small model. |
 
+### Turning it off in game (for the path tracer)
+
+`/bot model off` (or **AI model off** in the bot menu, for operators) switches the model off and saves it: bots go back to scripted chat and fixed priorities, and Ollama unloads the model straight away, so its graphics memory goes back to the path tracer. `/bot model on` brings it back. In MrMcClean's base (2026-11-16, DLSS Quality, 1280x720 test window) a loaded Gemma 4 12B cost about 1.7 ms a frame: 22.1 ms with it, 20.4 ms without. Beta's and Alpha's bots have the same: `/bot model off|on`.
 ### MrMcClean's models, measured (2026-11-16, RTX 5070 Ti 16 GB)
 
 `tools/bot-model-eval.ps1` sends every installed model the bots' own prompts: 25 chat lines (orders, loose wording, a typo, small talk and traps that must stay `none`), the rule checks on the line (at most 20 words, no emojis or quotes, never "an AI"), a recipe reworded without losing a fact, and 5 planner situations with one clearly right pick. "In game" is after the mod's own filter (`ModelChat.plausible`). The answers are in `docs/bot-model-eval.md`.

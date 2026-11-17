@@ -27,7 +27,13 @@ public final class BotTestClient {
             Minecraft m = Minecraft.getMinecraft();
             if (!INSTANCE.chained || !net.minecraftforge.fml.common.Loader.isModLoaded("tekkitpt")) { m.shutdown(); return; }
             m.addScheduledTask(() -> {
-                if (m.world != null) { m.world.sendQuittingDisconnectingPacket(); m.loadWorld(null); }
+                if (m.world != null) {
+                    // the bot test stops the server first: then its end of the connection is gone, and saying goodbye
+                    // waited forever for the channel to close (the game froze before the path tracer's part)
+                    net.minecraft.server.integrated.IntegratedServer s = m.getIntegratedServer();
+                    if (s == null || s.isServerRunning()) m.world.sendQuittingDisconnectingPacket();
+                    m.loadWorld(null);
+                }
                 m.displayGuiScreen(new net.minecraft.client.gui.GuiMainMenu());
                 System.setProperty("tekkitsmp.test.botsDone", "true");
             });

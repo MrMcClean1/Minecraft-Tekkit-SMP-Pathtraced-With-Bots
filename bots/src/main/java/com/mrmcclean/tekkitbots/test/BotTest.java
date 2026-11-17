@@ -485,9 +485,13 @@ public final class BotTest {
         }
 
         section("Talking");
-        talkStep("\"how do I make a bucket?\" answered from the recipes", "how do I make a bucket?", l -> l.contains("Iron Ingot"));
-        talkStep("\"what should I do next?\" names your next quest", "what should I do next?", l -> l.contains("next quest") || l.contains("every quest"));
-        talkStep("\"what did you do today?\" from its diary", "what did you do today?", l -> l.startsWith("Today I") || l.startsWith("Not much"));
+        talkStep("\"how do I make a bucket?\" answered from the recipes", "how do I make a bucket?", l -> lc(l).contains("iron ingot")); // a model words it its own way ("three iron ingots")
+        talkStep("\"what should I do next?\" names your next quest", "what should I do next?", l -> {
+            // the model may name the quest without the word "quest" ("punch a tree to get some oak wood")
+            String n = QuestBook.nextLine(host), title = n == null ? "" : n.substring(1, Math.max(1, n.indexOf('"', 1)));
+            return lc(l).contains("quest") || !title.isEmpty() && lc(l).contains(lc(title));
+        });
+        talkStep("\"what did you do today?\" from its diary", "what did you do today?", l -> lc(l).contains("today") || l.startsWith("Not much"));
         check("loose wording: \"get some wood guys\", \"a lot of wood for Cody\"", () -> {
             for (Bot x : new Bot[]{a, b, c}) { clear(x); x.entity.connection.setPlayerLocation(host.posX + 2 + x.hashCode() % 3, host.posY, host.posZ + 1, 0, 0); }
             Chat.route(host, "Get some wood guys");
@@ -534,7 +538,7 @@ public final class BotTest {
             t2.read(a.talk.write());
             return t2.context(host).contains("test note") && !t2.summary(false).isEmpty();
         }, () -> "");
-        talkEvent("an event gets said", "found", "Diamond Ore", l -> l.contains("Diamond Ore"));
+        talkEvent("an event gets said", "found", "Diamond Ore", l -> lc(l).contains("diamond"));
 
         section("Recovery");
         step("dies with its things", () -> {
@@ -699,6 +703,13 @@ public final class BotTest {
                     com.mrmcclean.tekkitbots.plan.ModelPlanner.maybeAsk(a, a.entity.world.getTotalWorldTime(), false); },
                     () -> a.planAnswers > planAnswers, 20 * 120, () -> a.plan == null ? "carry on" : a.plan.label + " (" + a.plan.why + ")");
         } else step("", () -> line("SKIP the model picks a next step: no local model running (" + LocalModel.status + ")"), () -> true, 1, null);
+        check("the AI model switches off and on again (/bot model off|on)", () -> {
+            boolean was = LocalModel.wanted();
+            LocalModel.setOn(false);
+            boolean off = !LocalModel.wanted() && !LocalModel.ready();
+            LocalModel.setOn(true);
+            return off && LocalModel.wanted() == was;
+        }, () -> LocalModel.status);
         check("saved with the world", () -> { m.saveRoster(); return m.roster().isDirty(); }, () -> "");
         check("time budget", () -> m.avgTickNanos / 1e6 < 10, () -> String.format(Locale.ROOT, "%.2f ms a tick on average, worst %.1f ms (%d bots); most time: %s", m.avgTickNanos / 1e6, m.worstTickNanos / 1e6, m.all().size(), m.busiest(5)));
         if (!quick) {
@@ -731,6 +742,8 @@ public final class BotTest {
     private static void say(Bot to, String text) { Chat.hear(to, host, text, true); }
 
     /** Says something to a bot and waits for its answer (it talks after a short delay). */
+    private static String lc(String s) { return s.toLowerCase(Locale.ROOT); }
+
     private static void talkStep(String name, String text, java.util.function.Predicate<String> ok) {
         step(name, () -> { clear(a); a.lastLine = ""; a.entity.connection.setPlayerLocation(host.posX + 2, host.posY, host.posZ, 0, 0); say(a, text); },
                 () -> !a.lastLine.isEmpty() && ok.test(a.lastLine), 20 * (LocalModel.ready() ? 60 : 10), () -> "\"" + a.lastLine + "\"");

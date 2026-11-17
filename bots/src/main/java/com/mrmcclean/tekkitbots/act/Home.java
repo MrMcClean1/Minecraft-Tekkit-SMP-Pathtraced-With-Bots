@@ -147,14 +147,19 @@ public final class Home {
     /** Take items to someone and hand them over. */
     public static final class Deliver extends Task {
         final UUID to; final Predicate<ItemStack> what; final int count; final String name;
+        private double bestDist = Double.MAX_VALUE; private int bestAt;
         public Deliver(UUID to, Predicate<ItemStack> what, int count, String name) { this.to = to; this.what = what; this.count = count; this.name = name; }
         @Override public String describe() { return "bringing " + count + " " + name + " to " + Basic.b2name(to); }
         @Override protected Status run(Bot b) {
             EntityPlayer p = b.entity.world.getPlayerEntityByUUID(to);
             if (p == null) return age > 600 ? fail("they're not here") : Status.RUNNING;
-            if (b.entity.getDistance(p) > 3) {
+            double d = b.entity.getDistance(p);
+            if (d > 3) {
+                // walking without getting any closer (the navigator keeps trying: someone up on a ledge) counts as no way there
+                if (d < bestDist - 0.5) { bestDist = d; bestAt = age; }
+                boolean stalled = age - bestAt > 200 && d <= 8 && b.canSee(p);
                 Navigator.Status s = b.nav.moveToEntity(p, 2, true);
-                if (s == Navigator.Status.FAILED && age > 400) {
+                if (s == Navigator.Status.FAILED && age > 400 || stalled) {
                     // no way up to them (a ledge, a tree), but in sight and close: toss it over
                     if (b.entity.getDistance(p) > 8 || !b.canSee(p)) return fail("can't get to them");
                 } else return Status.RUNNING;
