@@ -989,17 +989,21 @@ public final class VkLive extends VkBase {
             int camX = iv[4], camY = iv[5], camZ = iv[6];
             long ip = map(instBuf);
             int n = 0;
+            // written straight into the mapped buffer (a wrapper object and ~20 calls per chunk part was a tenth of a
+            // frame in a big base): VkAccelerationStructureInstanceKHR is a 3x4 row-major transform (48 bytes), then
+            // customIndex:24|mask:8, sbtOffset:24|flags:8, and the bottom tree's address
+            final int stride = VkAccelerationStructureInstanceKHR.SIZEOF, cull = VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR << 24;
             for (int i = 0; i < INSTANCES; i++) {
                 long[] r = slot[i];
                 if (r == null) continue;
                 int s = i / 2;
-                VkAccelerationStructureInstanceKHR inst = VkAccelerationStructureInstanceKHR.create(ip + (long) n * VkAccelerationStructureInstanceKHR.SIZEOF);
-                VkTransformMatrixKHR m = inst.transform();
-                for (int k = 0; k < 12; k++) m.matrix(k, 0f);
-                m.matrix(0, 1f); m.matrix(5, 1f); m.matrix(10, 1f);
-                m.matrix(3, slotX[s] * 16 - camX); m.matrix(7, -camY); m.matrix(11, slotZ[s] * 16 - camZ);
-                inst.instanceCustomIndex(i).mask((i & 1) == 0 ? 1 : 2).instanceShaderBindingTableRecordOffset(0) // mask: solid 1, water/ice 2
-                        .flags(VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR).accelerationStructureReference(r[5]);
+                long a = ip + (long) n * stride;
+                MemoryUtil.memSet(a, 0, 48);
+                MemoryUtil.memPutFloat(a, 1f); MemoryUtil.memPutFloat(a + 20, 1f); MemoryUtil.memPutFloat(a + 40, 1f);
+                MemoryUtil.memPutFloat(a + 12, slotX[s] * 16 - camX); MemoryUtil.memPutFloat(a + 28, -camY); MemoryUtil.memPutFloat(a + 44, slotZ[s] * 16 - camZ);
+                MemoryUtil.memPutInt(a + 48, (i & 0xFFFFFF) | ((i & 1) == 0 ? 1 : 2) << 24); // mask: solid 1, water/ice 2
+                MemoryUtil.memPutInt(a + 52, cull);
+                MemoryUtil.memPutLong(a + 56, r[5]);
                 n++;
             }
             if (mobQuads > 0) { // the mobs: already relative to the camera's block
