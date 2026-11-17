@@ -35,6 +35,21 @@ To download it yourself instead: `ollama pull bonsai-2:9b`.
 | `llama3.2:3b` | ~2 GB | Fastest of these, and good at following the ACTION format. |
 | `gemma4:e4b` | ~10 GB download | Gemma 4's small model. |
 
+### MrMcClean's models, measured (2026-11-16, RTX 5070 Ti 16 GB)
+
+`tools/bot-model-eval.ps1` sends every installed model the bots' own prompts: 25 chat lines (orders, loose wording, a typo, small talk and traps that must stay `none`), the rule checks on the line (at most 20 words, no emojis or quotes, never "an AI"), a recipe reworded without losing a fact, and 5 planner situations with one clearly right pick. "In game" is after the mod's own filter (`ModelChat.plausible`). The answers are in `docs/bot-model-eval.md`.
+
+| Model | Chat actions | In game | Planner | Reply | In VRAM |
+|---|---|---|---|---|---|
+| `huihui_ai/gemma-4-abliterated:12b` (used now) | 25/25 | 23/25 | 3/5, 4/5 with the survival-first prompt | 0.35 s | 7.5 GB |
+| `hf.co/unsloth/Qwen3.6-35B-A3B-GGUF:UD-IQ2_M` | 23/25 | 22/25 | 5/5 | 0.2 s | 10.9 GB: too much next to the path tracer |
+| `qwen3.5:9b` (the packs' model before) | 20/25 | 20/25 | 5/5 | 0.27 s | 5.5 GB |
+| `richardyoung/gpt-oss-20b-abliterated` | 20/25 | 19/25 | 5/5 | 0.95 s (always thinks) | 13 GB |
+| `hf.co/TrevorJS/gemma-4-12B-it-uncensored-GGUF:Q4_K_M` | 17/25 | | 5/5 | 0.37 s | 7.4 GB |
+| `gpt-oss:20b` | 15/25 | | 5/5 | 1 s (always thinks) | 13 GB |
+| `deepseek-r1:8b` | 14/25 | | 0/5 | 7 s (always thinks) | 5.2 GB |
+
+What came out of it (bots 2.1.2): the planner prompt now says staying alive comes first; the filter takes typos ("foll0w", "exlpore") and "gimme"/"hand me"; models that always think (gpt-oss, DeepSeek-R1) used to answer nothing (they spent the whole reply budget thinking) and now get a thinking budget. A clearer action list in the chat prompt was tried and made the small models worse, so it stayed as it was. Run it again after pulling a model: `powershell -File tools\bot-model-eval.ps1 -Models "name1,name2" -Out docs\bot-model-eval.md` (`-V2` tries the alternative prompts).
 VRAM is shared with the path tracer. A 20 GB card holds both comfortably; on 8–12 GB use a 3–4B model.
 
 On a dedicated server, such as a Raspberry Pi, the model has its own settings (`servermodel`), and it's off until you turn it on. There's a small-model setup built for that in [PI-MODEL.md](PI-MODEL.md).

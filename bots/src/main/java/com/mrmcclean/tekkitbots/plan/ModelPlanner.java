@@ -28,7 +28,9 @@ public final class ModelPlanner {
     private ModelPlanner() {}
 
     static final String SYSTEM = "You decide what a Minecraft bot does next. You get its situation and a numbered list of options. "
-            + "Pick the most sensible option for staying alive, helping its team and making progress. "
+            // staying alive spelled out: without it Gemma 4 12B kept exploring at 5 health at night (tools/bot-model-eval.ps1)
+            + "Staying alive comes first: with low health, at night far from home, near hostile mobs or with no food, pick the option that fixes that "
+            + "(heal, go home, get food). Then a teammate in trouble, then its quest or job, then carrying on with useful work. "
             + "Answer with JSON only: {\"pick\": <option number>, \"why\": <a few words>, \"move\": \"careful\"|\"normal\"|\"fast\", \"say\": <one short line in the bot's voice, or empty>}.";
 
     /** What the model picked, kept until it's done or a few minutes pass. */

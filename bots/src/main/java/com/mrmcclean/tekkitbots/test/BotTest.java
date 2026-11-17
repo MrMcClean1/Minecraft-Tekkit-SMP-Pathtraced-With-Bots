@@ -519,6 +519,11 @@ public final class BotTest {
             a.roleGiven = false;
             return ok;
         }, () -> a.personality.describe());
+        check("the model's actions: typos and \"gimme\" count, small talk and look-alike words don't", () -> {
+            java.util.function.BiPredicate<String, String> p = com.mrmcclean.tekkitbots.social.ModelChat::plausible;
+            return p.test("follow", "foll0w me plz") && p.test("explore", "go exlpore a bit") && p.test("give 4 coal", "gimme 4 coal pls")
+                    && !p.test("home", "come here") && !p.test("follow", "nice job today") && !p.test("stay", "my brother wants to come over later");
+        }, () -> "");
         check("\"be quieter\"", () -> { float was = a.personality.chatty; say(a, "be quieter"); boolean ok = a.personality.chatty < was || was <= 0; a.personality.chatty = was; return ok; }, () -> "chatty " + a.personality.chatty);
         check("remembers the conversation", () -> a.talk.remembered(host.getUniqueID()) >= 4 && a.talk.context(host).contains("Recent chat"),
                 () -> a.talk.remembered(host.getUniqueID()) + " lines; " + a.talk.context(host).replace('\n', '|'));
