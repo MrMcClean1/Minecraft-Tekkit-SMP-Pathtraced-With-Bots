@@ -33,7 +33,7 @@ import java.util.List;
  * Tekkit Bots: AI players for Tekkit SMP (2025). Server side only (in single player, the game's own server), so
  * on a dedicated server the players don't need it installed.
  */
-@Mod(modid = TekkitBots.MODID, name = "Tekkit Bots", version = "2.1.1", acceptableRemoteVersions = "*")
+@Mod(modid = TekkitBots.MODID, name = "Tekkit Bots", version = "2.1.2", acceptableRemoteVersions = "*")
 public class TekkitBots {
     public static final String MODID = "tekkitbots";
     public static final Logger LOG = LogManager.getLogger("TekkitBots");

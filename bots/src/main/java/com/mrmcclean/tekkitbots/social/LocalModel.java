@@ -228,10 +228,13 @@ public final class LocalModel {
             JsonObject o = new JsonParser().parse(r).getAsJsonObject();
             return o.getAsJsonArray("choices").get(0).getAsJsonObject().getAsJsonObject("message").get("content").getAsString();
         }
-        req.addProperty("think", false); // Qwen 3.x: answer straight away
+        // Qwen 3.x: answer straight away. Models that always think (gpt-oss, DeepSeek-R1) ignore that and spend the
+        // whole budget thinking, so their answer comes back empty: those get asked again with room to think (below)
+        boolean thinks = THINKERS.contains(model());
+        if (thinks && model().contains("gpt-oss")) req.addProperty("think", "low"); else req.addProperty("think", thinks);
         req.addProperty("keep_alive", server ? "-1" : "30m"); // a server keeps it loaded for good
         JsonObject opt = new JsonObject();
-        opt.addProperty("num_predict", maxTokens);
+        opt.addProperty("num_predict", thinks ? maxTokens * 10 : maxTokens);
         opt.addProperty("temperature", 0.8);
         if (server) {
             opt.addProperty("num_thread", BotConfig.serverLlmThreads);
@@ -240,9 +243,17 @@ public final class LocalModel {
         req.add("options", opt);
         String r = post(url() + "/api/chat", req.toString(), timeoutMs);
         if (r == null) return null;
-        JsonObject o = new JsonParser().parse(r).getAsJsonObject();
-        return o.getAsJsonObject("message").get("content").getAsString();
+        JsonObject m = new JsonParser().parse(r).getAsJsonObject().getAsJsonObject("message");
+        String content = m.has("content") ? m.get("content").getAsString() : "";
+        if (!thinks && content.trim().isEmpty() && m.has("thinking") && !m.get("thinking").getAsString().isEmpty()) {
+            THINKERS.add(model()); // it only thought: from now on this model gets a thinking budget
+            return chat(system, user, maxTokens, timeoutMs);
+        }
+        return content;
     }
+
+    /** Models seen to think whatever they're told (their answers need a thinking budget). */
+    private static final java.util.Set<String> THINKERS = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     /** Mild swearing: allowed only when the server turns allowProfanity on. */
     private static final java.util.regex.Pattern ROUGH = java.util.regex.Pattern.compile("\\b(shit\\w*|fuck\\w*|bitch\\w*|bastard|asshole|dick|piss\\w*|damn\\w*|crap\\w*|hell)\\b", java.util.regex.Pattern.CASE_INSENSITIVE);

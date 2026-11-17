@@ -167,7 +167,8 @@ public final class ModelChat {
      * "follow" or "explore" onto small talk. Requests the script understands never get here.
      */
     public static boolean plausible(String action, String text) {
-        String t = " " + text.toLowerCase(Locale.ROOT) + " ";
+        // typed fast: digits for letters ("foll0w") and one letter off in longer words ("folow", "exlpore") still count
+        String t = " " + text.toLowerCase(Locale.ROOT).replace('0', 'o').replace('1', 'i').replace('3', 'e') + " ";
         String a = action.split(" ")[0];
         switch (a) {
             case "follow": return any(t, "follow", "come with", "with me", "join me", "go with", "let's go", "lets go", "tag along", "help me", "coming");
@@ -180,12 +181,33 @@ public final class ModelChat {
             case "team": return any(t, "team", "faction", "join", "together", "partner", "group");
             case "role": return any(t, "job", "role", "you're our", "youre our", "be our", "you can be", "in charge of");
             case "bring": case "get": case "give":
-                return action.split(" ").length >= 3 && any(t, "need", "out of", "want", "give", "bring", "get ", "have any", "lend", "spare", "short on", "ran out", "could use", "low on", "farm", "chop", "gather", "collect", "mine ", "grab", "fetch");
+                return action.split(" ").length >= 3 && any(t, "need", "out of", "want", "give", "bring", "get ", "have any", "lend", "spare", "short on", "ran out", "could use", "low on", "farm", "chop", "gather", "collect", "mine ", "grab", "fetch",
+                        "gimme", "give me", "hand me", "toss me", "pass me", "can i have", "could i have", "lemme have", "spot me");
             default: return false;
         }
     }
 
-    private static boolean any(String t, String... w) { for (String x : w) if (t.contains(x)) return true; return false; }
+    private static boolean any(String t, String... w) {
+        for (String x : w) if (t.contains(x)) return true;
+        String[] words = t.trim().split("[^a-z']+");
+        for (String x : w) if (x.length() >= 5 && x.indexOf(' ') < 0) for (String y : words) if (oneOff(x, y)) return true;
+        return false;
+    }
+
+    /** a and b differ by at most one letter added, dropped, changed or two swapped (5 letters or more: "come" isn't "home"). */
+    static boolean oneOff(String a, String b) {
+        if (b.length() < 5 || Math.abs(a.length() - b.length()) > 1) return false;
+        int i = 0, j = 0, edits = 0;
+        while (i < a.length() && j < b.length()) {
+            if (a.charAt(i) == b.charAt(j)) { i++; j++; continue; }
+            if (++edits > 1) return false;
+            if (a.length() > b.length()) i++;
+            else if (b.length() > a.length()) j++;
+            else if (i + 1 < a.length() && a.charAt(i) == b.charAt(j + 1) && a.charAt(i + 1) == b.charAt(j)) { i += 2; j += 2; }
+            else { i++; j++; }
+        }
+        return edits + (a.length() - i) + (b.length() - j) <= 1;
+    }
 
     /** Runs the action without the scripted reply on top of the model's own line. */
     private static void quiet(Bot b, Runnable r) {
