@@ -33,6 +33,7 @@ public final class QuestClient {
         ClientRegistry.registerKeyBinding(botKey);
         QuestNet.onBots = GuiBotMenu::received;
         MinecraftForge.EVENT_BUS.register(INSTANCE);
+        BotOptionsButton.install();
         QuestNet.onBook = json -> Minecraft.getMinecraft().addScheduledTask(() -> GuiQuestBook.show(json));
         QuestNet.onTracker = text -> tracker = text.isEmpty() ? new String[0] : text.split("\n");
     }
