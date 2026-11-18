@@ -14,12 +14,27 @@ import java.util.function.ToDoubleFunction;
  * (more into water), swimming, ladders, and when allowed digging through, digging down, pillaring up and bridging
  * gaps. Costs are in ticks, so a path through 4 blocks of stone is weighed against a 40-block walk around.
  * The search runs in slices (step) so a long one spreads over several ticks.
+ *
+ * Ideas from open source path finders, written fresh here: from Baritone (LGPL-3.0, ideas only, no code) falls
+ * timed with the game's gravity, ladder costs from climbing speed, the path it is already on costing half (so a new
+ * search doesn't flip between two equal routes), extra cost near hostile mobs and reopening a node only for a real
+ * improvement; from mineflayer-pathfinder (MIT, PrismarineJS) the shortcut over straight runs (Navigator).
  */
 public final class Pathfinder {
     /** How long breaking a block takes for this bot (ticks), or negative if it may not or can't. */
     public interface Breaker { float ticks(BlockPos p, IBlockState s); }
 
     private static final double WALK = 4.6, DIAG = 6.5, JUMP = 7, SWIM = 9, CLIMB = 8, PLACE = 12, NEAR_LAVA = 40;
+    /** Ladders: 2.35 blocks a second up, 3 down (Baritone's figures). */
+    private static final double LADDER_UP = 20 / 2.35, LADDER_DOWN = 20 / 3.0;
+    /** The path it is already on costs this much (Baritone: backtrack favoring), and this much more near a hostile mob. */
+    private static final double FAVOR = 0.5, MOB = 1.5;
+    /** Ticks to fall n blocks: the game's gravity, 0.08 a tick with 2% drag. */
+    static final double[] FALL = new double[257];
+    static {
+        double v = 0, d = 0; int t = 0, n = 1;
+        while (n < FALL.length) { v = (v - 0.08) * 0.98; d -= v; t++; while (n < FALL.length && d >= n) FALL[n++] = t; }
+    }
 
     private final World w;
     private final BlockPos start;
@@ -35,6 +50,10 @@ public final class Pathfinder {
     private int expanded;
     /** Extra cost for being at a place (somewhere the bot got hurt before), or null. */
     public ToDoubleFunction<BlockPos> penalty;
+    /** The path it was on (BlockPos.toLong): those spots cost half. Null for none. */
+    public Set<Long> favored;
+    /** Hostile mobs at the start of the search: spots within 8 blocks cost half again more. Null for none. */
+    public List<BlockPos> mobs;
     private Path result;
 
     private static final class Node {
@@ -93,12 +112,14 @@ public final class Pathfinder {
         if (cost < 0 || to.getY() < 1 || to.getY() > 254) return;
         long k = to.toLong();
         Node n = seen.get(k);
+        if (favored != null && favored.contains(k)) cost *= FAVOR;
+        if (mobs != null) for (BlockPos m : mobs) if (m.distanceSq(to) < 64) { cost *= MOB; break; }
         double g = from.g + cost + (nearLava(to) ? NEAR_LAVA : 0) + (penalty == null ? 0 : penalty.applyAsDouble(to));
         if (n == null) {
             n = new Node(to);
             n.h = heuristic.applyAsDouble(to);
             seen.put(k, n);
-        } else if (n.closed || g >= n.g) return;
+        } else if (n.closed || g >= n.g - 0.01) return; // only a real improvement reopens it
         n.g = g; n.f = g + n.h; n.parent = from; n.move = move;
         open.add(n);
     }
@@ -144,7 +165,7 @@ public final class Pathfinder {
                     boolean landsInWater = Terrain.water(Terrain.state(w, d));
                     BlockPos land = landsInWater ? d : d.up();
                     if ((depth <= 3 || landsInWater) && depth >= 1 && (landsInWater || Terrain.floor(w, land.down())) && !Terrain.dangerous(Terrain.state(w, land.down())))
-                        add(cur, land, WALK + depth * 1.5, Path.Move.DOWN);
+                        add(cur, land, WALK * 0.8 + FALL[Math.min(depth, 256)], Path.Move.DOWN); // walk off the edge, then fall
                     // or bridge it
                     if (placeable > 0 && breaker != null && !inWater && Terrain.floor(w, c.down()) && depth >= 1)
                         add(cur, n, WALK + PLACE, Path.Move.BRIDGE);
@@ -178,9 +199,9 @@ public final class Pathfinder {
         // up and down in water and on ladders
         if (inWater || onLadder) {
             BlockPos u = c.up();
-            if (Terrain.passable(w, u) && Terrain.passable(w, u.up())) add(cur, u, inWater ? SWIM : CLIMB, inWater ? Path.Move.SWIM : Path.Move.CLIMB);
+            if (Terrain.passable(w, u) && Terrain.passable(w, u.up())) add(cur, u, inWater ? SWIM : LADDER_UP, inWater ? Path.Move.SWIM : Path.Move.CLIMB);
             BlockPos d = c.down();
-            if (Terrain.passable(w, d) && (Terrain.water(Terrain.state(w, d)) || Terrain.ladder(w, d))) add(cur, d, inWater ? SWIM : CLIMB, inWater ? Path.Move.SWIM : Path.Move.CLIMB);
+            if (Terrain.passable(w, d) && (Terrain.water(Terrain.state(w, d)) || Terrain.ladder(w, d))) add(cur, d, inWater ? SWIM : LADDER_DOWN, inWater ? Path.Move.SWIM : Path.Move.CLIMB);
         }
         if (breaker == null) return;
         // dig straight down (never into lava or a long fall)

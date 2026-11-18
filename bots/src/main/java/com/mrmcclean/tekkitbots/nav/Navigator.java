@@ -15,6 +15,10 @@ import net.minecraft.util.math.MathHelper;
 /**
  * Gets the bot somewhere: searches a path (a slice a tick), then walks it with the movement keys, breaking and
  * placing blocks where the path says to, opening doors, and searching again when it gets stuck or the world changes.
+ *
+ * From mineflayer-pathfinder (MIT, PrismarineJS), translated: straight runs of plain walking are cut to their ends
+ * (fewer stops at every block centre). From Baritone (LGPL-3.0, ideas only): a new search favours the path it was
+ * on, and the next part of a partial path is planned while the bot still walks the current one.
  */
 public final class Navigator {
     public enum Status { MOVING, ARRIVED, FAILED }
@@ -25,6 +29,10 @@ public final class Navigator {
     private boolean dig;
     private Pathfinder search;
     private Path path;
+    /** The next part of a partial path, searched from its end while the bot walks it. */
+    private Pathfinder ahead;
+    /** Where the last path went (BlockPos.toLong), favoured by the next search for the same target. */
+    private java.util.Set<Long> lastKeys;
     private int index;
     private int stuckTicks, repaths, searchTicks;
     /** After getting stuck: ticks left backing off sideways before searching again. */
@@ -41,7 +49,7 @@ public final class Navigator {
     public boolean busy() { return target != null; }
 
     public void stop() {
-        target = null; search = null; path = null;
+        target = null; search = null; path = null; ahead = null; lastKeys = null;
         if (breaking != null) bot.body.cancelBreaking();
         breaking = null;
         bot.keys.clear();
@@ -71,33 +79,21 @@ public final class Navigator {
         if (t == null) return Status.FAILED;
         if (!t.equals(target) || r != radius || allowDig != dig || reachMode != searchReach) {
             target = t; radius = r; dig = allowDig; searchReach = reachMode;
-            search = null; path = null; repaths = 0; stuckTicks = 0; lastDist = Double.MAX_VALUE; backOff = 0;
+            search = null; path = null; ahead = null; repaths = 0; stuckTicks = 0; lastDist = Double.MAX_VALUE; backOff = 0;
         }
         BlockPos feet = body.feet();
         if (arrived(feet, t, r) && p.onGround | p.isInWater()) { bot.keys.clear(); target = null; return Status.ARRIVED; }
         if (path == null) {
             bot.keys.clear();
             if (search == null) {
-                Pathfinder.Breaker br = allowDig && BotConfig.allowBreak ? (pos, s) -> Protection.canBotBreak(bot, pos) ? body.breakTicks(pos, s) : -1 : null;
-                int place = BotConfig.allowPlace && allowDig ? body.throwawayCount() : 0;
                 BlockPos start = feet;
                 if (!Terrain.passable(p.world, start)) start = start.up();
-                if (searchReach) {
-                    final double r2 = r * r;
-                    final BlockPos tt = t;
-                    search = new Pathfinder(p.world, start, f -> eyeDist2(f, tt) <= r2 && !f.equals(tt) && !f.up().equals(tt),
-                            f -> Math.max(0, Math.sqrt(eyeDist2(f, tt)) - r) * 4.6, br, place, BotConfig.pathNodes);
-                } else search = Pathfinder.to(p.world, start, t, r, br, place, BotConfig.pathNodes);
-                if (bot.experience.hasDangers()) {
-                    final int dim = p.world.provider.getDimension();
-                    final long now = p.world.getTotalWorldTime();
-                    search.penalty = pos -> bot.experience.dangerCost(dim, pos, now);
-                }
+                search = newSearch(start, t, r);
                 searchTicks = 0;
             }
             searchTicks++;
             if (!search.step(Math.max(200, BotConfig.pathNodes / 8))) return Status.MOVING;
-            path = search.result();
+            path = take(search.result(), feet);
             search = null;
             if (path == null || path.size() == 0) {
                 lastFailure = "no way there";
@@ -106,13 +102,99 @@ public final class Navigator {
             }
             index = 0; stuckTicks = 0;
         }
+        // a partial path: search the next part from its end while still walking this one
+        if (!path.complete && ahead == null && index >= path.size() - 4 && repaths <= 6 && path.end() != null)
+            ahead = newSearch(path.end(), t, r);
+        if (ahead != null && !ahead.done()) ahead.step(Math.max(100, BotConfig.pathNodes / 16));
         if (index >= path.size()) {
-            // partial path ran out: search on from here, a few times
-            path = null;
-            if (++repaths > 6) { lastFailure = "too far"; target = null; return Status.FAILED; }
+            // partial path ran out: carry on with the part searched ahead, else search on from here, a few times
+            if (++repaths > 6) { lastFailure = "too far"; target = null; ahead = null; return Status.FAILED; }
+            if (ahead != null && ahead.done() && ahead.result() != null && ahead.result().size() > 0) {
+                path = take(ahead.result(), feet); ahead = null; index = 0; stuckTicks = 0;
+                return follow(feet);
+            }
+            if (ahead != null && !ahead.done()) { bot.keys.clear(); return Status.MOVING; } // nearly there: let it finish
+            path = null; ahead = null;
             return Status.MOVING;
         }
         return follow(feet);
+    }
+
+    /** A search from start for the current target, with digging, placing, danger spots, mobs and the last path favoured. */
+    private Pathfinder newSearch(BlockPos start, BlockPos t, double r) {
+        Body body = bot.body;
+        EntityPlayerMP p = bot.entity;
+        Pathfinder.Breaker br = dig && BotConfig.allowBreak ? (pos, s) -> Protection.canBotBreak(bot, pos) ? body.breakTicks(pos, s) : -1 : null;
+        int place = BotConfig.allowPlace && dig ? body.throwawayCount() : 0;
+        Pathfinder f;
+        if (searchReach) {
+            final double r2 = r * r;
+            final BlockPos tt = t;
+            f = new Pathfinder(p.world, start, x -> eyeDist2(x, tt) <= r2 && !x.equals(tt) && !x.up().equals(tt),
+                    x -> Math.max(0, Math.sqrt(eyeDist2(x, tt)) - r) * 4.6, br, place, BotConfig.pathNodes);
+        } else f = Pathfinder.to(p.world, start, t, r, br, place, BotConfig.pathNodes);
+        if (bot.experience.hasDangers()) {
+            final int dim = p.world.provider.getDimension();
+            final long now = p.world.getTotalWorldTime();
+            f.penalty = pos -> bot.experience.dangerCost(dim, pos, now);
+        }
+        f.favored = lastKeys;
+        java.util.List<BlockPos> mobs = new java.util.ArrayList<>();
+        for (net.minecraft.entity.EntityLiving e : p.world.getEntitiesWithinAABB(net.minecraft.entity.EntityLiving.class, p.getEntityBoundingBox().grow(24, 12, 24),
+                e -> e instanceof net.minecraft.entity.monster.IMob && e.isEntityAlive())) mobs.add(new BlockPos(e));
+        if (!mobs.isEmpty()) f.mobs = mobs;
+        return f;
+    }
+
+    /** A found path as the bot walks it: remembered for favouring, straight runs shortened. */
+    private Path take(Path found, BlockPos feet) {
+        if (found == null) return null;
+        lastKeys = new java.util.HashSet<>();
+        for (BlockPos b : found.points) lastKeys.add(b.toLong());
+        return shorten(bot.entity.world, feet, found);
+    }
+
+    /**
+     * mineflayer-pathfinder's shortcut: in a run of plain walking on one level, points a straight line from the last
+     * kept point passes over cleanly (room for the body, a floor all the way, no water, doors or danger) are dropped.
+     * Segments stay within 4 blocks so the "off the path" check still holds.
+     */
+    static Path shorten(net.minecraft.world.World w, BlockPos start, Path p) {
+        if (p == null || p.size() < 3) return p;
+        Path out = new Path();
+        out.complete = p.complete; out.searched = p.searched;
+        BlockPos anchor = start;
+        int i = 0;
+        while (i < p.size()) {
+            int j = i;
+            if (plain(p.moves.get(i)) && p.points.get(i).getY() == anchor.getY())
+                while (j + 1 < p.size() && plain(p.moves.get(j + 1)) && p.points.get(j + 1).getY() == anchor.getY()
+                        && Math.abs(p.points.get(j + 1).getX() - anchor.getX()) + Math.abs(p.points.get(j + 1).getZ() - anchor.getZ()) <= 4
+                        && straight(w, anchor, p.points.get(j + 1))) j++;
+            out.points.add(p.points.get(j));
+            out.moves.add(p.moves.get(j));
+            anchor = p.points.get(j);
+            i = j + 1;
+        }
+        return out;
+    }
+
+    private static boolean plain(Path.Move m) { return m == Path.Move.WALK || m == Path.Move.DIAGONAL; }
+
+    /** Every spot a player-wide body passes walking from a to b (same level) has room, a floor, and no water, door or danger. */
+    private static boolean straight(net.minecraft.world.World w, BlockPos a, BlockPos b) {
+        double dx = b.getX() - a.getX(), dz = b.getZ() - a.getZ();
+        int steps = (int) Math.ceil(Math.sqrt(dx * dx + dz * dz) * 4);
+        for (int k = 0; k <= steps; k++) {
+            double fx = a.getX() + 0.5 + dx * k / Math.max(1, steps), fz = a.getZ() + 0.5 + dz * k / Math.max(1, steps);
+            for (double ox = -0.31; ox <= 0.31; ox += 0.62) for (double oz = -0.31; oz <= 0.31; oz += 0.62) {
+                BlockPos c = new BlockPos(MathHelper.floor(fx + ox), a.getY(), MathHelper.floor(fz + oz));
+                IBlockState feetState = w.getBlockState(c);
+                if (!Terrain.passable(w, c) || !Terrain.passable(w, c.up()) || Terrain.water(feetState) || feetState.getBlock() instanceof BlockDoor
+                        || feetState.getBlock() instanceof BlockFenceGate || !Terrain.floor(w, c.down()) || Terrain.dangerous(Terrain.state(w, c.down()))) return false;
+            }
+        }
+        return true;
     }
 
     private Status follow(BlockPos feet) {
@@ -262,7 +344,7 @@ public final class Navigator {
 
     private Status repath(String why) {
         lastFailure = why;
-        path = null; search = null;
+        path = null; search = null; ahead = null;
         if (breaking != null) { bot.body.cancelBreaking(); breaking = null; }
         if (++repaths > 8) { target = null; return Status.FAILED; }
         return Status.MOVING;
