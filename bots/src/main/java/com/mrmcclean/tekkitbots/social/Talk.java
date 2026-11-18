@@ -133,7 +133,7 @@ public final class Talk {
         if (rs != null) for (IRecipe r : rs) {
             if (!w.test(r.getRecipeOutput())) continue;
             double c = 0;
-            for (Ingredient ing : r.getIngredients()) {
+            for (Ingredient ing : com.mrmcclean.tekkitbots.plan.Knowledge.ingredientsOf(r)) {
                 if (ing == Ingredient.EMPTY || ing.getMatchingStacks().length == 0) continue;
                 double m = Double.POSITIVE_INFINITY;
                 for (ItemStack s : ing.getMatchingStacks()) m = Math.min(m, Knowledge.cost(s.getMetadata() == OreDictionary.WILDCARD_VALUE ? new ItemStack(s.getItem()) : s));
@@ -143,7 +143,7 @@ public final class Talk {
         }
         if (best != null) {
             Map<String, Integer> parts = new LinkedHashMap<>();
-            for (Ingredient ing : best.getIngredients()) {
+            for (Ingredient ing : com.mrmcclean.tekkitbots.plan.Knowledge.ingredientsOf(best)) {
                 if (ing == Ingredient.EMPTY || ing.getMatchingStacks().length == 0) continue;
                 parts.merge(ingredientName(ing), 1, Integer::sum);
             }
