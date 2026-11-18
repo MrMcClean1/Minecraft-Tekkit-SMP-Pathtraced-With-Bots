@@ -272,4 +272,32 @@ public final class Make {
         }
         @Override protected Status subFinished(Bot b, Task sub, Status s) { return null; }
     }
+
+    /** Resin from rubber trees: finds a log with a resin spot and uses a treetap on that face (IndustrialCraft). */
+    public static final class Tap extends Task {
+        final Want want; final int target; BlockPos log; int taps;
+        public Tap(Want want, int target) { this.want = want; this.target = target; }
+        @Override public String describe() { return "tapping rubber trees for " + want.name(); }
+        @Override protected Status run(Bot b) {
+            if (b.body.count(want) >= target) return Status.DONE;
+            if (b.body.count(Want.of(Knowledge.treetap)) == 0) return fail("no treetap");
+            if (log == null || Knowledge.tapFace(b.entity.world.getBlockState(log)) == null) {
+                if (log != null && taps > 0) { BlockPos at = log; log = null; return start(new Basic.CollectDrops(at, 4, 60)); } // the resin popped out
+                log = b.scanFor(s -> Knowledge.tapFace(s) != null, 48, false);
+                if (log == null) return age > 20 ? start(new Explore(96)) : Status.RUNNING;
+            }
+            if (!b.body.canReach(log)) {
+                Navigator.Status s = b.nav.moveNear(log, false);
+                if (s == Navigator.Status.FAILED) { log = null; return age > 3600 ? fail("couldn't reach a rubber tree") : Status.RUNNING; }
+                return Status.RUNNING;
+            }
+            b.nav.stop();
+            if (age % 10 != 0) return Status.RUNNING;
+            b.body.hold(Want.of(Knowledge.treetap));
+            b.body.use(log, Knowledge.tapFace(b.entity.world.getBlockState(log)));
+            if (++taps > 400 || age > 12000) return fail("the rubber trees gave no resin");
+            return Status.RUNNING;
+        }
+        @Override protected Status subFinished(Bot b, Task sub, Status s) { return null; }
+    }
 }
