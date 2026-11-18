@@ -21,7 +21,7 @@ import java.util.*;
 public final class Planner {
     private Planner() {}
 
-    public enum Kind { CRAFT, SMELT, GATHER, HUNT, FILL_BUCKET, NEED_TABLE, NEED_FURNACE, TRAVEL, MACHINE, UNKNOWN }
+    public enum Kind { CRAFT, SMELT, GATHER, HUNT, FILL_BUCKET, TAP, NEED_TABLE, NEED_FURNACE, TRAVEL, MACHINE, UNKNOWN }
 
     public static final class Step {
         public final Kind kind;
@@ -58,6 +58,7 @@ public final class Planner {
                 case GATHER: return "gather " + count + " " + want.name();
                 case HUNT: return "hunt for " + want.name();
                 case FILL_BUCKET: return "fill a bucket";
+                case TAP: return "tap rubber trees for " + count + " " + want.name();
                 case MACHINE: return "put " + want.name() + " through the " + machine.kind.name;
                 case TRAVEL: return "go to " + com.mrmcclean.tekkitbots.travel.Dimensions.displayName(dim) + " for " + want.name();
                 default: return kind.name().toLowerCase() + " " + want.name() + (why.isEmpty() ? "" : " (" + why + ")");
@@ -108,6 +109,18 @@ public final class Planner {
                     Step pre = next(b, Want.of(Items.BUCKET), 1, v, d + 1);
                     if (pre != null) return pre;
                     return new Step(Kind.FILL_BUCKET, w, need);
+                }
+            });
+        }
+        // resin from a rubber tree's spot, with a treetap (IndustrialCraft)
+        if (!Knowledge.resin.isEmpty() && Knowledge.sameItem(ex, Knowledge.resin)) {
+            out.add(new Option() {
+                public double cost() { return 40; }
+                public String method() { return "tap:" + want.key; }
+                public Step step(Bot b, Want w, int need, Set<String> v, int d) {
+                    Step pre = next(b, Want.of(Knowledge.treetap), 1, v, d + 1);
+                    if (pre != null) return pre;
+                    return new Step(Kind.TAP, w, need);
                 }
             });
         }

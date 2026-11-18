@@ -117,11 +117,55 @@ public final class Knowledge {
         try { Machines.build(); } catch (Throwable e) { TekkitBots.LOG.warn("Reading machine recipes failed", e); }
         // every item's cost now, so a bot's first plan doesn't stall a server tick working them out
         long tc = System.nanoTime();
+        try { findTapping(); } catch (Throwable e) { TekkitBots.LOG.warn("Looking for rubber trees failed", e); }
         try { priceEverything(); } catch (Throwable e) { TekkitBots.LOG.warn("Pricing items failed", e); }
         TekkitBots.LOG.info("Bots priced {} items in {} ms", costs.size(), (System.nanoTime() - tc) / 1_000_000);
         TekkitBots.LOG.info("Bots' knowledge: {} recipes for {} items, {} furnace recipes, {} natural block states dropping {} items, {} fuels, in {} ms",
                 recipeCount, recipesFor.size(), smeltFrom.size(), stateCount, droppedBy.size(), fuels.size(), (System.nanoTime() - t0) / 1_000_000);
         ready = true;
+    }
+
+    // ---- IndustrialCraft's rubber trees: resin comes from tapping a resin spot with a treetap, not from breaking the log
+    public static Block rubberWood;
+    public static ItemStack resin = ItemStack.EMPTY, treetap = ItemStack.EMPTY;
+    public static net.minecraft.block.properties.IProperty<?> resinProp, collectableProp, resinFacingProp;
+
+    private static void findTapping() {
+        rubberWood = null; resin = ItemStack.EMPTY; treetap = ItemStack.EMPTY;
+        for (Block b : ForgeRegistries.BLOCKS) if (b.getClass().getSimpleName().equals("BlockRubberWood")) rubberWood = b;
+        for (Item i : ForgeRegistries.ITEMS) if (i.getClass().getSimpleName().equals("ItemToolTreetap")) treetap = new ItemStack(i);
+        if (rubberWood == null || treetap.isEmpty()) return;
+        for (net.minecraft.block.properties.IProperty<?> pr : rubberWood.getBlockState().getProperties()) {
+            if (pr.getName().equals("resin")) resinProp = pr;
+            else if (pr.getName().equals("collectable")) collectableProp = pr;
+            else if (pr.getValueClass() == net.minecraft.util.EnumFacing.class) resinFacingProp = pr;
+        }
+        // sticky resin: the IC2 item named so (its exact item and meta differ between IC2 versions)
+        // its ore name first (IC2 Classic: itemRawRubber), else by name (some items throw on a meta they don't have)
+        for (ItemStack o : OreDictionary.getOres("itemRawRubber", false)) if (o.getItem().getRegistryName().getNamespace().equals(treetap.getItem().getRegistryName().getNamespace())) { resin = new ItemStack(o.getItem(), 1, o.getMetadata() == OreDictionary.WILDCARD_VALUE ? 0 : o.getMetadata()); break; }
+        String ns = treetap.getItem().getRegistryName().getNamespace();
+        outer:
+        for (Item i : ForgeRegistries.ITEMS) {
+            if (!resin.isEmpty()) break;
+            if (!i.getRegistryName().getNamespace().equals(ns)) continue;
+            for (int meta = 0; meta < (i.getHasSubtypes() ? 64 : 1); meta++) {
+                ItemStack st = new ItemStack(i, 1, meta);
+                String k;
+                try { k = st.getTranslationKey().toLowerCase(Locale.ROOT); } catch (Throwable t) { continue; }
+                if (k.contains("resin") && !k.contains("sheet") && !k.contains("rubber") && !k.contains("block")) { resin = st; break outer; }
+            }
+        }
+        if (resinProp == null || collectableProp == null || resinFacingProp == null) resin = ItemStack.EMPTY;
+        TekkitBots.LOG.info("Rubber trees: {} resin {} with {}", rubberWood.getRegistryName(), resin.isEmpty() ? "not found" : resin.getDisplayName(), treetap.getDisplayName());
+    }
+
+    /** A rubber log with resin ready to tap: the face it's on, else null. */
+    public static net.minecraft.util.EnumFacing tapFace(IBlockState s) {
+        if (rubberWood == null || resin.isEmpty() || s.getBlock() != rubberWood) return null;
+        try {
+            if (!Boolean.TRUE.equals(s.getValue(resinProp)) || !Boolean.TRUE.equals(s.getValue(collectableProp))) return null;
+            return (net.minecraft.util.EnumFacing) s.getValue(resinFacingProp);
+        } catch (Throwable t) { return null; }
     }
 
     /** Blocks the world makes by itself: stone, dirt, ores, logs, leaves, plants... (not machines, not planks). */
@@ -233,6 +277,12 @@ public final class Knowledge {
                     ItemStack out = FurnaceRecipes.instance().getSmeltingResult(ex);
                     if (!out.isEmpty()) setCost(out, ci / Math.max(1, out.getCount()) + 15);
                 }
+            // things a tool gets from the world: a bucket of water or lava, resin from a rubber tree's spot (a treetap)
+            if (cost(new ItemStack(Items.BUCKET)) < Double.POSITIVE_INFINITY) {
+                setCost(new ItemStack(Items.WATER_BUCKET), cost(new ItemStack(Items.BUCKET)) + 20);
+                setCost(new ItemStack(Items.LAVA_BUCKET), cost(new ItemStack(Items.BUCKET)) + 40);
+            }
+            if (!resin.isEmpty() && !treetap.isEmpty() && cost(treetap) < Double.POSITIVE_INFINITY) setCost(resin, 40);
             for (Machines.Recipe mr : Machines.all) {
                 double ci = Double.POSITIVE_INFINITY;
                 for (ItemStack in : mr.inputs) ci = Math.min(ci, in.getMetadata() == OreDictionary.WILDCARD_VALUE ? itemCost.getOrDefault(in.getItem(), Double.POSITIVE_INFINITY) : cost(in));

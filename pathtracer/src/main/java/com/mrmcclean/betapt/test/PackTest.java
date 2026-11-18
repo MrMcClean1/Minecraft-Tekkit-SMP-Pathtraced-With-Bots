@@ -208,8 +208,8 @@ public final class PackTest {
     public void tick(TickEvent.ClientTickEvent e) {
         if (e.phase != TickEvent.Phase.END) return;
         Minecraft mc = Minecraft.getMinecraft();
-        if (background && ++backTicks % 40 == 0) { // every 2 seconds: still behind the other windows, and silent
-            Backdrop.keepBack();
+        if ((background || armed && !done) && ++backTicks % 40 == 0) { // every 2 seconds: silent (in front too), and behind the other windows
+            if (background) Backdrop.keepBack();
             mute(mc, true);
         }
         if (!armed || done) return;
@@ -248,7 +248,8 @@ public final class PackTest {
         if (state == 2) {
             if (mc.currentScreen != null && !(mc.currentScreen instanceof com.mrmcclean.betapt.gui.PathTracerOptionsScreen)
                     && !(mc.currentScreen instanceof com.mrmcclean.betapt.gui.EffectsScreen)
-                    && !(mc.currentScreen instanceof net.minecraft.client.gui.GuiVideoSettings)) mc.displayGuiScreen(null);
+                    && !(mc.currentScreen instanceof net.minecraft.client.gui.GuiVideoSettings)
+                    && !(mc.currentScreen instanceof net.minecraft.client.gui.GuiOptions)) mc.displayGuiScreen(null); // the menus part opens these itself
             if (locked && mc.player != null) {
                 mc.player.setPositionAndRotation(lockX, lockY, lockZ, lockYaw, lockPitch);
                 mc.player.prevRotationYaw = lockYaw; mc.player.prevRotationPitch = lockPitch;
@@ -333,7 +334,7 @@ public final class PackTest {
      */
     @SubscribeEvent
     public void sound(net.minecraftforge.client.event.sound.PlaySoundEvent e) {
-        if (background && running) e.setResultSound(null);
+        if ((background || armed) && running) e.setResultSound(null);
     }
     private void wait(int frames) { settle = Math.max(settle, frames); }
     private java.util.function.BooleanSupplier until;
@@ -971,21 +972,22 @@ public final class PackTest {
         step(() -> { line(""); line("== Menus"); });
         int[] scales = {1, 2, 3, 0};
         for (int scale : scales) {
-            for (int page = 0; page < 3; page++) {
+            for (int page = 0; page < 4; page++) {
                 final int sc = scale, pg = page;
                 step(() -> {
                     Minecraft m = Minecraft.getMinecraft();
                     m.gameSettings.guiScale = sc;
                     m.gameSettings.hideGUI = false;
                     GuiScreen s = pg == 0 ? new com.mrmcclean.betapt.gui.PathTracerOptionsScreen(null)
-                            : pg == 1 ? new com.mrmcclean.betapt.gui.EffectsScreen(null) : new net.minecraft.client.gui.GuiVideoSettings(null, m.gameSettings);
+                            : pg == 1 ? new com.mrmcclean.betapt.gui.EffectsScreen(null) : pg == 2 ? new net.minecraft.client.gui.GuiVideoSettings(null, m.gameSettings)
+                            : new net.minecraft.client.gui.GuiOptions(new net.minecraft.client.gui.GuiIngameMenu(), m.gameSettings); // from the game menu, as a player opens it
                     m.displayGuiScreen(s);
                     wait(4);
                 });
                 step(() -> {
                     Minecraft m = Minecraft.getMinecraft();
                     GuiScreen s = m.currentScreen;
-                    String what = (pg == 0 ? "Path Tracer page" : pg == 1 ? "Effects page" : "Video Settings") + " at GUI scale " + (sc == 0 ? "Auto" : sc);
+                    String what = (pg == 0 ? "Path Tracer page" : pg == 1 ? "Effects page" : pg == 2 ? "Video Settings" : "Options") + " at GUI scale " + (sc == 0 ? "Auto" : sc);
                     if (s == null) { fail(what, "didn't open"); return; }
                     List<GuiButton> bl = buttons(s);
                     String problem = layoutProblem(bl, s.width, s.height);
@@ -993,6 +995,11 @@ public final class PackTest {
                         boolean found = false;
                         for (GuiButton b : bl) if ("Path Tracer...".equals(b.displayString)) found = true;
                         if (!found) problem = (problem == null ? "" : problem + "; ") + "no Path Tracer... button";
+                    }
+                    if (pg == 3 && net.minecraftforge.fml.common.Loader.isModLoaded("tekkitbots")) {
+                        boolean found = false; // Tekkit Bots' own page, beside the tracer's (in a world only)
+                        for (GuiButton b : bl) if ("Bots...".equals(b.displayString)) found = b.enabled;
+                        if (!found) problem = (problem == null ? "" : problem + "; ") + "no Bots... button";
                     }
                     check(problem == null, what, problem == null ? bl.size() + " buttons fit" : problem);
                     shot("menu-" + pg + "-scale" + sc, img -> {
@@ -2047,6 +2054,8 @@ public final class PackTest {
         step(() -> { PathTracer.INSTANCE.resetStageWindow(); wait(90); }); // the denoiser's history and DLSS's settle
         step(() -> { rtxSum = 0; rtxGpu = 0; rtxN = 0; });
         for (int k = 0; k < 30; k++) step(() -> { rtxSum += PathTracer.INSTANCE.frameMs; rtxGpu += com.mrmcclean.betapt.render.VkBridge.liveGpuMs; rtxN++; wait(2); });
+        // no chat on the picture: the base shot kept "Set the time..." lines that the others had lost, and each is compared to it
+        step(() -> { try { Minecraft.getMinecraft().ingameGUI.getChatGUI().clearChatMessages(false); } catch (Throwable ignored) {} wait(2); });
         step(() -> shot("rtx-" + c.name, img -> {
             PathTracer pt = PathTracer.INSTANCE;
             String st = com.mrmcclean.betapt.render.VkBridge.nvStatus;

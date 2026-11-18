@@ -59,6 +59,7 @@ public final class BotTest {
     private static Step cur;
     private static int curTicks, waitForPlayer, planAnswers;
     private static boolean running, armed, exitAfter, quick = true;
+    public static boolean running() { return running; }
     private static StringBuilder report;
     private static int pass, fail, warn;
     private static File dir;
@@ -157,11 +158,11 @@ public final class BotTest {
 
     // ------------------------------------------------------------------ the steps
 
-    /** -Dtekkitbots.test.only=dimensions,machines: just those sections (and the setup). */
-    private static final String ONLY = System.getProperty("tekkitbots.test.only", "").toLowerCase(Locale.ROOT);
+    /** -Dtekkitbots.test.only=dimensions,machines (or "quick only=dimensions,machines" in the run file): just those sections (and the setup). */
+    private static String only() { return System.getProperty("tekkitbots.test.only", "").toLowerCase(Locale.ROOT); }
     private static String curSection = "";
     private static String craftDetail = "";
-    private static boolean wanted() { if (ONLY.isEmpty() || curSection.equals("joining")) return true; for (String o : ONLY.split(",")) if (!o.isEmpty() && curSection.contains(o.trim())) return true; return false; }
+    private static boolean wanted() { String ONLY = only(); if (ONLY.isEmpty() || curSection.equals("joining")) return true; for (String o : ONLY.split(",")) if (!o.isEmpty() && curSection.contains(o.trim())) return true; return false; }
     private static void step(String name, Runnable start, BooleanSupplier done, int timeoutTicks, Supplier<String> detail) { if (wanted()) steps.add(new Step(name, start, done, timeoutTicks, detail)); }
     private static void check(String name, BooleanSupplier ok, Supplier<String> detail) { step(name, () -> {}, ok, 1, detail); }
     private static void section(String title) { curSection = title.toLowerCase(Locale.ROOT); step("", () -> { line(""); line("== " + title); }, () -> true, 1, null); }
@@ -446,6 +447,26 @@ public final class BotTest {
         }, () -> macRecipe == null || a.body.count(Want.of(macRecipe.output)) >= macBefore + macRecipe.output.getCount() * 2, 20 * 180,
                 () -> macRecipe == null ? "no macerator recipe for iron ore" : macRecipe.output.getDisplayName() + " x" + a.body.count(Want.of(macRecipe.output)) + "; " + a.status() + "; " + a.lastProblem);
 
+        step("tap a rubber tree for resin (treetap)", () -> {
+            clear(a);
+            tapLog = null;
+            if (Knowledge.resin.isEmpty()) return;
+            // a rubber log with a ready resin spot facing the bot, two blocks off
+            BlockPos at = a.entity.getPosition().add(2, 0, 0);
+            net.minecraft.block.state.IBlockState st = Knowledge.rubberWood.getDefaultState();
+            st = withValue(st, Knowledge.resinProp, true);
+            st = withValue(st, Knowledge.collectableProp, true);
+            st = withValue(st, Knowledge.resinFacingProp, net.minecraft.util.EnumFacing.WEST);
+            a.entity.world.setBlockState(at, st);
+            a.entity.world.setBlockState(at.up(), Knowledge.rubberWood.getDefaultState());
+            tapLog = at;
+            a.body.add(Knowledge.treetap.copy());
+            tapBefore = a.body.count(Want.of(Knowledge.resin));
+            a.setTask(new Obtain(Want.of(Knowledge.resin), tapBefore + 1), 95);
+        }, () -> Knowledge.resin.isEmpty() || a.body.count(Want.of(Knowledge.resin)) > tapBefore, 20 * 90,
+                () -> Knowledge.resin.isEmpty() ? "no IndustrialCraft rubber trees in this pack" : Knowledge.resin.getDisplayName() + " x" + a.body.count(Want.of(Knowledge.resin)) + "; " + a.status() + "; " + a.lastProblem);
+        step("", () -> { if (tapLog != null) { a.entity.world.setBlockToAir(tapLog); a.entity.world.setBlockToAir(tapLog.up()); } clear(a); }, () -> true, 1, null);
+
         section("Quest book for players");
         check("the book", () -> {
             com.google.gson.JsonObject j = QuestBook.bookJson(host);
@@ -691,6 +712,10 @@ public final class BotTest {
         section("Quests");
         step("", () -> { a.questsPaused = false; b.questsPaused = false; }, () -> true, 1, null);
         check("quest book", () -> QuestBook.byId.size() >= 10, () -> QuestBook.byId.size() + " quests in " + QuestBook.chapters.size() + " chapters");
+        check("bots know a way to every quest item and place", () -> questGaps().isEmpty(), () -> {
+            List<String> g = questGaps();
+            return (g.isEmpty() ? "every quest in the pack" : g.size() + " gaps: " + String.join("; ", g)) + ". " + packCoverage();
+        });
         step("quests get done", () -> {}, () -> doneCount(a) + doneCount(b) + doneCount(c) > 0, 20 * 10,
                 () -> a.name + " " + doneCount(a) + ", " + b.name + " " + doneCount(b) + ", " + c.name + " " + doneCount(c));
         step("the bot left to itself", () -> {}, () -> true, 1, () -> c.name + ": " + doneCount(c) + " quests done, " + c.stats + ", " + c.status());
@@ -724,6 +749,13 @@ public final class BotTest {
     private static net.minecraft.entity.EntityLivingBase boss;
     private static boolean bossFled;
     private static Machines.Recipe macRecipe;
+    private static BlockPos tapLog;
+    private static int tapBefore;
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static net.minecraft.block.state.IBlockState withValue(net.minecraft.block.state.IBlockState s, net.minecraft.block.properties.IProperty p, Comparable v) {
+        try { return p == null ? s : s.withProperty(p, v); } catch (Throwable t) { return s; }
+    }
     private static int macBefore;
     /** Set by the client side in single player, for the book screen check. */
     public static java.util.function.Consumer<String> clientOpenBook;
@@ -780,6 +812,45 @@ public final class BotTest {
         int n = 0;
         for (QuestBook.Quest q : QuestBook.byId.values()) if (QuestBook.done(x.uuid, q.id)) n++;
         return n;
+    }
+
+    /** Quest tasks in this pack the bots know no way to do: an item nothing they can do makes, a place they can't reach. */
+    private static List<String> questGaps() {
+        List<String> out = new ArrayList<>();
+        for (QuestBook.Quest q : QuestBook.byId.values()) {
+            if (!q.usable) continue;
+            for (QuestBook.QTask t : q.tasks) {
+                if (t.want != null && !t.want.example.isEmpty() && Knowledge.cost(t.want.example) == Double.POSITIVE_INFINITY && !anyKnown(t.want))
+                    out.add(q.id + " (" + t.describe() + ")");
+                if (t.type.equals("visit") && t.dim != 0 && !Dimensions.canTravelTo(t.dim)) out.add(q.id + " (" + t.describe() + ")");
+            }
+        }
+        return out;
+    }
+
+    /** An ore dictionary or any-meta want: known if any item it takes has a way. */
+    private static boolean anyKnown(Want w) {
+        for (net.minecraft.item.Item it : net.minecraftforge.fml.common.registry.ForgeRegistries.ITEMS) {
+            ItemStack s = new ItemStack(it);
+            if (w.test(s) && Knowledge.cost(s) < Double.POSITIVE_INFINITY) return true;
+        }
+        return false;
+    }
+
+    /** How much of the pack the bots can get at all (each item's plain form). */
+    private static String packCoverage() {
+        int n = 0, known = 0;
+        Map<String, int[]> byMod = new TreeMap<>();
+        for (net.minecraft.item.Item it : net.minecraftforge.fml.common.registry.ForgeRegistries.ITEMS) {
+            n++;
+            boolean k = Knowledge.cost(new ItemStack(it)) < Double.POSITIVE_INFINITY;
+            if (k) known++;
+            int[] c = byMod.computeIfAbsent(it.getRegistryName().getNamespace(), x -> new int[2]);
+            c[0]++; if (k) c[1]++;
+        }
+        StringBuilder sb = new StringBuilder(String.format(Locale.ROOT, "Pack: %d of %d items have a known way (%d%%); by mod:", known, n, known * 100 / Math.max(1, n)));
+        for (Map.Entry<String, int[]> e : byMod.entrySet()) if (e.getValue()[0] >= 10) sb.append(' ').append(e.getKey()).append(' ').append(e.getValue()[1]).append('/').append(e.getValue()[0]);
+        return sb.toString();
     }
 
     private static BlockPos surface(net.minecraft.world.World w, BlockPos p) {

@@ -64,11 +64,21 @@ public final class BotTestClient {
             System.setProperty("betasurvival.selftest", "true");
             INSTANCE.chained = true;
         }
+        if (!prop.isEmpty() && !prop.equals("false") && run.isFile()) { // chained, with a run file naming the sections ("only=machines")
+            try {
+                String mode = new String(java.nio.file.Files.readAllBytes(run.toPath())).trim();
+                int o = mode.indexOf("only=");
+                if (o >= 0) System.setProperty("tekkitbots.test.only", mode.substring(o + 5).trim());
+            } catch (Exception ignored) {}
+            if (!run.delete()) run.renameTo(new File(run.getParentFile(), "run-" + System.currentTimeMillis() + ".used"));
+        }
         if (!prop.isEmpty() && !prop.equals("false")) INSTANCE.armed = true;
         else if (run.isFile()) {
             INSTANCE.armed = true;
             try {
                 String mode = new String(java.nio.file.Files.readAllBytes(run.toPath())).trim();
+                int o = mode.indexOf("only=");
+                if (o >= 0) { System.setProperty("tekkitbots.test.only", mode.substring(o + 5).trim()); mode = mode.substring(0, o).trim(); }
                 if (!mode.isEmpty()) System.setProperty("tekkitbots.test", mode);
                 else System.setProperty("tekkitbots.test", "quick");
             } catch (Exception ignored) {}
@@ -79,6 +89,7 @@ public final class BotTestClient {
 
     @SubscribeEvent
     public void tick(TickEvent.ClientTickEvent e) {
+        if (e.phase == TickEvent.Phase.END && started) quiet(Minecraft.getMinecraft());
         if (e.phase != TickEvent.Phase.END || !armed || started) return;
         Minecraft mc = Minecraft.getMinecraft();
         GuiScreen s = mc.currentScreen;
@@ -91,5 +102,22 @@ public final class BotTestClient {
         ws.enableCommands();
         System.setProperty("tekkitbots.test.world", WORLD);
         mc.launchIntegratedServer(WORLD, WORLD, ws);
+    }
+
+    private boolean muted;
+    private int quietTicks;
+
+    /**
+     * The test runs silent: the sound engine's master volume (not the saved settings, so nothing is ever saved muted)
+     * at about -80 dB while it runs, every 2 seconds as the engine resets it when it restarts; back after.
+     */
+    private void quiet(Minecraft mc) {
+        boolean on = BotTest.running();
+        if (!on && !muted || on && ++quietTicks % 40 != 1) return;
+        muted = on;
+        try {
+            if (mc.getSoundHandler() != null) mc.getSoundHandler().setSoundLevel(net.minecraft.util.SoundCategory.MASTER,
+                    on ? 1e-4f : mc.gameSettings.getSoundLevel(net.minecraft.util.SoundCategory.MASTER));
+        } catch (Throwable ignored) {}
     }
 }
