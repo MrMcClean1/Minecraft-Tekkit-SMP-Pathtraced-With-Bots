@@ -134,7 +134,7 @@ public final class Planner {
                 public double cost() { return c; }
                 public String method() { return "craft:" + (r.getRegistryName() == null ? want.key : r.getRegistryName().toString()); }
                 public boolean ready(Bot b) {
-                    for (Ingredient ing : r.getIngredients()) if (ing != Ingredient.EMPTY && ing.getMatchingStacks().length > 0 && b.body.count(ing::apply) == 0) return false;
+                    for (Ingredient ing : com.mrmcclean.tekkitbots.plan.Knowledge.ingredientsOf(r)) if (ing != Ingredient.EMPTY && ing.getMatchingStacks().length > 0 && b.body.count(ing::apply) == 0) return false;
                     return true;
                 }
                 public Step step(Bot b, Want w, int need, Set<String> v, int d) { return craftStep(b, w, need, r, v, d); }
@@ -198,7 +198,7 @@ public final class Planner {
 
     private static double recipeCost(IRecipe r) {
         double sum = 4;
-        for (Ingredient ing : r.getIngredients()) {
+        for (Ingredient ing : com.mrmcclean.tekkitbots.plan.Knowledge.ingredientsOf(r)) {
             if (ing == Ingredient.EMPTY || ing.getMatchingStacks().length == 0) continue;
             double best = Double.POSITIVE_INFINITY;
             for (ItemStack m : ing.getMatchingStacks()) {
@@ -218,7 +218,7 @@ public final class Planner {
         List<Ingredient> ings = new ArrayList<>();
         List<Integer> counts = new ArrayList<>();
         outer:
-        for (Ingredient ing : r.getIngredients()) {
+        for (Ingredient ing : com.mrmcclean.tekkitbots.plan.Knowledge.ingredientsOf(r)) {
             if (ing == Ingredient.EMPTY || ing.getMatchingStacks().length == 0) continue;
             for (int i = 0; i < ings.size(); i++) if (sameIngredient(ings.get(i), ing)) { counts.set(i, counts.get(i) + 1); continue outer; }
             ings.add(ing); counts.add(1);
@@ -229,6 +229,15 @@ public final class Planner {
             if (b.body.count(iw) >= req) continue;
             Step s = next(b, iw, req, visiting, depth + 1);
             if (s != null) return s;
+        }
+        // made at a machine (Galacticraft's compressor): the machine in the bag and coal to run it, no table
+        ItemStack station = Knowledge.stationFor.get(r);
+        if (station != null) {
+            if (b.body.count(Want.of(station)) == 0) { Step s = next(b, Want.of(station), 1, visiting, depth + 1); if (s != null) return s; }
+            if (b.body.count(x -> x.getItem() == Items.COAL) < (times + 3) / 4) { Step s = next(b, Want.of(Items.COAL), (times + 3) / 4, visiting, depth + 1); if (s != null && s.kind != Kind.UNKNOWN) return s; }
+            Step s = new Step(Kind.CRAFT, want, need);
+            s.recipe = r; s.times = times;
+            return s;
         }
         // a 3x3 recipe needs a crafting table close by, or one to put down
         if (!r.canFit(2, 2) && !b.tableNear()) {
@@ -270,7 +279,7 @@ public final class Planner {
         if (rs != null) for (IRecipe r : rs) {
             if (!Knowledge.sameItem(r.getRecipeOutput(), ex)) continue;
             boolean all = true;
-            for (Ingredient ing : r.getIngredients()) if (ing != Ingredient.EMPTY && ing.getMatchingStacks().length > 0 && b.body.count(ing::apply) == 0) { all = false; break; }
+            for (Ingredient ing : com.mrmcclean.tekkitbots.plan.Knowledge.ingredientsOf(r)) if (ing != Ingredient.EMPTY && ing.getMatchingStacks().length > 0 && b.body.count(ing::apply) == 0) { all = false; break; }
             if (all) return true;
         }
         List<ItemStack> ins = Knowledge.smeltFrom.get(ex.getItem());

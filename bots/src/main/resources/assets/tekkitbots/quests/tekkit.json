@@ -1,5 +1,5 @@
 {
- "version": 3,
+ "version": 4,
  "comment": "The Tekkit Bots quest book. Players and bots share it. Edit config/tekkitbots/quests.json to change it (delete that file to get this one back). Task types: item (have it), craft, smelt, place, kill, visit (dim), depth (y). Items: mod:item, mod:item:meta or ore:dictionaryName. Quests whose items aren't installed are left out.",
  "chapters": [
   {
@@ -1287,7 +1287,7 @@
      "tasks": [
       {
        "type": "craft",
-       "item": "computercraft:turtle",
+       "item": "computercraft:turtle_expanded",
        "count": 1
       }
      ],

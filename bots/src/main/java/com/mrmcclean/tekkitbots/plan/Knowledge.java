@@ -52,7 +52,7 @@ public final class Knowledge {
                 if (r.isDynamic()) continue;
                 ItemStack out = r.getRecipeOutput();
                 if (out.isEmpty()) continue;
-                NonNullList<Ingredient> ing = r.getIngredients();
+                NonNullList<Ingredient> ing = ingredientsOf(r);
                 if (ing.isEmpty()) continue;
                 boolean any = false;
                 for (Ingredient i : ing) if (i != Ingredient.EMPTY && i.getMatchingStacks().length > 0) any = true;
@@ -61,6 +61,7 @@ public final class Knowledge {
                 recipeCount++;
             } catch (Throwable ignored) {}
         }
+        try { readStations(); } catch (Throwable e) { TekkitBots.LOG.warn("Reading machine crafting grids failed", e); }
         for (Map.Entry<ItemStack, ItemStack> e : FurnaceRecipes.instance().getSmeltingList().entrySet()) {
             if (e.getValue().isEmpty() || e.getKey().isEmpty()) continue;
             smeltFrom.computeIfAbsent(e.getValue().getItem(), k -> new ArrayList<>()).add(e.getKey());
@@ -123,6 +124,82 @@ public final class Knowledge {
         TekkitBots.LOG.info("Bots' knowledge: {} recipes for {} items, {} furnace recipes, {} natural block states dropping {} items, {} fuels, in {} ms",
                 recipeCount, recipesFor.size(), smeltFrom.size(), stateCount, droppedBy.size(), fuels.size(), (System.nanoTime() - t0) / 1_000_000);
         ready = true;
+    }
+
+    // ---- machines that work like a crafting grid: Galacticraft's compressor (coal-fired, 3 x 3 grid)
+    /** Recipes made at such a machine instead of a crafting table: recipe -> the machine's item. */
+    public static final Map<IRecipe, ItemStack> stationFor = new HashMap<>();
+
+    private static void readStations() {
+        stationFor.clear();
+        Class<?> types;
+        try { types = Class.forName("micdoodle8.mods.galacticraft.core.blocks.BlockMachine$EnumMachineType"); } catch (Throwable t) { return; } // no Galacticraft
+        try {
+            int meta = (Integer) types.getMethod("getMetadata").invoke(types.getField("COMPRESSOR").get(null));
+            Block machine = null;
+            for (Block b : ForgeRegistries.BLOCKS) if (b.getClass().getName().equals("micdoodle8.mods.galacticraft.core.blocks.BlockMachine")) machine = b;
+            if (machine == null) return;
+            ItemStack comp = new ItemStack(machine, 1, meta);
+            List<?> l = (List<?>) Class.forName("micdoodle8.mods.galacticraft.api.recipe.CompressorRecipes").getMethod("getRecipeList").invoke(null);
+            int n = 0;
+            for (Object o : l) {
+                if (!(o instanceof IRecipe)) continue;
+                IRecipe r = (IRecipe) o;
+                ItemStack out = r.getRecipeOutput();
+                if (out.isEmpty()) continue;
+                recipesFor.computeIfAbsent(out.getItem(), k -> new ArrayList<>()).add(r);
+                stationFor.put(r, comp);
+                recipeCount++; n++;
+            }
+            TekkitBots.LOG.info("Galacticraft compressor: {} recipes, made at the {}", n, comp.getDisplayName());
+        } catch (Throwable t) { TekkitBots.LOG.warn("Galacticraft compressor recipes not read", t); }
+    }
+
+    private static final Map<IRecipe, NonNullList<Ingredient>> ingCache = new HashMap<>();
+
+    /**
+     * A recipe's ingredients. Some mods' recipes (Galacticraft's compressor ones) leave the standard list empty and
+     * keep their own input list (getInput(): items, or lists of items for an ore name), so that is read instead.
+     */
+    public static NonNullList<Ingredient> ingredientsOf(IRecipe r) {
+        NonNullList<Ingredient> std = r.getIngredients();
+        if (!std.isEmpty()) return std;
+        NonNullList<Ingredient> c = ingCache.get(r);
+        if (c != null) return c;
+        NonNullList<Ingredient> out = NonNullList.create();
+        try {
+            Object in = r.getClass().getMethod("getInput").invoke(r);
+            Iterable<?> items = in instanceof Object[] ? Arrays.asList((Object[]) in) : in instanceof Iterable ? (Iterable<?>) in : Collections.emptyList();
+            for (Object o : items) {
+                if (o instanceof ItemStack) out.add(((ItemStack) o).isEmpty() ? Ingredient.EMPTY : Ingredient.fromStacks((ItemStack) o));
+                else if (o instanceof List) { List<?> l = (List<?>) o; List<ItemStack> st = new ArrayList<>(); for (Object x : l) if (x instanceof ItemStack) st.add((ItemStack) x); out.add(st.isEmpty() ? Ingredient.EMPTY : Ingredient.fromStacks(st.toArray(new ItemStack[0]))); }
+                else if (o == null) out.add(Ingredient.EMPTY);
+            }
+        } catch (Throwable ignored) {}
+        ingCache.put(r, out);
+        return out;
+    }
+
+    /** Why the bots know no way to an item: its first recipe's first part with no way, or "nothing makes it". */
+    public static String whyNot(ItemStack s) { return whyNot(s, 0); }
+
+    private static String whyNot(ItemStack s, int depth) {
+        List<IRecipe> rs = recipesFor.get(s.getItem());
+        if (rs == null || rs.isEmpty()) return "no recipe, drop, furnace or machine makes it";
+        for (IRecipe r : rs) {
+            if (!sameItem(r.getRecipeOutput(), s) && s.getHasSubtypes()) continue;
+            ItemStack station = stationFor.get(r);
+            if (station != null && cost(station) == Double.POSITIVE_INFINITY) return "needs the " + station.getDisplayName() + (depth < 4 ? ", which " + whyNot(station, depth + 1) : "");
+            for (Ingredient ing : ingredientsOf(r)) {
+                if (ing == Ingredient.EMPTY || ing.getMatchingStacks().length == 0) continue;
+                if (ingredientCost(ing) == Double.POSITIVE_INFINITY) {
+                    ItemStack m = ing.getMatchingStacks()[0];
+                    ItemStack mm = m.getMetadata() == OreDictionary.WILDCARD_VALUE ? new ItemStack(m.getItem()) : m;
+                    return "needs " + m.getDisplayName() + " (" + m.getItem().getRegistryName() + ":" + m.getMetadata() + ")" + (depth < 4 ? ", which " + whyNot(mm, depth + 1) : "");
+                }
+            }
+        }
+        return rs.size() + " recipes, all parts known (" + rs.get(0).getClass().getSimpleName() + ")";
     }
 
     // ---- IndustrialCraft's rubber trees: resin comes from tapping a resin spot with a treetap, not from breaking the log
@@ -291,7 +368,9 @@ public final class Knowledge {
             for (List<IRecipe> rs : recipesFor.values())
                 for (IRecipe r : rs) {
                     double sum = 4;
-                    for (Ingredient ing : r.getIngredients()) {
+                    ItemStack station = stationFor.get(r);
+                    if (station != null) { double sc = cost(station); if (sc == Double.POSITIVE_INFINITY) continue; sum += 30; } // the machine, and coal for it
+                    for (Ingredient ing : ingredientsOf(r)) {
                         if (ing == Ingredient.EMPTY || ing.getMatchingStacks().length == 0) continue;
                         sum += ingredientCost(ing);
                         if (sum == Double.POSITIVE_INFINITY) break;

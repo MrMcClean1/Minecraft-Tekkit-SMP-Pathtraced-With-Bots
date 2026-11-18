@@ -48,8 +48,9 @@ public final class Make {
         public Craft(IRecipe recipe, int times) { this.recipe = recipe; this.times = times; }
         @Override public String describe() { return "crafting " + recipe.getRecipeOutput().getDisplayName() + (times > 1 ? " x" + times : ""); }
         @Override protected Status run(Bot b) {
+            boolean station = Knowledge.stationFor.containsKey(recipe);
             boolean big = !recipe.canFit(2, 2);
-            if (big) {
+            if (big && !station) {
                 BlockPos table = b.tableAt();
                 if (table == null) return fail("no crafting table");
                 if (!b.body.canReach(table)) {
@@ -62,20 +63,32 @@ public final class Make {
             }
             if (age % 4 != 0) return Status.RUNNING; // a few ticks a craft
             if (done >= times) return Status.DONE;
-            String why = craftOnce(b, recipe, big ? 3 : 2);
+            if (station && done % 4 == 0 && b.body.take(x -> x.getItem() == Items.COAL, 1) == 0) return done > 0 ? Status.DONE : fail("no coal for the " + Knowledge.stationFor.get(recipe).getDisplayName());
+            String why = craftOnce(b, recipe, big || station ? 3 : 2);
             if (why != null) return done > 0 ? Status.DONE : fail(why);
             done++;
             return Status.RUNNING;
         }
     }
 
+    /** A shaped recipe's width read from its own field (recipeWidth / width), for mods whose recipes aren't IShapedRecipe. */
+    static int shapedWidth(IRecipe r, int size) {
+        for (Class<?> c = r.getClass(); c != null && c != Object.class; c = c.getSuperclass())
+            for (java.lang.reflect.Field f : c.getDeclaredFields())
+                if (f.getType() == int.class && (f.getName().equals("recipeWidth") || f.getName().equals("width")))
+                    try { f.setAccessible(true); int v = f.getInt(r); if (v > 0 && v <= 3) return v; } catch (Throwable ignored) {}
+        return size;
+    }
+    static boolean hasWidth(IRecipe r) { return shapedWidth(r, -1) != -1; }
+
     /** One craft from the inventory; null when it worked, else why not. */
     public static String craftOnce(Bot b, IRecipe recipe, int size) {
         EntityPlayer p = b.entity;
         Container dummy = new Container() { @Override public boolean canInteractWith(EntityPlayer playerIn) { return true; } };
         InventoryCrafting grid = new InventoryCrafting(dummy, size, size);
-        NonNullList<Ingredient> ings = recipe.getIngredients();
-        int w = recipe instanceof IShapedRecipe ? ((IShapedRecipe) recipe).getRecipeWidth() : size;
+        NonNullList<Ingredient> ings = com.mrmcclean.tekkitbots.plan.Knowledge.ingredientsOf(recipe);
+        int w = recipe instanceof IShapedRecipe ? ((IShapedRecipe) recipe).getRecipeWidth() : shapedWidth(recipe, size);
+        boolean shaped = recipe instanceof IShapedRecipe || w != size || hasWidth(recipe);
         if (w > size) return "the grid is too small";
         List<int[]> taken = new ArrayList<>(); // {inventory slot}
         List<ItemStack> takenStacks = new ArrayList<>();
@@ -93,7 +106,7 @@ public final class Make {
             if (slot < 0) return "missing " + Want.of(ing).name();
             ItemStack one = p.inventory.mainInventory.get(slot).copy();
             one.setCount(1);
-            int x = recipe instanceof IShapedRecipe ? i % w : i % size, y = recipe instanceof IShapedRecipe ? i / w : i / size;
+            int x = shaped ? i % w : i % size, y = shaped ? i / w : i / size;
             if (y >= size) return "the grid is too small";
             grid.setInventorySlotContents(x + y * size, one);
             taken.add(new int[]{slot});

@@ -78,7 +78,7 @@ public final class AutoCraft {
                 boolean ok = true;
                 // each ingredient slot, times over
                 Map<Ingredient, Integer> need = new LinkedHashMap<>();
-                for (Ingredient ing : r.getIngredients()) if (ing != Ingredient.EMPTY && ing.getMatchingStacks().length > 0) need.merge(ing, times, Integer::sum);
+                for (Ingredient ing : com.mrmcclean.tekkitbots.plan.Knowledge.ingredientsOf(r)) if (ing != Ingredient.EMPTY && ing.getMatchingStacks().length > 0) need.merge(ing, times, Integer::sum);
                 for (Map.Entry<Ingredient, Integer> e : need.entrySet()) {
                     Ingredient ing = e.getKey(); int k = e.getValue();
                     int got = take(trial, ing::apply, k, true);
@@ -105,7 +105,7 @@ public final class AutoCraft {
 
     private static List<ItemStack> remaining(IRecipe r) {
         List<ItemStack> out = new ArrayList<>();
-        for (Ingredient ing : r.getIngredients()) {
+        for (Ingredient ing : com.mrmcclean.tekkitbots.plan.Knowledge.ingredientsOf(r)) {
             ItemStack[] m = ing.getMatchingStacks();
             if (m.length > 0 && m[0].getItem().hasContainerItem(m[0])) out.add(m[0].getItem().getContainerItem(m[0]));
         }
@@ -134,7 +134,7 @@ public final class AutoCraft {
     public static String craftOnce(EntityPlayer p, IRecipe recipe, int size) {
         Container dummy = new Container() { @Override public boolean canInteractWith(EntityPlayer playerIn) { return true; } };
         InventoryCrafting grid = new InventoryCrafting(dummy, size, size);
-        NonNullList<Ingredient> ings = recipe.getIngredients();
+        NonNullList<Ingredient> ings = com.mrmcclean.tekkitbots.plan.Knowledge.ingredientsOf(recipe);
         int w = recipe instanceof IShapedRecipe ? ((IShapedRecipe) recipe).getRecipeWidth() : size;
         if (w > size) return "the grid is too small";
         List<Integer> taken = new ArrayList<>();

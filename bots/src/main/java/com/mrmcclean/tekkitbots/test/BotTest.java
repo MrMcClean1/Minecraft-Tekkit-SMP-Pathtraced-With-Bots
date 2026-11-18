@@ -467,6 +467,28 @@ public final class BotTest {
                 () -> Knowledge.resin.isEmpty() ? "no IndustrialCraft rubber trees in this pack" : Knowledge.resin.getDisplayName() + " x" + a.body.count(Want.of(Knowledge.resin)) + "; " + a.status() + "; " + a.lastProblem);
         step("", () -> { if (tapLog != null) { a.entity.world.setBlockToAir(tapLog); a.entity.world.setBlockToAir(tapLog.up()); } clear(a); }, () -> true, 1, null);
 
+        step("Galacticraft compressor makes a plate (compressed iron)", () -> {
+            clear(a);
+            gcRecipe = null;
+            // a compressor recipe from plain Minecraft things, compressed iron first if there is one
+            for (Map.Entry<net.minecraft.item.crafting.IRecipe, ItemStack> e : Knowledge.stationFor.entrySet()) {
+                boolean plain = true;
+                for (net.minecraft.item.crafting.Ingredient ing : com.mrmcclean.tekkitbots.plan.Knowledge.ingredientsOf(e.getKey()))
+                    if (ing != net.minecraft.item.crafting.Ingredient.EMPTY && ing.getMatchingStacks().length > 0 && !ing.getMatchingStacks()[0].getItem().getRegistryName().getNamespace().equals("minecraft")) plain = false;
+                if (!plain) continue;
+                if (gcRecipe == null || e.getKey().getRecipeOutput().getDisplayName().equalsIgnoreCase("Compressed Iron")) gcRecipe = e.getKey();
+            }
+            if (gcRecipe == null) return;
+            a.body.add(Knowledge.stationFor.get(gcRecipe).copy());
+            a.body.add(new ItemStack(Items.COAL, 4));
+            for (net.minecraft.item.crafting.Ingredient ing : com.mrmcclean.tekkitbots.plan.Knowledge.ingredientsOf(gcRecipe))
+                if (ing != net.minecraft.item.crafting.Ingredient.EMPTY && ing.getMatchingStacks().length > 0) { ItemStack part = ing.getMatchingStacks()[0].copy(); if (part.getMetadata() == net.minecraftforge.oredict.OreDictionary.WILDCARD_VALUE) part.setItemDamage(0); part.setCount(1); a.body.add(part); }
+            gcBefore = a.body.count(Want.of(gcRecipe.getRecipeOutput()));
+            a.setTask(new Obtain(Want.of(gcRecipe.getRecipeOutput()), gcBefore + 1), 95);
+        }, () -> gcRecipe == null || a.body.count(Want.of(gcRecipe.getRecipeOutput())) > gcBefore, 20 * 60,
+                () -> gcRecipe == null ? "no Galacticraft compressor recipes (" + Knowledge.stationFor.size() + ")" : gcRecipe.getRecipeOutput().getDisplayName() + " x" + a.body.count(Want.of(gcRecipe.getRecipeOutput())) + " at the " + Knowledge.stationFor.get(gcRecipe).getDisplayName() + " (" + Knowledge.stationFor.size() + " compressor recipes, " + gcRecipe.getClass().getSimpleName() + "); grid says: " + Make.craftOnce(a, gcRecipe, 3) + "; " + a.status() + "; " + a.lastProblem);
+        step("", () -> clear(a), () -> true, 1, null);
+
         section("Quest book for players");
         check("the book", () -> {
             com.google.gson.JsonObject j = QuestBook.bookJson(host);
@@ -750,6 +772,8 @@ public final class BotTest {
     private static boolean bossFled;
     private static Machines.Recipe macRecipe;
     private static BlockPos tapLog;
+    private static net.minecraft.item.crafting.IRecipe gcRecipe;
+    private static int gcBefore;
     private static int tapBefore;
 
     @SuppressWarnings({"unchecked", "rawtypes"})
@@ -821,7 +845,7 @@ public final class BotTest {
             if (!q.usable) continue;
             for (QuestBook.QTask t : q.tasks) {
                 if (t.want != null && !t.want.example.isEmpty() && Knowledge.cost(t.want.example) == Double.POSITIVE_INFINITY && !anyKnown(t.want))
-                    out.add(q.id + " (" + t.describe() + ")");
+                    out.add(q.id + " (" + t.describe() + ": " + Knowledge.whyNot(t.want.example) + ")");
                 if (t.type.equals("visit") && t.dim != 0 && !Dimensions.canTravelTo(t.dim)) out.add(q.id + " (" + t.describe() + ")");
             }
         }
