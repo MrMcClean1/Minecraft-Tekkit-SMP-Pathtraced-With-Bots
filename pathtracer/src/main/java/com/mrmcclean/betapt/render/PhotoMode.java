@@ -88,16 +88,33 @@ public final class PhotoMode {
         if (active && timeOverride >= 0 && mc.world != null) mc.world.setWorldTime(timeOverride);
     }
 
-    /** Focus on what the crosshair points at, up to the tracer's range. */
+    /** Focus on what the crosshair points at (the first block that isn't air along the view), up to the tracer's range. */
     public static void focusFromCrosshair(Minecraft mc) {
         net.minecraft.entity.Entity e = mc.getRenderViewEntity();
         if (e == null || mc.world == null) return;
-        float range = Math.max(16f, PathTracer.INSTANCE.maxDist);
         net.minecraft.util.math.Vec3d eye = e.getPositionEyes(1f), look = e.getLook(1f);
-        net.minecraft.util.math.Vec3d end = eye.add(look.x * range, look.y * range, look.z * range);
-        net.minecraft.util.math.RayTraceResult hit = null;
-        try { hit = mc.world.rayTraceBlocks(eye, end, true, true, false); } catch (Throwable ignored) {}
-        focus = hit != null && hit.hitVec != null ? (float) Math.max(0.3, hit.hitVec.distanceTo(eye)) : range;
+        net.minecraft.world.World w = mc.world;
+        focus = firstHit(eye.x, eye.y, eye.z, look.x, look.y, look.z, Math.max(16f, PathTracer.INSTANCE.maxDist),
+                (x, y, z) -> !w.isAirBlock(new net.minecraft.util.math.BlockPos(x, y, z)));
+        BetaPT.LOGGER.info("Photo mode: focus {} from eye {} looking {}", focus, eye, look);
+    }
+
+    interface Solid { boolean at(int x, int y, int z); }
+
+    /** Distance along a ray to the first cell where solid says yes (grid walk, exact cell entry), or range. */
+    static float firstHit(double ox, double oy, double oz, double dx, double dy, double dz, float range, Solid solid) {
+        int x = (int) Math.floor(ox), y = (int) Math.floor(oy), z = (int) Math.floor(oz);
+        int sx = dx > 0 ? 1 : -1, sy = dy > 0 ? 1 : -1, sz = dz > 0 ? 1 : -1;
+        double tdx = Math.abs(1 / dx), tdy = Math.abs(1 / dy), tdz = Math.abs(1 / dz);
+        double tx = (dx > 0 ? x + 1 - ox : ox - x) * tdx, ty = (dy > 0 ? y + 1 - oy : oy - y) * tdy, tz = (dz > 0 ? z + 1 - oz : oz - z) * tdz;
+        double t = 0;
+        while (t < range) {
+            if (t > 0 && solid.at(x, y, z)) return (float) Math.max(0.3, t);
+            if (tx < ty && tx < tz) { t = tx; tx += tdx; x += sx; }
+            else if (ty < tz) { t = ty; ty += tdy; y += sy; }
+            else { t = tz; tz += tdz; z += sz; }
+        }
+        return range;
     }
 
     /**
