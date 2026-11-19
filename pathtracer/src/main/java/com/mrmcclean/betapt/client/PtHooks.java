@@ -37,6 +37,7 @@ public final class PtHooks {
         com.mrmcclean.betapt.compat.DistantHorizonsBridge.overrides(active());
         if (!active()) return;
         Minecraft mc = Minecraft.getMinecraft();
+        com.mrmcclean.betapt.render.PhotoMode.applyTime(mc); // photo mode's own time of day, held every frame
         int fbo = GL11.glGetInteger(GL30.GL_FRAMEBUFFER_BINDING);
         int program = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM);
         int vao = GL11.glGetInteger(GL30.GL_VERTEX_ARRAY_BINDING);
@@ -118,6 +119,11 @@ public final class PtHooks {
             pt.view = views[(pt.view.ordinal() + 1) % views.length];
         }
         while (BetaPTKeys.DENOISER.isPressed()) pt.denoise = !pt.denoise;
+        while (BetaPTKeys.PHOTO.isPressed()) {
+            if (!com.mrmcclean.betapt.render.PhotoMode.enabled) {
+                if (mc.ingameGUI != null) mc.ingameGUI.getChatGUI().printChatMessage(new TextComponentString("Photo mode is off: Path Tracer > Effects... > Photo, time-lapse..."));
+            } else if (active() && pt.pathView() && mc.currentScreen == null) mc.displayGuiScreen(new com.mrmcclean.betapt.gui.PhotoScreen());
+        }
         while (BetaPTKeys.LOOK.isPressed()) {
             float r = Math.round(pt.realism * 4f) / 4f + 0.25f;
             pt.realism = r > 1.001f ? 0f : r;

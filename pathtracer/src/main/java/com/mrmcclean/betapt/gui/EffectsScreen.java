@@ -29,15 +29,16 @@ public class EffectsScreen extends GuiScreen {
         // the test switch: what runs at the next title screen (then it switches itself off)
         this.buttonList.add(new GuiButton(7, this.width / 2 - 100, top + 96, 200, 20, testText()));
         // particles and rain (moved here from the main page, which has the Quality button now)
-        GuiButton particles = new GuiButton(10, this.width / 2 - 100, top + 120, 200, 20, "Particles, rain: Minecraft");
+        GuiButton particles = new GuiButton(10, this.width / 2 - 155, top + 120, 150, 20, "Particles, rain: Minecraft");
         particles.enabled = false; // traced light on particles isn't on 1.12 yet
         this.buttonList.add(particles);
-        this.buttonList.add(new GuiButton(11, this.width / 2 - 100, top + 144, 200, 20, dhText()));
+        this.buttonList.add(new GuiButton(11, this.width / 2 + 5, top + 120, 150, 20, dhText()));
+        this.buttonList.add(new GuiButton(13, this.width / 2 - 155, top + 144, 150, 20, "Photo, time-lapse..."));
         this.buttonList.add(new GuiButton(12, this.width / 2 + 5, top + 168, 150, 20, "NVIDIA RTX..."));
         this.buttonList.add(new GuiButton(200, this.width / 2 - 155, top + 168, 150, 20, "Done"));
     }
 
-    private static String dhText() { return "Far terrain (Distant Horizons): " + ("off".equalsIgnoreCase(com.mrmcclean.betapt.compat.DistantHorizonsBridge.mode) ? "OFF" : "ON"); }
+    private static String dhText() { return "Far terrain (DH): " + ("off".equalsIgnoreCase(com.mrmcclean.betapt.compat.DistantHorizonsBridge.mode) ? "OFF" : "ON"); }
 
     private static String onOff(boolean b) { return b ? "ON" : "OFF"; }
 
@@ -102,6 +103,7 @@ public class EffectsScreen extends GuiScreen {
             }
             case 11 -> { com.mrmcclean.betapt.compat.DistantHorizonsBridge.mode = "off".equalsIgnoreCase(com.mrmcclean.betapt.compat.DistantHorizonsBridge.mode) ? "far" : "off"; b.displayString = dhText(); return; }
             case 12 -> { this.mc.displayGuiScreen(new RtxScreen(this)); return; }
+            case 13 -> { this.mc.displayGuiScreen(new PhotoOptionsScreen(this)); return; }
             case 200 -> { this.mc.displayGuiScreen(this.parent); return; }
             default -> { return; }
         }
@@ -116,7 +118,7 @@ public class EffectsScreen extends GuiScreen {
         hovered = 0;
         for (Object o : this.buttonList) {
             GuiButton w = (GuiButton) o;
-            int bw = w.id == 7 || w.id == 10 ? 200 : 150;
+            int bw = w.id == 7 ? 200 : 150;
             if (w.id >= 1 && w.id <= 10 && mouseX >= w.x && mouseY >= w.y && mouseX < w.x + bw && mouseY < w.y + 20) hovered = w.id;
         }
         String help = hovered > 0 ? HELP[hovered] : "Presets set these too. Done on the main page saves.";
