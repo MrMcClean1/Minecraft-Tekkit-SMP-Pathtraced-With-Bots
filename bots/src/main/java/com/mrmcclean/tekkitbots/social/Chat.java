@@ -246,6 +246,14 @@ public final class Chat {
         if (!fromModel) b.talk.heard(from, text);
         v.to = from;
 
+        // "why isn't my machine working?" (diag.MachineDoctor, off unless BotConfig.machineDoctor)
+        if (com.mrmcclean.tekkitbots.BotConfig.machineDoctor && com.mrmcclean.tekkitbots.diag.MachineDoctor.asked(t.trim())) {
+            String ans = com.mrmcclean.tekkitbots.diag.MachineDoctor.answer(b, from);
+            b.lastLine = ans;
+            v.say(ans);
+            return;
+        }
+
         // quests: off for a while, off for good, back on
         Integer qo = Talk.questsIn(t);
         if (qo != null) {

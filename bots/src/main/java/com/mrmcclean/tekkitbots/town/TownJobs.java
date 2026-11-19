@@ -53,6 +53,8 @@ public final class TownJobs {
         if (t == null) return null;
         World w = b.entity.world;
         t.grow(w);
+        // the town is its home (else it would build a shelter of its own at night)
+        if (b.home() == null || b.home().distanceSq(t.center) > 16 * 16) b.setHome(t.center);
         Town.Job job = t.jobOf(b);
         boolean night = !w.isDaytime();
         if (night && job != Town.Job.GUARD) {
@@ -94,6 +96,9 @@ public final class TownJobs {
             }
             return new LayPath(t, path);
         }
+        // nothing to build: help the miner keep the market stocked (the job with the most use just now)
+        if (b.body.count(COBBLE) >= 64) return new Deposit(t, COBBLE);
+        if (Market.count(w, t, COBBLE) < 128) return new Stint(new Obtain(Want.of(new ItemStack(Blocks.COBBLESTONE)), b.body.count(COBBLE) + 32), 20 * 90, "quarrying until the town needs another building");
         return new Basic.Wait(400, "waiting for the town to need another building");
     }
 
@@ -259,7 +264,7 @@ public final class TownJobs {
 
     /** Cobblestone path: the street from the centre to the plot's row, then across to its door. */
     public static final class LayPath extends Task {
-        final Town t; final Town.Plot p; final List<BlockPos> cells = new ArrayList<>(); int i;
+        final Town t; final Town.Plot p; final List<BlockPos> cells = new ArrayList<>(); int i; BlockPos cur;
         LayPath(Town t, Town.Plot p) {
             this.t = t; this.p = p;
             int x0 = t.center.getX(), z0 = t.center.getZ(), dz = Integer.signum(p.door.getZ() - z0);
@@ -272,18 +277,20 @@ public final class TownJobs {
             World w = b.entity.world;
             if (age > 20 * 300) return fail("the path took too long");
             while (i < cells.size()) {
-                BlockPos c = cells.get(i);
-                BlockPos top = w.getTopSolidOrLiquidBlock(c).down();
+                // the ground block of this square, read once (after it's dug out the hole is still the spot, not the dirt below)
+                if (cur == null) cur = w.getTopSolidOrLiquidBlock(cells.get(i)).down();
+                BlockPos top = cur;
                 Block bl = w.getBlockState(top).getBlock();
-                if (bl == Blocks.COBBLESTONE || bl == Blocks.GRAVEL || !(bl == Blocks.GRASS || bl == Blocks.DIRT || bl == Blocks.SAND) || !Protection.canBotBreak(b, top)) { i++; continue; }
-                if (!b.body.canReach(top)) { if (b.nav.moveNear(top, false) == Navigator.Status.FAILED) i++; return Status.RUNNING; }
+                boolean hole = w.isAirBlock(top);
+                if (!hole && (bl == Blocks.COBBLESTONE || bl == Blocks.GRAVEL || !(bl == Blocks.GRASS || bl == Blocks.DIRT || bl == Blocks.SAND) || !Protection.canBotBreak(b, top))) { i++; cur = null; continue; }
+                if (!b.body.canReach(top)) { if (b.nav.moveNear(top, false) == Navigator.Status.FAILED) { i++; cur = null; } return Status.RUNNING; }
                 b.nav.stop();
                 if (b.body.count(COBBLE) == 0) return fail("out of cobblestone for the path");
                 // swap the ground block: dig it, then put cobblestone in the hole
                 if (age % 4 != 0) return Status.RUNNING;
-                if (!w.isAirBlock(top)) return start(new Basic.Mine(top));
+                if (!hole) return start(new Basic.Mine(top));
                 b.body.place(top, COBBLE);
-                i++;
+                i++; cur = null;
                 return Status.RUNNING;
             }
             p.path = true;

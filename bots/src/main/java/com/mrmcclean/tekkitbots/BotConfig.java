@@ -131,8 +131,10 @@ public final class BotConfig {
     public static int townDaysPerHouse = 1;        // in-game days between new plots
     public static boolean progressRun = false;     // one bot plays the quest book on its own and logs a speedrun
     public static boolean machineDoctor = false;   // "why isn't my machine working?": a bot checks the machine you look at
-    public static boolean voiceChat = false;       // talk to the bot you look at (Whisper in, a TTS voice out)
-    public static String voiceWhisper = "whisper.cpp", voiceWhisperModel = "ggml-base.en.bin", voiceTts = "piper", voiceTtsModel = "en_US-lessac-medium.onnx";
+    public static boolean voiceChat = false;       // talk to the bot you look at (speech in, a voice out)
+    public static String voiceStt = "auto", voiceWhisper = "whisper-cli.exe", voiceWhisperModel = "ggml-base.en.bin";
+    public static String voiceTts = "auto", voicePiper = "piper.exe", voiceTtsModel = "en_US-libritts_r-medium.onnx";
+    public static int voicePiperSpeakers = 1;
     public static String voiceKey = "V";
 
     /** Saves a feature switch to the config file (the /bot command and the bot menu use it). */
@@ -278,11 +280,14 @@ public final class BotConfig {
         townDaysPerHouse = cfg.getInt("townDaysPerHouse", f, townDaysPerHouse, 1, 100, "In-game days between new building plots in a bot town.");
         progressRun = cfg.getBoolean("progressRun", f, progressRun, "Unattended progression: /bot progress start <name> plays the quest book from punching trees toward the rocket and logs each step with times (tekkitbots-speedrun.log); /bot progress shows the summary.");
         machineDoctor = cfg.getBoolean("machineDoctor", f, machineDoctor, "Ask a bot \"why isn't my machine working?\" while looking at a machine: it checks power, input, output, fuel and pipes and answers in plain words.");
-        voiceChat = cfg.getBoolean("voiceChat", f, voiceChat, "Voice chat with the bot you look at: hold the voice key to speak (local Whisper speech to text), bots answer with a local TTS voice. Needs the models below in .minecraft/tekkitbots-voice.");
-        voiceWhisper = cfg.getString("voiceWhisper", f, voiceWhisper, "Speech to text program in tekkitbots-voice (whisper.cpp's whisper-cli.exe).");
-        voiceWhisperModel = cfg.getString("voiceWhisperModel", f, voiceWhisperModel, "Whisper model file in tekkitbots-voice.");
-        voiceTts = cfg.getString("voiceTts", f, voiceTts, "Text to speech program in tekkitbots-voice (piper.exe), or \"windows\" for the voice built into Windows.");
-        voiceTtsModel = cfg.getString("voiceTtsModel", f, voiceTtsModel, "Voice model file for piper in tekkitbots-voice.");
+        voiceChat = cfg.getBoolean("voiceChat", f, voiceChat, "Voice chat with the bot you look at: hold the voice key and speak; bots near you answer aloud. Everything runs on this PC (files in .minecraft/tekkitbots-voice). Takes effect at the next start (the key).");
+        voiceStt = cfg.getString("voiceStt", f, voiceStt, "Speech to text: whisper (whisper.cpp, needs the two files below), windows (Windows speech recognition, nothing to download), or auto (whisper if its files are there).", new String[]{"auto", "whisper", "windows"});
+        voiceWhisper = cfg.getString("voiceWhisper", f, voiceWhisper, "whisper.cpp's program in tekkitbots-voice (whisper-cli.exe from its Windows release, with its DLLs).");
+        voiceWhisperModel = cfg.getString("voiceWhisperModel", f, voiceWhisperModel, "Whisper model file in tekkitbots-voice (ggml-base.en.bin; ggml-tiny.en.bin is faster, less accurate).");
+        voiceTts = cfg.getString("voiceTts", f, voiceTts, "Text to speech: piper (needs the files below), windows (the voices built into Windows), or auto (piper if its files are there).", new String[]{"auto", "piper", "windows"});
+        voicePiper = cfg.getString("voicePiper", f, voicePiper, "Piper's program in tekkitbots-voice (piper.exe from its Windows release, with its DLLs and espeak-ng-data).");
+        voiceTtsModel = cfg.getString("voiceTtsModel", f, voiceTtsModel, "Piper voice file in tekkitbots-voice (its .onnx.json next to it).");
+        voicePiperSpeakers = cfg.getInt("voicePiperSpeakers", f, voicePiperSpeakers, 1, 1000, "Speakers in that Piper voice (libritts_r-medium has 904): each bot gets its own.");
         voiceKey = cfg.getString("voiceKey", f, voiceKey, "Hold this key to talk (a key name like V).");
         if (cfg.hasChanged()) cfg.save();
     }

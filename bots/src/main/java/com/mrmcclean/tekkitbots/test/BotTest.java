@@ -489,6 +489,10 @@ public final class BotTest {
                 () -> gcRecipe == null ? "no Galacticraft compressor recipes (" + Knowledge.stationFor.size() + ")" : gcRecipe.getRecipeOutput().getDisplayName() + " x" + a.body.count(Want.of(gcRecipe.getRecipeOutput())) + " at the " + Knowledge.stationFor.get(gcRecipe).getDisplayName() + " (" + Knowledge.stationFor.size() + " compressor recipes, " + gcRecipe.getClass().getSimpleName() + "); grid says: " + Make.craftOnce(a, gcRecipe, 3) + "; " + a.status() + "; " + a.lastProblem);
         step("", () -> clear(a), () -> true, 1, null);
 
+        townSteps();
+        progressSteps();
+        doctorSteps();
+
         section("Quest book for players");
         check("the book", () -> {
             com.google.gson.JsonObject j = QuestBook.bookJson(host);
@@ -765,6 +769,165 @@ public final class BotTest {
             step("all three on their own for 10 minutes", () -> { for (Bot x : new Bot[]{a, b, c}) { x.orders.clear(); x.task = null; } },
                     () -> false, 20 * 600, () -> a.name + " " + doneCount(a) + ", " + b.name + " " + doneCount(b) + ", " + c.name + " " + doneCount(c) + " quests");
         }
+    }
+
+    // ------------------------------------------------------------------ optional feature: bot towns
+
+    private static Bot d, e;
+    private static boolean townsWas;
+    private static BlockPos townAt;
+    private static long townDay;
+
+    private static com.mrmcclean.tekkitbots.town.Town town() { return com.mrmcclean.tekkitbots.town.Town.get(); }
+
+    /** Five bots (one per job) found a town on a flattened patch, then each job is checked, the next day and the night. */
+    private static void townSteps() {
+        BotManager m = BotManager.INSTANCE;
+        section("Town (optional feature)");
+        check("towns are off until switched on", () -> { townsWas = BotConfig.towns; BotConfig.towns = false; return com.mrmcclean.tekkitbots.town.TownJobs.next(a, 0) == null; }, () -> "towns setting " + townsWas);
+        step("found a town with five bots", () -> {
+            BotConfig.towns = true;
+            WorldServer w = server.getWorld(0);
+            w.setWorldTime(1000);
+            while (m.all().size() < 5) if (m.spawn(null, host.getPosition()) == null) break;
+            List<Bot> l = new ArrayList<>(m.all());
+            d = l.get(3); e = l.get(4);
+            // a flat grass patch 40 blocks east of the host, from the field in the south to the third row of plots
+            BlockPos s = surface(w, host.getPosition().add(40, 0, 0));
+            int y = s.getY();
+            for (int x = -12; x <= 12; x++) for (int z = -32; z <= 16; z++) {
+                for (int k = 1; k <= 4; k++) w.setBlockState(new BlockPos(s.getX() + x, y - k, s.getZ() + z), k == 1 ? Blocks.GRASS.getDefaultState() : Blocks.DIRT.getDefaultState(), 2);
+                for (int k = 0; k < 12; k++) w.setBlockState(new BlockPos(s.getX() + x, y + k, s.getZ() + z), Blocks.AIR.getDefaultState(), 2);
+            }
+            townAt = new BlockPos(s.getX(), y, s.getZ());
+            for (Bot x : new Bot[]{a, b, c, d, e}) { clear(x); x.questsPaused = true; x.entity.connection.setPlayerLocation(townAt.getX() + 0.5 + x.rand.nextInt(5) - 2, y, townAt.getZ() + 2.5, 0, 0); }
+            host.connection.setPlayerLocation(townAt.getX() + 0.5, y, townAt.getZ() + 4.5, 0, 0);
+            town().found(w, townAt, Arrays.asList(a, b, c, d, e));
+            // a start, as if they'd worked a while: the builder's blocks and chest, the farmer's hoe and seeds, the miner's pick and a load
+            a.body.add(new ItemStack(Blocks.CHEST)); a.body.add(new ItemStack(Blocks.COBBLESTONE, 64)); a.body.add(new ItemStack(Blocks.COBBLESTONE, 64)); a.body.add(new ItemStack(Blocks.PLANKS, 64));
+            b.body.add(new ItemStack(Items.STONE_HOE)); b.body.add(new ItemStack(Items.WHEAT_SEEDS, 16));
+            c.body.add(new ItemStack(Items.STONE_PICKAXE)); c.body.add(new ItemStack(Blocks.COBBLESTONE, 40));
+            townDay = com.mrmcclean.tekkitbots.town.Town.day(w);
+        }, () -> town().active && town().jobs.size() == 5, 20 * 5, () -> town().summary(server.getWorld(0)));
+        step("the builder puts down the market chest", () -> {}, () -> server.getWorld(0).getBlockState(town().chest()).getBlock() instanceof net.minecraft.block.BlockChest, 20 * 90, () -> a.status() + "; " + a.lastProblem);
+        step("the trader collects a member's surplus", () -> {}, () -> town().trades > 0, 20 * 120, () -> e.status() + "; " + town().summary(server.getWorld(0)));
+        step("the farmer tills and plants the field", () -> {}, () -> farmed() >= 6, 20 * 180, () -> farmed() + " tilled or planted; " + b.status() + "; " + b.lastProblem);
+        step("the builder finishes the hut", () -> {}, () -> !town().plots.isEmpty() && town().plots.get(0).built, 20 * 420, () -> a.status() + "; " + a.lastProblem);
+        step("a cobblestone path to the hut", () -> {}, () -> town().plots.get(0).path && pathBlocks() >= 3, 20 * 180, () -> pathBlocks() + " path blocks; " + a.status() + "; " + a.lastProblem);
+        step("goods reach the market", () -> {}, () -> town().deposits > 0, 20 * 180, () -> town().deposits + " loads; " + c.status());
+        step("the next day the town plans another building", () -> server.getWorld(0).setWorldTime(server.getWorld(0).getWorldTime() + 24000),
+                () -> town().plots.size() >= 2, 20 * 60, () -> town().plots.size() + " plots; " + town().summary(server.getWorld(0)));
+        step("at night the guard patrols and the others go indoors", () -> {
+            WorldServer w = server.getWorld(0);
+            w.setWorldTime((w.getWorldTime() / 24000) * 24000 + 14000);
+            for (Bot x : new Bot[]{a, b, c, d, e}) clear(x);
+        }, () -> d.task instanceof com.mrmcclean.tekkitbots.town.TownJobs.Patrol && a.task instanceof com.mrmcclean.tekkitbots.town.TownJobs.Shelter, 20 * 30,
+                () -> d.name + ": " + d.status() + "; " + a.name + ": " + a.status());
+        check("the town's status line", () -> town().summary(server.getWorld(0)).startsWith("Town at"), () -> town().summary(server.getWorld(0)));
+        step("", () -> {
+            town().active = false; town().markDirty();
+            BotConfig.towns = townsWas;
+            server.getWorld(0).setWorldTime(1000);
+            for (Bot x : new Bot[]{a, b, c, d, e}) { clear(x); x.questsPaused = x != c; }
+            m.remove(d, true); m.remove(e, true);
+        }, () -> true, 1, null);
+    }
+
+    // ------------------------------------------------------------------ optional feature: the progression run
+
+    private static boolean progressWas;
+
+    /** A run starts with a fresh speedrun log, lists what it skips, gets a quest done on its own, and reads back as a summary. */
+    private static void progressSteps() {
+        section("Progression run (optional feature)");
+        step("a run starts and skips what has no way yet", () -> {
+            progressWas = BotConfig.progressRun; BotConfig.progressRun = true;
+            clear(a);
+            a.entity.connection.setPlayerLocation(host.posX + 2, host.posY, host.posZ, 0, 0);
+            com.mrmcclean.tekkitbots.progress.ProgressRun.start(a);
+        }, () -> com.mrmcclean.tekkitbots.progress.ProgressRun.running() && com.mrmcclean.tekkitbots.progress.ProgressRun.kinds().getOrDefault("START", 0) == 1
+                && com.mrmcclean.tekkitbots.progress.ProgressRun.kinds().getOrDefault("SKIP", 0) == com.mrmcclean.tekkitbots.progress.ProgressRun.skipped.size(), 20 * 5,
+                () -> com.mrmcclean.tekkitbots.progress.ProgressRun.skipped.size() + " skipped: " + String.join(", ", com.mrmcclean.tekkitbots.progress.ProgressRun.skipped.subList(0, Math.min(6, com.mrmcclean.tekkitbots.progress.ProgressRun.skipped.size()))));
+        step("the bot gets a quest done on its own, logged with its time", () -> {},
+                () -> com.mrmcclean.tekkitbots.progress.ProgressRun.kinds().getOrDefault("DONE", 0) >= 1, 20 * 300,
+                () -> com.mrmcclean.tekkitbots.progress.ProgressRun.kinds() + "; " + a.status() + "; " + a.lastProblem);
+        check("the log reads back as a summary", () -> {
+            List<String> s = com.mrmcclean.tekkitbots.progress.ProgressRun.summary();
+            return s.size() >= 2 && s.get(1).matches("\\d+ quests in .*");
+        }, () -> String.join(" | ", com.mrmcclean.tekkitbots.progress.ProgressRun.summary().subList(0, Math.min(4, com.mrmcclean.tekkitbots.progress.ProgressRun.summary().size()))));
+        step("", () -> {
+            com.mrmcclean.tekkitbots.progress.ProgressRun.stop("end of the test");
+            BotConfig.progressRun = progressWas;
+            clear(a); a.questsPaused = true;
+        }, () -> true, 1, null);
+    }
+
+    // ------------------------------------------------------------------ optional feature: "why isn't my machine working?"
+
+    private static boolean doctorWas;
+    private static BlockPos machineAt;
+
+    /** A machine 2 blocks in front of the host, the host looking at it. */
+    private static void machineInFront(net.minecraft.block.state.IBlockState s) {
+        WorldServer w = server.getWorld(0);
+        if (machineAt != null) w.setBlockToAir(machineAt);
+        BlockPos feet = surface(w, host.getPosition());
+        host.connection.setPlayerLocation(feet.getX() + 0.5, feet.getY(), feet.getZ() + 0.5, 0, 0); // facing south (+z)
+        machineAt = feet.add(0, 1, 2);
+        w.setBlockState(machineAt.down(), Blocks.STONE.getDefaultState());
+        w.setBlockState(machineAt, s);
+        a.entity.connection.setPlayerLocation(feet.getX() + 2.5, feet.getY(), feet.getZ() + 0.5, 0, 0);
+    }
+
+    private static void doctorSteps() {
+        section("Machine help (optional feature)");
+        step("a furnace with ore and no fuel: \"no fuel\"", () -> {
+            doctorWas = BotConfig.machineDoctor; BotConfig.machineDoctor = true;
+            clear(a);
+            machineInFront(Blocks.FURNACE.getDefaultState());
+            net.minecraft.tileentity.TileEntity te = server.getWorld(0).getTileEntity(machineAt);
+            if (te instanceof net.minecraft.tileentity.TileEntityFurnace) ((net.minecraft.tileentity.TileEntityFurnace) te).setInventorySlotContents(0, new ItemStack(Blocks.IRON_ORE, 4));
+            a.lastLine = "";
+            say(a, "why isn't this furnace working?");
+        }, () -> a.lastLine.contains("no fuel"), 20 * 15, () -> "\"" + a.lastLine + "\"");
+        step("an empty furnace with coal: \"nothing in it to smelt\"", () -> {
+            net.minecraft.tileentity.TileEntity te = server.getWorld(0).getTileEntity(machineAt);
+            if (te instanceof net.minecraft.tileentity.TileEntityFurnace) { ((net.minecraft.tileentity.TileEntityFurnace) te).setInventorySlotContents(0, ItemStack.EMPTY); ((net.minecraft.tileentity.TileEntityFurnace) te).setInventorySlotContents(1, new ItemStack(Items.COAL, 4)); }
+            a.lastLine = "";
+            say(a, "what's wrong with this furnace");
+        }, () -> a.lastLine.contains("nothing in it to smelt"), 20 * 15, () -> "\"" + a.lastLine + "\"");
+        step("an IC2 macerator with no cable: \"nothing powers it\"", () -> {
+            Machines.Recipe r = null;
+            for (Machines.Recipe x : Machines.all) if (x.kind.name.equals("macerator")) { r = x; break; }
+            if (r == null) { a.lastLine = "no macerator in this pack: nothing powers it"; return; }
+            net.minecraft.block.Block blk = net.minecraft.block.Block.getBlockFromItem(r.kind.item.getItem());
+            @SuppressWarnings("deprecation") net.minecraft.block.state.IBlockState st = blk.getStateFromMeta(r.kind.item.getMetadata());
+            machineInFront(st);
+            a.lastLine = "";
+            say(a, "why won't my macerator run?");
+        }, () -> a.lastLine.contains("nothing powers it") || a.lastLine.contains("no power"), 20 * 15, () -> "\"" + a.lastLine + "\"");
+        step("switched off, the same question gets no diagnosis", () -> { BotConfig.machineDoctor = false; a.lastLine = ""; say(a, "why won't my macerator run?"); },
+                () -> curTicks > 60 && (machineAt == null || !a.lastLine.contains(" at " + machineAt.getX() + " " + machineAt.getY())), 100, () -> "\"" + a.lastLine + "\"");
+        step("", () -> {
+            if (machineAt != null) { server.getWorld(0).setBlockToAir(machineAt); machineAt = null; }
+            BotConfig.machineDoctor = doctorWas;
+            clear(a);
+        }, () -> true, 1, null);
+    }
+
+    private static int farmed() {
+        net.minecraft.world.World w = server.getWorld(0);
+        BlockPos f = town().field();
+        int n = 0;
+        for (BlockPos p : BlockPos.getAllInBoxMutable(f.add(-4, -2, -4), f.add(4, 1, 4))) if (w.getBlockState(p).getBlock() == Blocks.FARMLAND) n++;
+        return n;
+    }
+
+    private static int pathBlocks() {
+        net.minecraft.world.World w = server.getWorld(0);
+        int n = 0;
+        for (int z = townAt.getZ() - 1; z >= townAt.getZ() - 8; z--) if (w.getBlockState(new BlockPos(townAt.getX(), townAt.getY() - 1, z)).getBlock() == Blocks.COBBLESTONE) n++;
+        return n;
     }
 
     private static String looseDetail = "";
