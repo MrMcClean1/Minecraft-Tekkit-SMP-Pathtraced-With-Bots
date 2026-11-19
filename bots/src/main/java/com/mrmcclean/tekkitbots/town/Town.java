@@ -26,17 +26,17 @@ public final class Town extends WorldSavedData {
     }
 
     public static final class Plot {
-        public BlockPos origin, door; public int facing; public String kind; public boolean built, path; public long builtDay = -1;
+        public BlockPos origin, door; public int facing, slot; public String kind; public boolean built, path; public long builtDay = -1;
         NBTTagCompound write() {
             NBTTagCompound t = new NBTTagCompound();
             t.setLong("o", origin.toLong()); t.setLong("d", door.toLong()); t.setInteger("f", facing); t.setString("k", kind);
-            t.setBoolean("b", built); t.setBoolean("p", path); t.setLong("bd", builtDay);
+            t.setBoolean("b", built); t.setBoolean("p", path); t.setLong("bd", builtDay); t.setInteger("s", slot);
             return t;
         }
         static Plot read(NBTTagCompound t) {
             Plot p = new Plot();
             p.origin = BlockPos.fromLong(t.getLong("o")); p.door = BlockPos.fromLong(t.getLong("d")); p.facing = t.getInteger("f");
-            p.kind = t.getString("k"); p.built = t.getBoolean("b"); p.path = t.getBoolean("p"); p.builtDay = t.getLong("bd");
+            p.kind = t.getString("k"); p.built = t.getBoolean("b"); p.path = t.getBoolean("p"); p.builtDay = t.getLong("bd"); p.slot = t.getInteger("s");
             return p;
         }
     }
@@ -77,7 +77,7 @@ public final class Town extends WorldSavedData {
         jobs.clear(); plots.clear(); log.clear(); trades = 0; deposits = 0;
         Job[] order = Job.values();
         int i = 0;
-        for (Bot b : bots) jobs.put(b.name.toLowerCase(Locale.ROOT), order[i++ % order.length]);
+        for (Bot b : bots) { jobs.put(b.name.toLowerCase(Locale.ROOT), order[i++ % order.length]); if (b.entity != null) b.setHome(at); }
         note(w, "founded at " + at.getX() + " " + at.getY() + " " + at.getZ() + " with " + jobs.size() + " bots");
         grow(w);
         markDirty();
@@ -92,19 +92,34 @@ public final class Town extends WorldSavedData {
     /** Lays out the plots the town has grown to by today: one at the start, one more every townDaysPerHouse days. */
     public void grow(World w) {
         int want = (int) Math.min(MAX_PLOTS, 1 + (day(w) - foundedDay) / Math.max(1, BotConfig.townDaysPerHouse));
-        while (plots.size() < want) {
-            Plot p = plotAt(w, plots.size());
+        int slot = plots.isEmpty() ? 0 : plots.get(plots.size() - 1).slot + 1;
+        while (plots.size() < want && slot < MAX_SLOTS) {
+            // the next slot up the street with flat, dry ground under the whole building (else the one after)
+            Plot p = plotAt(w, slot++, plots.isEmpty() ? "hut" : "house");
+            if (!flat(w, p)) continue;
             plots.add(p);
             note(w, "planned a " + p.kind + " (plot " + plots.size() + ")");
         }
     }
 
-    static final int MAX_PLOTS = 12;
+    static final int MAX_PLOTS = 12, MAX_SLOTS = 24;
 
-    /** Plot i: east side for even, west for odd, rows 10 blocks apart up the street; the first is a hut, then houses. */
-    Plot plotAt(World w, int i) {
+    /** Flat enough to build on: the ground under every block of the plan within one block of the door's, no water or lava. */
+    static boolean flat(World w, Plot p) {
+        com.mrmcclean.tekkitbots.plan.Blueprint plan = com.mrmcclean.tekkitbots.plan.Blueprint.of(p.kind, 0);
+        for (int[] b : plan.blocks) {
+            if (b[1] != 0) continue;
+            int[] q = com.mrmcclean.tekkitbots.plan.Blueprint.place(b, p.origin.getX(), p.origin.getY(), p.origin.getZ(), p.facing);
+            BlockPos top = w.getTopSolidOrLiquidBlock(new BlockPos(q[0], 0, q[2]));
+            if (Math.abs(top.getY() - p.origin.getY()) > 1 || w.getBlockState(top.down()).getMaterial().isLiquid() || w.getBlockState(top).getMaterial().isLiquid()) return false;
+        }
+        return true;
+    }
+
+    /** Slot i: east side for even, west for odd, rows 10 blocks apart up the street. */
+    Plot plotAt(World w, int i, String kind) {
         Plot p = new Plot();
-        p.kind = i == 0 ? "hut" : "house";
+        p.kind = kind; p.slot = i;
         int half = p.kind.equals("hut") ? 2 : 3;
         int rowZ = center.getZ() - 6 - (i / 2) * 10;
         boolean east = i % 2 == 0;
@@ -114,6 +129,18 @@ public final class Town extends WorldSavedData {
         if (east) { p.facing = 3; p.origin = new BlockPos(doorX, y, rowZ - half); }  // looking east: right is south
         else { p.facing = 1; p.origin = new BlockPos(doorX, y, rowZ + half); }       // looking west: right is north
         return p;
+    }
+
+    /** A town's own blocks (its buildings, paths, chest and field) inside its area: no bot breaks them (the builder clears only plain ground). */
+    public static boolean protects(World w, BlockPos p) {
+        if (!BotConfig.towns || BotManager.INSTANCE.server() == null) return false;
+        Town t = get();
+        if (!t.active || t.dim != w.provider.getDimension()) return false;
+        int dx = p.getX() - t.center.getX(), dz = p.getZ() - t.center.getZ();
+        if (Math.abs(dx) > 12 || dz > 14 || dz < -10 * (MAX_SLOTS / 2) - 10) return false;
+        net.minecraft.block.Block b = w.getBlockState(p).getBlock();
+        return b == net.minecraft.init.Blocks.COBBLESTONE || b instanceof net.minecraft.block.BlockPlanks || b instanceof net.minecraft.block.BlockLog
+                || b instanceof net.minecraft.block.BlockChest || b == net.minecraft.init.Blocks.FARMLAND || b instanceof net.minecraft.block.BlockDoor || b == net.minecraft.init.Blocks.TORCH;
     }
 
     public BlockPos chest() { return center; }

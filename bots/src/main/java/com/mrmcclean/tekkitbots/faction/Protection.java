@@ -36,6 +36,7 @@ public final class Protection {
         if (!BotConfig.allowBreak || !b.perm("break")) return false;
         World w = b.entity.world;
         if (w.getBlockState(p).getBlock() == Blocks.BEDROCK) return false;
+        if (com.mrmcclean.tekkitbots.town.Town.protects(w, p)) { b.lastDenied = "it's part of the town"; return false; }
         if (!claimAllows(b.uuid, w.provider.getDimension(), p)) {
             Factions.Faction f = Factions.get().claimAt(w.provider.getDimension(), p.getX() >> 4, p.getZ() >> 4);
             b.lastDenied = "it's in " + (f == null ? "a claim" : f.name + "'s claim");

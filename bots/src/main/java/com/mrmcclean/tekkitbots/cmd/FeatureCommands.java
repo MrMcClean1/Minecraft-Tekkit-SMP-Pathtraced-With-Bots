@@ -43,8 +43,8 @@ final class FeatureCommands {
         switch (sub) {
             case "town": town(server, s, how, a, admin); return;
             case "progress": com.mrmcclean.tekkitbots.progress.ProgressRun.command(server, s, how, a, admin); return;
-            case "doctor": CommandBot.msg(s, "Machine diagnosis is not built yet (see HANDOFF.md)."); return;
-            default: CommandBot.msg(s, "Voice chat is not built yet: it needs a Whisper model and a TTS voice downloaded first (see HANDOFF.md)."); return;
+            case "doctor": CommandBot.msg(s, "Machine help is on: look at a machine and ask a bot \"why isn't this working?\""); return;
+            default: CommandBot.msg(s, com.mrmcclean.tekkitbots.voice.Voice.describe(server.getDataDirectory())); return;
         }
     }
 

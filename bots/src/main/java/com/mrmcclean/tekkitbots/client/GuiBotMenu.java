@@ -114,6 +114,10 @@ public class GuiBotMenu extends GuiScreen {
                 b.add(new String[]{"Roll back 10 min", "/bot rollback %s 10"}); b.add(new String[]{"Status", "/bot status %s"}); b.add(new String[]{"Model status", "/bot model"});
                 // the AI model off frees its graphics memory for the path tracer (singleplayer: the model runs on this PC)
                 b.add(new String[]{"AI model off", "/bot model off"}); b.add(new String[]{"AI model on", "/bot model on"});
+                // optional features (off by default): bot towns and the progression run
+                b.add(new String[]{"Towns on", "/bot town on"}); b.add(new String[]{"Found town here", "/bot town start"}); b.add(new String[]{"Town status", "/bot town"});
+                b.add(new String[]{"Progress run on", "/bot progress on"}); b.add(new String[]{"Start run", "/bot progress start %s"}); b.add(new String[]{"Run summary", "/bot progress"});
+                b.add(new String[]{"Machine help on", "/bot doctor on"}); b.add(new String[]{"Machine help off", "/bot doctor off"}); b.add(new String[]{"Towns off", "/bot town off"});
             }
         }
         for (int i = 0; i < b.size(); i++) {
