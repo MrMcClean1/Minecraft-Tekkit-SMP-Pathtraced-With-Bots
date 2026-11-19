@@ -326,6 +326,9 @@ public final class Bot {
         // 54: a standing chore a player set
         if (task == null || task.priority < 54) { Task c = choreTask(now); if (c != null) { setTask(c, 54); return; } }
 
+        // 55: its job in a bot town (town.Town, off unless BotConfig.towns)
+        if (task == null) { Task tj = com.mrmcclean.tekkitbots.town.TownJobs.next(this, now); if (tj != null) { setTask(tj, 55); return; } }
+
         // 52: what the model picked (plan.ModelPlanner); asked in the background when there's time
         if (task == null || task.priority < 50) com.mrmcclean.tekkitbots.plan.ModelPlanner.maybeAsk(this, now, task == null);
         if (plan != null) {

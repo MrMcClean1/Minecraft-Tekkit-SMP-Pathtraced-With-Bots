@@ -126,6 +126,27 @@ public final class BotConfig {
     public static int rollbackEntries = 50000;
     public static int claimsPerMember = 16;
 
+    // optional features, each off until switched on (config, /bot <feature> on, or the bot menu)
+    public static boolean towns = false;           // bots with jobs grow a village around a centre (/bot town start)
+    public static int townDaysPerHouse = 1;        // in-game days between new plots
+    public static boolean progressRun = false;     // one bot plays the quest book on its own and logs a speedrun
+    public static boolean machineDoctor = false;   // "why isn't my machine working?": a bot checks the machine you look at
+    public static boolean voiceChat = false;       // talk to the bot you look at (Whisper in, a TTS voice out)
+    public static String voiceWhisper = "whisper.cpp", voiceWhisperModel = "ggml-base.en.bin", voiceTts = "piper", voiceTtsModel = "en_US-lessac-medium.onnx";
+    public static String voiceKey = "V";
+
+    /** Saves a feature switch to the config file (the /bot command and the bot menu use it). */
+    public static void setFeature(String key, boolean on) {
+        switch (key) {
+            case "towns": towns = on; break;
+            case "progressRun": progressRun = on; break;
+            case "machineDoctor": machineDoctor = on; break;
+            case "voiceChat": voiceChat = on; break;
+            default: return;
+        }
+        if (cfg != null) { cfg.get("features", key, on).set(on); cfg.save(); }
+    }
+
     public static void load(File file) {
         cfg = new Configuration(file);
         cfg.load();
@@ -251,6 +272,18 @@ public final class BotConfig {
         othersMachines = cfg.getString("othersMachines", p, othersMachines, "Bots use furnaces and machines other players placed: never, team or anyone.", new String[]{"never", "team", "anyone"});
         rollbackEntries = cfg.getInt("rollbackEntries", p, rollbackEntries, 1000, 1000000, "Bot block changes kept for /bot rollback.");
         claimsPerMember = cfg.getInt("claimsPerMember", p, claimsPerMember, 1, 1000, "Chunks a faction may claim per member.");
+        String f = "features";
+        cfg.setCategoryComment(f, "Optional features, all off until switched on here, with /bot <town|progress|doctor|voice> on, or in the bot menu (H, Team & admin).");
+        towns = cfg.getBoolean("towns", f, towns, "Bot towns: /bot town start founds one where you stand; bots get jobs (builder, farmer, miner, guard, trader) and grow a village over in-game days.");
+        townDaysPerHouse = cfg.getInt("townDaysPerHouse", f, townDaysPerHouse, 1, 100, "In-game days between new building plots in a bot town.");
+        progressRun = cfg.getBoolean("progressRun", f, progressRun, "Unattended progression: /bot progress start <name> plays the quest book from punching trees toward the rocket and logs each step with times (tekkitbots-speedrun.log); /bot progress shows the summary.");
+        machineDoctor = cfg.getBoolean("machineDoctor", f, machineDoctor, "Ask a bot \"why isn't my machine working?\" while looking at a machine: it checks power, input, output, fuel and pipes and answers in plain words.");
+        voiceChat = cfg.getBoolean("voiceChat", f, voiceChat, "Voice chat with the bot you look at: hold the voice key to speak (local Whisper speech to text), bots answer with a local TTS voice. Needs the models below in .minecraft/tekkitbots-voice.");
+        voiceWhisper = cfg.getString("voiceWhisper", f, voiceWhisper, "Speech to text program in tekkitbots-voice (whisper.cpp's whisper-cli.exe).");
+        voiceWhisperModel = cfg.getString("voiceWhisperModel", f, voiceWhisperModel, "Whisper model file in tekkitbots-voice.");
+        voiceTts = cfg.getString("voiceTts", f, voiceTts, "Text to speech program in tekkitbots-voice (piper.exe), or \"windows\" for the voice built into Windows.");
+        voiceTtsModel = cfg.getString("voiceTtsModel", f, voiceTtsModel, "Voice model file for piper in tekkitbots-voice.");
+        voiceKey = cfg.getString("voiceKey", f, voiceKey, "Hold this key to talk (a key name like V).");
         if (cfg.hasChanged()) cfg.save();
     }
 

@@ -75,6 +75,10 @@ public class CommandBot extends CommandBase {
             case "machines":
                 msg(s, com.mrmcclean.tekkitbots.MachineLoader.INSTANCE.describe(server));
                 return;
+            case "town": case "progress": case "doctor": case "voice":
+                // the optional features (each off by default): FeatureCommands
+                FeatureCommands.run(server, s, sub, a, admin(server, s));
+                return;
             case "cancel": case "skip": {
                 Bot b = bot(a, 1);
                 String q = b.focusQuest;
