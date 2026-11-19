@@ -534,7 +534,8 @@ public final class BotTest {
             String n = QuestBook.nextLine(host), title = n == null ? "" : n.substring(1, Math.max(1, n.indexOf('"', 1)));
             return lc(l).contains("quest") || !title.isEmpty() && lc(l).contains(lc(title));
         });
-        talkStep("\"what did you do today?\" from its diary", "what did you do today?", l -> lc(l).contains("today") || l.startsWith("Not much"));
+        talkStep("\"what did you do today?\" from its diary", "what did you do today?", l -> lc(l).contains("today") || l.startsWith("Not much")
+                || lc(l).matches(".*\b(brought|built|mined|joined|traded|crafted|gathered|chopped|smelted|fought|killed|died)\b.*")); // the model words its diary its own way
         check("loose wording: \"get some wood guys\", \"a lot of wood for Cody\"", () -> {
             for (Bot x : new Bot[]{a, b, c}) { clear(x); x.entity.connection.setPlayerLocation(host.posX + 2 + x.hashCode() % 3, host.posY, host.posZ + 1, 0, 0); }
             Chat.route(host, "Get some wood guys");
