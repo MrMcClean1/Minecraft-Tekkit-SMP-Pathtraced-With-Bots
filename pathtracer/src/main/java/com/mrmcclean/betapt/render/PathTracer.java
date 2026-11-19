@@ -218,6 +218,8 @@ public final class PathTracer {
     private int skyForTonemap; // the sky/fog layer tonemap.comp blends in: this frame's (0), or photo mode's average
     /** This frame adds a sample to photo mode's picture. */
     private boolean photoFrame;
+    private boolean photoLast, photoVk;
+    private int photoSettle;
     private int rrGuidesProgram, rrNormal, rrSpecular, rrW, rrH, rrOut, rrOutW, rrOutH;
     /** RTX Dynamic Vibrance: NVIDIA's AI filter for vibrance and saturation on the finished picture (Vulkan tracer only). */
     public boolean deepDvc = false;
@@ -963,13 +965,20 @@ public final class PathTracer {
             rrThisFrame = upscaler == UPSCALER_DLSS && rayReconstruction && !rrFailed && rrGuidesProgram != 0 && useFsr && vkActive && VkBridge.rrReady();
             denoiseAndCompose(cam, now, groupsX, groupsY);
             skyForTonemap = 0;
-            if (photoFrame) photoAccumulate(photoSample, groupsX, groupsY);
+            if (photoFrame) {
+                // the first frames after photo mode starts (the tracer may restart at native size and get its chunks
+                // again), after the Vulkan tracer comes or goes, and while it is still being sent chunks: not counted
+                if (!photoLast || vkActive != photoVk || vkActive && VkBridge.chunksSent > 0) photoSettle = 20;
+                if (photoSettle > 0) { photoSettle--; photoSample = 1; PhotoMode.count = 1; }
+                photoAccumulate(photoSample, groupsX, groupsY);
+            }
+            photoLast = photoFrame; photoVk = vkActive;
 
             // 2. adapt exposure to the scene
             GL20.glUseProgram(exposureProgram);
             bindTexture(1, GL11.GL_TEXTURE_2D, hdr);
             GL30.glBindBufferBase(GL43.GL_SHADER_STORAGE_BUFFER, 6, exposureBuffer);
-            uni1f(exposureProgram, "uDeltaTime", snapExposure ? 100f : (float) Math.min(0.1, frameMs / 1000.0));
+            uni1f(exposureProgram, "uDeltaTime", snapExposure || photoFrame ? 100f : (float) Math.min(0.1, frameMs / 1000.0));
             // Nights: Dark scales the whole exposure down as the sun sets (not where there's no day: Nether, Twilight Forest)
             float night = 1f - Math.max(0f, Math.min(1f, sunDir[1] * 2f + 0.5f));
             float dim = darkNights && mc.world != null && !mc.world.provider.isNether() && fxDayCycle(mc) ? 1f - 0.4f * night : 1f;

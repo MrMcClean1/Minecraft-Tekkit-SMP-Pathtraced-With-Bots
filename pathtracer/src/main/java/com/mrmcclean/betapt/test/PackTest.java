@@ -248,6 +248,7 @@ public final class PackTest {
         if (state == 2) {
             if (mc.currentScreen != null && !(mc.currentScreen instanceof com.mrmcclean.betapt.gui.PathTracerOptionsScreen)
                     && !(mc.currentScreen instanceof com.mrmcclean.betapt.gui.EffectsScreen)
+                    && !(mc.currentScreen instanceof com.mrmcclean.betapt.gui.PhotoScreen)
                     && !(mc.currentScreen instanceof net.minecraft.client.gui.GuiVideoSettings)
                     && !(mc.currentScreen instanceof net.minecraft.client.gui.GuiOptions)) mc.displayGuiScreen(null); // the menus part opens these itself
             if (locked && mc.player != null) {
@@ -475,6 +476,7 @@ public final class PackTest {
         if (only.isEmpty() || only.contains("sky")) sky(mc);
         if (only.isEmpty() || only.contains("power")) power(mc);
         if (only.isEmpty() || only.contains("cables")) cables(mc);
+        if (only.isEmpty() || only.contains("photo")) photo(mc);
         if (only.isEmpty() || only.contains("dims")) dimensions(mc);
         step(() -> {
             if (net.minecraftforge.fml.common.Loader.isModLoaded("distanthorizons"))
@@ -1710,6 +1712,148 @@ public final class PackTest {
             check(specks * 1000 < Math.max(1, sky) * 2, "no dark specks in the sky", specks + " dark pixels where Minecraft shows sky or cloud (sky-diff.png: red)");
             mc.gameSettings.clouds = 0;
         }));
+    }
+
+    // ---- photo mode: stills added up from many samples, depth of field, the shot's own time of day
+
+    private void photo(Minecraft mc) {
+        final int x0 = 2300, z0 = 0;
+        final File[] shots = new File[6];
+        final double[] noise64 = new double[1];
+        final Object[] kept = new Object[4];
+        step(() -> {
+            line("");
+            line("== Photo mode");
+            command("time set 6000");
+            server(w -> {
+                for (int x = x0 - 6; x <= x0 + 6; x++) for (int z = z0 - 2; z <= z0 + 30; z++) for (int y = 4; y < 10; y++) set(w, new BlockPos(x, y, z), net.minecraft.init.Blocks.AIR.getDefaultState());
+                for (int y = 4; y < 7; y++) {
+                    set(w, new BlockPos(x0 - 1, y, z0 + 3), net.minecraft.init.Blocks.BRICK_BLOCK.getDefaultState());      // near: out of focus
+                    set(w, new BlockPos(x0, y, z0 + 10), net.minecraft.init.Blocks.STONEBRICK.getDefaultState());        // where the crosshair is
+                    set(w, new BlockPos(x0 + 2, y, z0 + 25), net.minecraft.init.Blocks.LOG.getDefaultState());           // far
+                }
+                set(w, new BlockPos(x0, 7, z0 + 10), net.minecraft.init.Blocks.GLOWSTONE.getDefaultState());
+            });
+            lock(x0 + 0.5, 4.0, z0 + 0.5, 0f, 0f);
+            kept[0] = com.mrmcclean.betapt.render.PhotoMode.samples; kept[1] = com.mrmcclean.betapt.render.PhotoMode.aperture;
+            kept[2] = com.mrmcclean.betapt.render.PhotoMode.sunTime; kept[3] = com.mrmcclean.betapt.render.PhotoMode.enabled;
+            wait(60);
+        });
+        step(() -> {
+            com.mrmcclean.betapt.render.PhotoMode.enabled = true;
+            com.mrmcclean.betapt.render.PhotoMode.samples = 64;
+            com.mrmcclean.betapt.render.PhotoMode.aperture = 0f;
+            com.mrmcclean.betapt.render.PhotoMode.sunTime = -1;
+            File before = com.mrmcclean.betapt.render.PhotoMode.lastSaved;
+            mc.displayGuiScreen(new com.mrmcclean.betapt.gui.PhotoScreen());
+            check(com.mrmcclean.betapt.render.PhotoMode.active(), "photo mode opens", "");
+            float f = com.mrmcclean.betapt.render.PhotoMode.focus;
+            check(f > 8.5f && f < 10.5f, "focus on what the crosshair hits", String.format(Locale.ROOT, "%.2f blocks (the pillar's face is 9.5 away)", f));
+            waitUntil(() -> com.mrmcclean.betapt.render.PhotoMode.lastSaved != before, 20 * 120);
+        });
+        step(() -> {
+            shots[0] = photoShot(shots, 0, "first still");
+            com.mrmcclean.betapt.render.PhotoMode.restart(); // the same picture again, from new random samples
+            waitUntil(() -> com.mrmcclean.betapt.render.PhotoMode.lastSaved != shots[0], 20 * 120);
+        });
+        step(() -> {
+            photoShot(shots, 1, "second still");
+            BufferedImage a = readPng(shots[0]), b = readPng(shots[1]);
+            if (a == null || b == null) { fail("photo stills to compare", "missing"); return; }
+            check(a.getWidth() == mc.displayWidth && a.getHeight() == mc.displayHeight, "photo at the window's full size", a.getWidth() + "x" + a.getHeight());
+            double lum = meanLum(a);
+            check(lum > 0.08, "photo shows the scene", String.format(Locale.ROOT, "mean brightness %.2f", lum));
+            // two stills of 64 samples each, from different random numbers, against two of 4 samples: the noise left
+            // (and the grass texture's shimmer between random sub-pixel spots) should fall about as 1 / sqrt(samples)
+            noise64[0] = meanDiff(a, b, 0, 0, a.getWidth(), a.getHeight());
+            com.mrmcclean.betapt.render.PhotoMode.samples = 4;
+            com.mrmcclean.betapt.render.PhotoMode.restart();
+            waitUntil(() -> com.mrmcclean.betapt.render.PhotoMode.lastSaved != shots[1], 20 * 60);
+        });
+        step(() -> {
+            shots[4] = com.mrmcclean.betapt.render.PhotoMode.lastSaved;
+            com.mrmcclean.betapt.render.PhotoMode.restart();
+            waitUntil(() -> com.mrmcclean.betapt.render.PhotoMode.lastSaved != shots[4], 20 * 60);
+        });
+        step(() -> {
+            shots[5] = com.mrmcclean.betapt.render.PhotoMode.lastSaved;
+            BufferedImage e = readPng(shots[4]), f = readPng(shots[5]);
+            double d4 = e == null || f == null ? 0 : meanDiff(e, f, 0, 0, e.getWidth(), e.getHeight());
+            check(d4 > 0 && noise64[0] < d4 / 2.5, "photo adds up to a noise-free still",
+                    String.format(Locale.ROOT, "difference between two stills: %.4f at 64 samples, %.4f at 4 samples", noise64[0], d4));
+            com.mrmcclean.betapt.render.PhotoMode.samples = 64;
+            com.mrmcclean.betapt.render.PhotoMode.aperture = 0.2f;
+            com.mrmcclean.betapt.render.PhotoMode.restart();
+            waitUntil(() -> com.mrmcclean.betapt.render.PhotoMode.lastSaved != shots[5], 20 * 120);
+        });
+        step(() -> {
+            photoShot(shots, 2, "still with depth of field");
+            BufferedImage a = readPng(shots[0]), c = readPng(shots[2]);
+            if (a == null || c == null) { fail("depth of field", "missing still"); return; }
+            int w = a.getWidth(), h = a.getHeight(), r = Math.max(4, h / 40);
+            double centre = meanDiff(a, c, w / 2 - r, h / 2 - r, w / 2 + r, h / 2 + r), whole = meanDiff(a, c, 0, 0, w, h);
+            check(centre < 0.04 && whole > centre * 1.5, "depth of field: the focused pillar stays sharp, the rest blurs",
+                    String.format(Locale.ROOT, "difference to the sharp still: centre %.4f, whole picture %.4f", centre, whole));
+            com.mrmcclean.betapt.render.PhotoMode.sunTime = 12500;
+            com.mrmcclean.betapt.render.PhotoMode.timeOverride = 12500;
+            waitUntil(() -> com.mrmcclean.betapt.render.PhotoMode.lastSaved != shots[2], 20 * 120);
+        });
+        step(() -> {
+            photoShot(shots, 3, "still at sunset");
+            long t = mc.world.getWorldTime();
+            check(t == 12500, "photo holds its own time of day", "world time " + t + " during the shot");
+            BufferedImage a = readPng(shots[2]), d = readPng(shots[3]);
+            if (a != null && d != null) {
+                double diff = meanDiff(a, d, 0, 0, a.getWidth(), a.getHeight());
+                check(diff > 0.02, "the sun setting changes the still", String.format(Locale.ROOT, "mean difference %.4f", diff));
+            }
+            mc.displayGuiScreen(null);
+            wait(5);
+        });
+        step(() -> {
+            check(!com.mrmcclean.betapt.render.PhotoMode.active(), "photo mode closes", "");
+            // the client's clock runs on by itself between the server's time packets: within a few seconds of 6000
+            check(Math.abs(mc.world.getWorldTime() - 6000) < 100, "the world's time comes back after the photo", "world time " + mc.world.getWorldTime());
+            com.mrmcclean.betapt.render.PhotoMode.samples = (Integer) kept[0];
+            com.mrmcclean.betapt.render.PhotoMode.aperture = (Float) kept[1];
+            com.mrmcclean.betapt.render.PhotoMode.sunTime = (Integer) kept[2];
+            com.mrmcclean.betapt.render.PhotoMode.enabled = (Boolean) kept[3];
+            com.mrmcclean.betapt.config.PtSettings.save();
+            locked = false;
+        });
+    }
+
+    /** The still photo mode just saved: copied into the report folder, its name in the report. */
+    private File photoShot(File[] shots, int i, String what) {
+        File f = com.mrmcclean.betapt.render.PhotoMode.lastSaved;
+        shots[i] = f;
+        if (f == null || !f.isFile()) { fail("photo " + what + " saved", f == null ? "nothing saved in time" : f + " missing"); return f; }
+        pass("photo " + what + " saved", f.getName() + ", " + com.mrmcclean.betapt.render.PhotoMode.status);
+        try { java.nio.file.Files.copy(f.toPath(), new File(dir, "photo-" + (i + 1) + ".png").toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING); } catch (Exception ignored) {}
+        return f;
+    }
+
+    private static BufferedImage readPng(File f) {
+        try { return f == null ? null : ImageIO.read(f); } catch (Exception e) { return null; }
+    }
+
+    private static double meanLum(BufferedImage img) {
+        double s = 0; int n = 0;
+        for (int y = 0; y < img.getHeight(); y += 4) for (int x = 0; x < img.getWidth(); x += 4) { s += lum(average(img, x, y, 0)); n++; }
+        return s / Math.max(1, n);
+    }
+
+    /** Mean difference per channel (0..1) between two pictures of the same size, in a rectangle. */
+    private static double meanDiff(BufferedImage a, BufferedImage b, int x0, int y0, int x1, int y1) {
+        if (a.getWidth() != b.getWidth() || a.getHeight() != b.getHeight()) return 1;
+        double s = 0; long n = 0;
+        for (int y = Math.max(0, y0); y < Math.min(a.getHeight(), y1); y++)
+            for (int x = Math.max(0, x0); x < Math.min(a.getWidth(), x1); x++) {
+                int p = a.getRGB(x, y), q = b.getRGB(x, y);
+                s += Math.abs((p >> 16 & 255) - (q >> 16 & 255)) + Math.abs((p >> 8 & 255) - (q >> 8 & 255)) + Math.abs((p & 255) - (q & 255));
+                n += 3;
+            }
+        return s / 255.0 / Math.max(1, n);
     }
 
     private static boolean cloudy(double[] c) {
