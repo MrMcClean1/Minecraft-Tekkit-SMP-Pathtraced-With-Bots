@@ -68,7 +68,7 @@ public final class TownJobs {
                 return new Stint(new Construct.Farm(t.field()), 20 * 90, "farming the town field");
             case MINER:
                 if (b.body.count(COBBLE) >= 64 || b.body.count(s -> s.getItem() == Items.COAL) >= 16) return new Deposit(t, surplusOf(job));
-                return new Stint(new Obtain(Want.of(new ItemStack(Blocks.COBBLESTONE)), b.body.count(COBBLE) + 32), 20 * 120, "quarrying for the town");
+                return quarry(b, t, 32, 20 * 120, "quarrying for the town");
             case GUARD:
                 if (night) return new Patrol(t);
                 return b.body.feet().distanceSq(t.center) > 6 * 6 ? new Basic.GoTo(t.center.add(0, 0, -2), 3, false, 400) : new Basic.Wait(200, "keeping watch over the town");
@@ -92,13 +92,13 @@ public final class TownJobs {
         if (path != null) {
             if (b.body.count(COBBLE) < 8) {
                 if (Market.count(w, t, COBBLE) > 0) return new Withdraw(t, COBBLE, 64);
-                return new Obtain(Want.of(new ItemStack(Blocks.COBBLESTONE)), 24);
+                return quarry(b, t, 24, 20 * 120, "quarrying stone for the path");
             }
             return new LayPath(t, path);
         }
         // nothing to build: help the miner keep the market stocked (the job with the most use just now)
         if (b.body.count(COBBLE) >= 64) return new Deposit(t, COBBLE);
-        if (Market.count(w, t, COBBLE) < 128) return new Stint(new Obtain(Want.of(new ItemStack(Blocks.COBBLESTONE)), b.body.count(COBBLE) + 32), 20 * 90, "quarrying until the town needs another building");
+        if (Market.count(w, t, COBBLE) < 128) return quarry(b, t, 32, 20 * 90, "quarrying until the town needs another building");
         return new Basic.Wait(400, "waiting for the town to need another building");
     }
 
@@ -129,6 +129,13 @@ public final class TownJobs {
     }
 
     static final Map<UUID, Long> pitched = new HashMap<>();
+
+    /** Stone for the town, from the quarry 32 blocks east of the centre (never under the town itself). */
+    static Task quarry(Bot b, Town t, int n, int ticks, String what) {
+        BlockPos q = b.entity.world.getTopSolidOrLiquidBlock(t.center.add(32, 0, 0));
+        if (b.body.feet().distanceSq(q) > 8 * 8) return new Basic.GoTo(q, 4, true, 20 * 90);
+        return new Stint(new Obtain(Want.of(new ItemStack(Blocks.COBBLESTONE)), b.body.count(COBBLE) + n), ticks, what);
+    }
 
     // ------------------------------------------------------------------ the market chest
 
@@ -264,7 +271,7 @@ public final class TownJobs {
 
     /** Cobblestone path: the street from the centre to the plot's row, then across to its door. */
     public static final class LayPath extends Task {
-        final Town t; final Town.Plot p; final List<BlockPos> cells = new ArrayList<>(); int i; BlockPos cur;
+        final Town t; final Town.Plot p; final List<BlockPos> cells = new ArrayList<>(); int i, tries, placeTries; BlockPos cur;
         LayPath(Town t, Town.Plot p) {
             this.t = t; this.p = p;
             int x0 = t.center.getX(), z0 = t.center.getZ(), dz = Integer.signum(p.door.getZ() - z0);
@@ -283,14 +290,24 @@ public final class TownJobs {
                 Block bl = w.getBlockState(top).getBlock();
                 boolean hole = w.isAirBlock(top);
                 if (!hole && (bl == Blocks.COBBLESTONE || bl == Blocks.GRAVEL || !(bl == Blocks.GRASS || bl == Blocks.DIRT || bl == Blocks.SAND) || !Protection.canBotBreak(b, top))) { i++; cur = null; continue; }
-                if (!b.body.canReach(top)) { if (b.nav.moveNear(top, false) == Navigator.Status.FAILED) { i++; cur = null; } return Status.RUNNING; }
+                // a square it can't get to after a while (in a wall, under water): leave it
+                if (!b.body.canReach(top)) { if (b.nav.moveNear(top, false) == Navigator.Status.FAILED && ++tries > 100) { i++; cur = null; tries = 0; } return Status.RUNNING; }
+                tries = 0;
+                // never on the square it's working on (in the hole, nothing can be put there): back onto the last one done
+                BlockPos feet = b.body.feet();
+                if (feet.getX() == top.getX() && feet.getZ() == top.getZ()) {
+                    BlockPos back = i == 0 ? t.center.add(1, 0, -1) : cells.get(i - 1);
+                    b.nav.moveTo(w.getTopSolidOrLiquidBlock(back), 0.4, false);
+                    return Status.RUNNING;
+                }
                 b.nav.stop();
                 if (b.body.count(COBBLE) == 0) return fail("out of cobblestone for the path");
                 // swap the ground block: dig it, then put cobblestone in the hole
                 if (age % 4 != 0) return Status.RUNNING;
                 if (!hole) return start(new Basic.Mine(top));
                 b.body.place(top, COBBLE);
-                i++; cur = null;
+                // on to the next square once it's really there (a few tries, then leave it)
+                if (!w.isAirBlock(top) || ++placeTries > 20) { i++; cur = null; placeTries = 0; }
                 return Status.RUNNING;
             }
             p.path = true;
