@@ -492,6 +492,7 @@ public final class BotTest {
         townSteps();
         progressSteps();
         doctorSteps();
+        voiceSteps();
 
         section("Quest book for players");
         check("the book", () -> {
@@ -927,6 +928,47 @@ public final class BotTest {
             BotConfig.machineDoctor = doctorWas;
             clear(a);
         }, () -> true, 1, null);
+    }
+
+    // ------------------------------------------------------------------ optional feature: voice chat
+
+    private static java.util.concurrent.CompletableFuture<String> voiceJob;
+    private static long voiceMs;
+    private static File voiceWav;
+
+    /** A bot's line through the speech engines and back (no microphone or speakers: files only, off the server thread). */
+    private static void voiceSteps() {
+        section("Voice (optional feature)");
+        File gd = server.getDataDirectory();
+        step("a bot's line becomes speech", () -> {
+            voiceWav = new File(com.mrmcclean.tekkitbots.voice.Voice.dir(gd), "test-said.wav");
+            long t0 = System.nanoTime();
+            voiceJob = java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+                boolean ok = com.mrmcclean.tekkitbots.voice.Voice.synthesize(gd, "The iron is in the chest by the furnace.", a.name, voiceWav);
+                voiceMs = (System.nanoTime() - t0) / 1_000_000;
+                return ok ? "ok" : "no";
+            });
+        }, () -> voiceJob.isDone() && "ok".equals(voiceJob.getNow("")), 20 * 60,
+                () -> com.mrmcclean.tekkitbots.voice.Voice.ttsEngine(com.mrmcclean.tekkitbots.voice.Voice.dir(gd)) + ", " + voiceMs + " ms, " + (voiceWav == null ? 0 : voiceWav.length()) + " bytes");
+        step("the speech back into words", () -> {
+            long t0 = System.nanoTime();
+            voiceJob = java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+                String t = com.mrmcclean.tekkitbots.voice.Voice.transcribe(gd, voiceWav);
+                voiceMs = (System.nanoTime() - t0) / 1_000_000;
+                return t;
+            });
+        }, () -> voiceJob.isDone() && lc(voiceJob.getNow("")).contains("iron") && lc(voiceJob.getNow("")).contains("furnace"), 20 * 60,
+                () -> com.mrmcclean.tekkitbots.voice.Voice.sttEngine(com.mrmcclean.tekkitbots.voice.Voice.dir(gd)) + ", " + voiceMs + " ms: \"" + (voiceJob == null ? "" : voiceJob.getNow("(still working)")) + "\"");
+        check("the downloaded engines are the ones used", () -> {
+            File d = com.mrmcclean.tekkitbots.voice.Voice.dir(gd);
+            return com.mrmcclean.tekkitbots.voice.Voice.sttEngine(d).equals("whisper") && com.mrmcclean.tekkitbots.voice.Voice.ttsEngine(d).equals("piper");
+        }, () -> com.mrmcclean.tekkitbots.voice.Voice.describe(gd));
+        check("a bot's chat line is picked out, a player's isn't", () -> {
+            List<String> names = Arrays.asList(a.name, b.name);
+            String[] mine = com.mrmcclean.tekkitbots.voice.Voice.botLine("<" + a.name + "> On my way.", names);
+            return mine != null && mine[0].equals(a.name) && mine[1].equals("On my way.") && com.mrmcclean.tekkitbots.voice.Voice.botLine("<" + host.getName() + "> hello", names) == null;
+        }, () -> "");
+        step("", () -> { if (voiceWav != null) voiceWav.delete(); }, () -> true, 1, null);
     }
 
     private static int farmed() {

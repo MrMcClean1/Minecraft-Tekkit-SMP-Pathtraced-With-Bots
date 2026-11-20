@@ -83,6 +83,7 @@ public final class ProgressRun {
             log("SKIP", e.getKey() + ": " + e.getValue());
         }
         b.orders.clear();
+        b.plan = null;
         if (b.task != null) { b.task.stop(b); b.task = null; }
         b.setQuestsOff(0);
         b.questsPaused = false;
@@ -140,6 +141,9 @@ public final class ProgressRun {
         lastSecond = sec;
         Bot b = BotManager.INSTANCE.byName(botName);
         if (b == null || b.entity == null) return;
+        // the run follows the quest book: the model's own picks (priority 52, above quests) wait until it's over
+        b.plan = null;
+        if (b.task != null && b.task.priority == 52) { b.task.stop(b); b.task = null; }
         int total = 0;
         for (QuestBook.Quest q : QuestBook.byId.values()) {
             if (!q.usable) continue;
