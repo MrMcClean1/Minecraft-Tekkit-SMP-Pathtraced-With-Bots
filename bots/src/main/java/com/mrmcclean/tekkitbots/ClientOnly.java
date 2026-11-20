@@ -6,5 +6,6 @@ final class ClientOnly {
     static void install() {
         com.mrmcclean.tekkitbots.test.BotTestClient.install();
         com.mrmcclean.tekkitbots.client.QuestClient.install();
+        if (BotConfig.voiceChat) com.mrmcclean.tekkitbots.voice.VoiceClient.install(); // optional, off by default
     }
 }
