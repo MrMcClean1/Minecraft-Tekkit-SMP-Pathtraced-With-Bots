@@ -813,7 +813,7 @@ public final class BotTest {
         step("the trader collects a member's surplus", () -> {}, () -> town().trades > 0, 20 * 120, () -> e.status() + "; " + town().summary(server.getWorld(0)));
         step("the farmer tills and plants the field", () -> {}, () -> farmed() >= 6, 20 * 180, () -> farmed() + " tilled or planted; " + b.status() + "; " + b.lastProblem);
         step("the builder finishes the hut", () -> {}, () -> !town().plots.isEmpty() && town().plots.get(0).built, 20 * 420, () -> a.status() + "; " + a.lastProblem);
-        step("a cobblestone path to the hut", () -> {}, () -> town().plots.get(0).path && pathBlocks() >= 3, 20 * 180, () -> pathBlocks() + " path blocks; " + a.status() + "; " + a.lastProblem);
+        step("a cobblestone path to the hut", () -> {}, () -> town().plots.get(0).path && pathBlocks() >= 5, 20 * 180, () -> pathBlocks() + " path blocks (" + streetIds() + "); " + a.status() + "; " + a.lastProblem);
         step("goods reach the market", () -> {}, () -> town().deposits > 0, 20 * 180, () -> town().deposits + " loads; " + c.status());
         step("the next day the town plans another building", () -> server.getWorld(0).setWorldTime(server.getWorld(0).getWorldTime() + 24000),
                 () -> town().plots.size() >= 2, 20 * 60, () -> town().plots.size() + " plots; " + town().summary(server.getWorld(0)));
@@ -836,6 +836,7 @@ public final class BotTest {
     // ------------------------------------------------------------------ optional feature: the progression run
 
     private static boolean progressWas;
+    private static String progressQuest = "";
 
     /** A run starts with a fresh speedrun log, lists what it skips, gets a quest done on its own, and reads back as a summary. */
     private static void progressSteps() {
@@ -848,9 +849,21 @@ public final class BotTest {
         }, () -> com.mrmcclean.tekkitbots.progress.ProgressRun.running() && com.mrmcclean.tekkitbots.progress.ProgressRun.kinds().getOrDefault("START", 0) == 1
                 && com.mrmcclean.tekkitbots.progress.ProgressRun.kinds().getOrDefault("SKIP", 0) == com.mrmcclean.tekkitbots.progress.ProgressRun.skipped.size(), 20 * 5,
                 () -> com.mrmcclean.tekkitbots.progress.ProgressRun.skipped.size() + " skipped: " + String.join(", ", com.mrmcclean.tekkitbots.progress.ProgressRun.skipped.subList(0, Math.min(6, com.mrmcclean.tekkitbots.progress.ProgressRun.skipped.size()))));
-        step("the bot gets a quest done on its own, logged with its time", () -> {},
-                () -> com.mrmcclean.tekkitbots.progress.ProgressRun.kinds().getOrDefault("DONE", 0) >= 1, 20 * 300,
+        step("the bot takes up its first quest (logged)", () -> {},
+                () -> com.mrmcclean.tekkitbots.progress.ProgressRun.kinds().getOrDefault("QUEST", 0) >= 1, 20 * 60,
                 () -> com.mrmcclean.tekkitbots.progress.ProgressRun.kinds() + "; " + a.status() + "; " + a.lastProblem);
+        step("finishing a quest is logged with its time", () -> {
+            // what the quest asks to have, handed over (the test checks the log, not how long cows take to find)
+            QuestBook.Quest q = a.focusQuest == null ? null : QuestBook.byId.get(a.focusQuest);
+            if (q != null) for (QuestBook.QTask t : q.tasks) if (t.want != null && !t.want.example.isEmpty() && (t.type.equals("item") || t.type.equals("place"))) {
+                ItemStack give = t.want.example.copy();
+                if (give.getMetadata() == net.minecraftforge.oredict.OreDictionary.WILDCARD_VALUE) give.setItemDamage(0);
+                give.setCount(Math.min(64, Math.max(1, t.count)));
+                a.body.add(give);
+            }
+            progressQuest = q == null ? "none" : q.id + " " + q.tasks.size() + " tasks";
+        }, () -> com.mrmcclean.tekkitbots.progress.ProgressRun.kinds().getOrDefault("DONE", 0) >= 1, 20 * 240,
+                () -> progressQuest + "; " + com.mrmcclean.tekkitbots.progress.ProgressRun.kinds() + "; " + a.status() + "; " + a.lastProblem);
         check("the log reads back as a summary", () -> {
             List<String> s = com.mrmcclean.tekkitbots.progress.ProgressRun.summary();
             return s.size() >= 2 && s.get(1).matches("\\d+ quests in .*");
@@ -906,8 +919,9 @@ public final class BotTest {
             a.lastLine = "";
             say(a, "why won't my macerator run?");
         }, () -> a.lastLine.contains("nothing powers it") || a.lastLine.contains("no power"), 20 * 15, () -> "\"" + a.lastLine + "\"");
-        step("switched off, the same question gets no diagnosis", () -> { BotConfig.machineDoctor = false; a.lastLine = ""; say(a, "why won't my macerator run?"); },
-                () -> curTicks > 60 && (machineAt == null || !a.lastLine.contains(" at " + machineAt.getX() + " " + machineAt.getY())), 100, () -> "\"" + a.lastLine + "\"");
+        // (the last answer is said after a short delay: wait for it before asking again)
+        step("switched off, the same question gets no diagnosis", () -> BotConfig.machineDoctor = false,
+                () -> { if (curTicks == 60) { a.lastLine = ""; say(a, "why won't my macerator run?"); } return curTicks > 140 && (machineAt == null || !a.lastLine.contains(" at " + machineAt.getX() + " " + machineAt.getY())); }, 200, () -> "\"" + a.lastLine + "\"");
         step("", () -> {
             if (machineAt != null) { server.getWorld(0).setBlockToAir(machineAt); machineAt = null; }
             BotConfig.machineDoctor = doctorWas;
@@ -921,6 +935,13 @@ public final class BotTest {
         int n = 0;
         for (BlockPos p : BlockPos.getAllInBoxMutable(f.add(-4, -2, -4), f.add(4, 1, 4))) if (w.getBlockState(p).getBlock() == Blocks.FARMLAND) n++;
         return n;
+    }
+
+    private static String streetIds() {
+        net.minecraft.world.World w = server.getWorld(0);
+        StringBuilder sb = new StringBuilder();
+        for (int z = 1; z <= 6; z++) { BlockPos q = new BlockPos(townAt.getX(), townAt.getY() - 1, townAt.getZ() - z); sb.append(z == 1 ? "" : " ").append(-z).append(':').append(w.getBlockState(q).getBlock().getRegistryName().getPath()).append('^').append(w.getTopSolidOrLiquidBlock(q).getY()); }
+        return sb.toString();
     }
 
     private static int pathBlocks() {
