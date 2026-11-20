@@ -25,8 +25,23 @@ public final class Voice {
 
     public static File dir(File gameDir) { File d = new File(gameDir, "tekkitbots-voice"); d.mkdirs(); return d; }
 
-    static boolean whisperThere(File d) { return new File(d, BotConfig.voiceWhisper).isFile() && new File(d, BotConfig.voiceWhisperModel).isFile(); }
-    static boolean piperThere(File d) { return new File(d, BotConfig.voicePiper).isFile() && new File(d, BotConfig.voiceTtsModel).isFile(); }
+    /** A program or model in the voice folder, or in its whisper/ or piper/ subfolder (as the releases unpack). */
+    static File find(File d, String name) {
+        for (String sub : new String[]{"", "whisper", "piper"}) { File f = new File(sub.isEmpty() ? d : new File(d, sub), name); if (f.isFile()) return f; }
+        return new File(d, name);
+    }
+    static boolean whisperThere(File d) { return find(d, BotConfig.voiceWhisper).isFile() && find(d, BotConfig.voiceWhisperModel).isFile(); }
+    static boolean piperThere(File d) { return find(d, BotConfig.voicePiper).isFile() && find(d, BotConfig.voiceTtsModel).isFile(); }
+
+    /** Speakers in the Piper voice (its .onnx.json says), else the config's number. */
+    static int speakers(File d) {
+        try {
+            String j = new String(java.nio.file.Files.readAllBytes(find(d, BotConfig.voiceTtsModel + ".json").toPath()), StandardCharsets.UTF_8);
+            Matcher m = Pattern.compile("\"num_speakers\"\\s*:\\s*(\\d+)").matcher(j);
+            if (m.find()) return Integer.parseInt(m.group(1));
+        } catch (Throwable ignored) {}
+        return BotConfig.voicePiperSpeakers;
+    }
     static boolean windows() { return System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win"); }
 
     public static String sttEngine(File d) {
@@ -58,7 +73,7 @@ public final class Voice {
         File d = dir(gameDir);
         switch (sttEngine(d)) {
             case "whisper": {
-                String out = run(Arrays.asList(new File(d, BotConfig.voiceWhisper).getPath(), "-m", new File(d, BotConfig.voiceWhisperModel).getPath(),
+                String out = run(Arrays.asList(find(d, BotConfig.voiceWhisper).getPath(), "-m", find(d, BotConfig.voiceWhisperModel).getPath(),
                         "-f", wav.getPath(), "-nt", "-np", "-l", "en"), null, 60);
                 return clean(out);
             }
@@ -84,8 +99,8 @@ public final class Voice {
         out.delete();
         switch (ttsEngine(d)) {
             case "piper": {
-                List<String> cmd = new ArrayList<>(Arrays.asList(new File(d, BotConfig.voicePiper).getPath(), "-m", new File(d, BotConfig.voiceTtsModel).getPath(), "-f", out.getPath()));
-                int speakers = BotConfig.voicePiperSpeakers;
+                List<String> cmd = new ArrayList<>(Arrays.asList(find(d, BotConfig.voicePiper).getPath(), "-m", find(d, BotConfig.voiceTtsModel).getPath(), "-f", out.getPath()));
+                int speakers = speakers(d);
                 if (speakers > 1) { cmd.add("-s"); cmd.add(String.valueOf(Math.abs(who.hashCode()) % speakers)); }
                 run(cmd, text, 60);
                 break;
