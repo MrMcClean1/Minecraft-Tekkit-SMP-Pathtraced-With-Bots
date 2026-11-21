@@ -391,7 +391,8 @@ public final class Chat {
             boolean yesterday = has(t, "yesterday");
             String facts = b.talk.summary(yesterday);
             if (facts.isEmpty()) { v.say(yesterday ? "Not much, that I remember." : "Not much yet today."); return; }
-            ModelChat.phrase(b, from, text, (yesterday ? "Yesterday you: " : "Today you: ") + facts, (yesterday ? "Yesterday I " : "Today I ") + facts + ".");
+            // the model's wording must keep the first thing done (else the plain list): it wandered off into chat about nothing
+            ModelChat.phrase(b, from, text, (yesterday ? "Yesterday you: " : "Today you: ") + facts, (yesterday ? "Yesterday I " : "Today I ") + facts + ".", facts.split("[,;]")[0]);
             return;
         }
         String about = Talk.howToQuestion(t.trim());

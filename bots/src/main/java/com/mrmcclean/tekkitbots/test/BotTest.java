@@ -99,6 +99,9 @@ public final class BotTest {
     }
 
     private static void tickInner() {
+        // the test world only (a throwaway): real players are kept fed while the test runs; harm is turned away in TekkitBots.onAttack
+        if (running && server != null && System.getProperty("tekkitbots.test.world") != null)
+            for (EntityPlayerMP p : server.getPlayerList().getPlayers()) if (!BotManager.INSTANCE.isBot(p) && p.getFoodStats().getFoodLevel() < 20) p.getFoodStats().addStats(20, 20f);
         if (!armed || server == null) return;
         if (!running) {
             List<EntityPlayerMP> h = BotManager.INSTANCE.humans();
@@ -240,7 +243,7 @@ public final class BotTest {
         section("Chat with players");
         step("\"follow me\"", () -> { clear(a); host.connection.setPlayerLocation(host.posX + 8, surface(host.world, host.getPosition().add(8, 0, 0)).getY(), host.posZ, 0, 0); say(a, "follow me"); },
                 () -> { if (a.orders.isEmpty()) say(a, "follow me"); return !a.orders.isEmpty() && a.orders.peek().kind == Bot.Order.Kind.FOLLOW && a.entity.getDistance(host) < 5; }, 20 * 90, () -> "distance " + (int) a.entity.getDistance(host));
-        step("\"bring me 3 cobblestone\"", () -> { clearInv(host); say(a, "stop"); say(a, "bring me 3 cobblestone"); },
+        step("\"bring me 3 cobblestone\"", () -> { clearInv(host); a.entity.getFoodStats().addStats(20, 20f); /* fed: after the walks and the work steps hunger came before the order */ say(a, "stop"); say(a, "bring me 3 cobblestone"); },
                 () -> count(host, Want.of(new ItemStack(Blocks.COBBLESTONE))) >= 3, 20 * 240, () -> a.status() + "; " + a.lastProblem);
         step("\"join my team\"", () -> { say(a, "join my team"); say(b, "join my team"); },
                 () -> Factions.get().sameSide(host.getUniqueID(), a.uuid) && Factions.get().sameSide(host.getUniqueID(), b.uuid), 40,
@@ -392,7 +395,7 @@ public final class BotTest {
                 b.body.add(new ItemStack(Items.DIAMOND));
                 b.body.add(new ItemStack(Blocks.YELLOW_FLOWER, 10));
                 b.body.add(new ItemStack(Items.WATER_BUCKET));
-                b.body.add(new ItemStack(Items.IRON_SHOVEL));
+                b.body.add(new ItemStack(Items.IRON_SHOVEL)); b.body.add(new ItemStack(Blocks.DIRT, 4)); // to mend the rim if the digging takes a bit of it
                 b.setTask(new Travel(twilight, "test"), 95);
             }, () -> { if (b.dim() == 0 && !(b.task instanceof Travel) && (b.task == null || b.task.priority < 90)) b.setTask(new Travel(twilight, "test"), 95); return b.dim() == twilight; }, 20 * 240, () -> b.status() + "; " + b.lastProblem);
             step("back from the Twilight Forest", () -> { if (b.dim() == twilight) b.setTask(new Travel(0, "test"), 95); },
@@ -547,7 +550,7 @@ public final class BotTest {
             return lc(l).contains("quest") || !title.isEmpty() && lc(l).contains(lc(title));
         });
         talkStep("\"what did you do today?\" from its diary", "what did you do today?", l -> lc(l).contains("today") || l.startsWith("Not much")
-                || lc(l).matches(".*\b(brought|built|mined|joined|traded|crafted|gathered|chopped|smelted|fought|killed|died)\b.*")); // the model words its diary its own way
+                || lc(l).matches(".*\\b(brought|built|mined|joined|traded|crafted|gathered|chopped|smelted|fought|killed|died|finished|went|made|got|found|helped|planted)\\b.*")); // the model words its diary its own way ("\\b" is a word boundary; "\b" was a backspace, so this never matched)
         check("loose wording: \"get some wood guys\", \"a lot of wood for Cody\"", () -> {
             for (Bot x : new Bot[]{a, b, c}) { clear(x); x.entity.connection.setPlayerLocation(host.posX + 2 + x.hashCode() % 3, host.posY, host.posZ + 1, 0, 0); }
             Chat.route(host, "Get some wood guys");
@@ -808,7 +811,7 @@ public final class BotTest {
                 for (int k = 0; k < 12; k++) w.setBlockState(new BlockPos(s.getX() + x, y + k, s.getZ() + z), Blocks.AIR.getDefaultState(), 2);
             }
             townAt = new BlockPos(s.getX(), y, s.getZ());
-            for (Bot x : new Bot[]{a, b, c, d, e}) { clear(x); x.questsPaused = true; x.entity.connection.setPlayerLocation(townAt.getX() + 0.5 + x.rand.nextInt(5) - 2, y, townAt.getZ() + 2.5, 0, 0); }
+            for (Bot x : new Bot[]{a, b, c, d, e}) { clear(x); x.lastDeath = null; /* a death in an earlier section had the farmer off for its things the whole time */ x.questsPaused = true; x.entity.connection.setPlayerLocation(townAt.getX() + 0.5 + x.rand.nextInt(5) - 2, y, townAt.getZ() + 2.5, 0, 0); }
             host.connection.setPlayerLocation(townAt.getX() + 0.5, y, townAt.getZ() + 4.5, 0, 0);
             town().found(w, townAt, Arrays.asList(a, b, c, d, e));
             // a start, as if they'd worked a while: the builder's blocks and chest, the farmer's hoe and seeds, the miner's pick and a load
