@@ -84,6 +84,14 @@ public final class Pathfinder {
     /** Looks at up to n more nodes; true once finished (result() is the path, possibly partial, or null). */
     public boolean step(int n) {
         if (result != null) return true;
+        long t = System.nanoTime();
+        try { return search(n); } finally { Region.nanos += System.nanoTime() - t; }
+    }
+
+    /** True if this search goes to a region route's waypoint rather than the target itself. */
+    public boolean waypoint;
+
+    private boolean search(int n) {
         while (n-- > 0) {
             Node cur = open.poll();
             if (cur == null) { finish(best, false); return true; }
@@ -101,6 +109,7 @@ public final class Pathfinder {
         Path p = new Path();
         p.complete = complete;
         p.searched = expanded;
+        Region.plans++; Region.nodes += expanded; if (!complete) Region.partial++;
         LinkedList<Node> chain = new LinkedList<>();
         for (Node x = end; x != null && x.parent != null; x = x.parent) chain.addFirst(x);
         for (Node x : chain) { p.points.add(x.pos); p.moves.add(x.move); }

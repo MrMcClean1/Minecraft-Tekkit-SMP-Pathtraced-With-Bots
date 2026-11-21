@@ -215,8 +215,15 @@ public final class BotTest {
         }, () -> plannerDetail);
 
         section("Getting about and working");
-        step("walk 20 blocks", () -> { goal = surface(a.entity.world, a.entity.getPosition().add(20, 0, 6)); a.setTask(new Basic.GoTo(goal, 2.5), 95); },
-                () -> { keep(a, () -> new Basic.GoTo(goal, 2.5)); return a.body.feet().distanceSq(goal) < 16; }, 20 * 90, () -> a.status());
+        step("walk 20 blocks", () -> { com.mrmcclean.tekkitbots.nav.Region.resetStats(); goal = surface(a.entity.world, a.entity.getPosition().add(20, 0, 6)); a.setTask(new Basic.GoTo(goal, 2.5), 95); },
+                () -> { keep(a, () -> new Basic.GoTo(goal, 2.5)); return a.body.feet().distanceSq(goal) < 16; }, 20 * 90, () -> a.status() + "; " + com.mrmcclean.tekkitbots.nav.Region.stats());
+        // a long walk (a region route plans it), back, and out again (the path is remembered)
+        step("walk 80 blocks over open country", () -> { com.mrmcclean.tekkitbots.nav.Region.resetStats(); far0 = a.body.feet(); far1 = surface(a.entity.world, a.entity.getPosition().add(70, 0, -40)); goal = far1; a.setTask(new Basic.GoTo(goal, 2.5), 95); },
+                () -> { keep(a, () -> new Basic.GoTo(goal, 2.5)); return a.body.feet().distanceSq(goal) < 16; }, 20 * 150, () -> a.status() + "; " + com.mrmcclean.tekkitbots.nav.Region.stats());
+        step("walk 80 blocks back", () -> { com.mrmcclean.tekkitbots.nav.Region.resetStats(); goal = far0; a.setTask(new Basic.GoTo(goal, 2.5), 95); },
+                () -> { keep(a, () -> new Basic.GoTo(goal, 2.5)); return a.body.feet().distanceSq(goal) < 16; }, 20 * 150, () -> a.status() + "; " + com.mrmcclean.tekkitbots.nav.Region.stats());
+        step("walk 80 blocks out again", () -> { com.mrmcclean.tekkitbots.nav.Region.resetStats(); a.entity.getFoodStats().addStats(20, 20f); goal = far1; /* fed: 240 blocks of walking left it hungry, and food came before the next orders */ a.setTask(new Basic.GoTo(goal, 2.5), 95); },
+                () -> { keep(a, () -> new Basic.GoTo(goal, 2.5)); return a.body.feet().distanceSq(goal) < 16; }, 20 * 150, () -> a.status() + "; " + com.mrmcclean.tekkitbots.nav.Region.stats());
         step("chop 6 logs", () -> { clear(a); a.setTask(new Obtain(Want.ore("logWood"), 6), 95); },
                 () -> { keep(a, () -> new Obtain(Want.ore("logWood"), 6)); return a.body.count(Want.ore("logWood")) >= 6; }, 20 * 300, () -> a.status() + "; " + a.lastProblem);
         step("craft a wooden pickaxe", () -> a.setTask(new Obtain(Want.of(Items.WOODEN_PICKAXE), 1), 95),
@@ -1015,7 +1022,7 @@ public final class BotTest {
     public static java.util.function.Supplier<int[]> clientMenuShown;
     public static java.util.function.Consumer<File> clientScreenshot;
     public static Runnable clientClose;
-    private static BlockPos goal, rb;
+    private static BlockPos goal, rb, far0, far1;
     private static int said, saidLines, coalBefore, rbLog, rbUndone;
     private static EntityZombie zombie;
     private static EntityPlayerMP died;
