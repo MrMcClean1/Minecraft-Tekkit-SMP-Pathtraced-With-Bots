@@ -20,6 +20,7 @@ import argparse, collections, copy, hashlib, json, os, random, sys, uuid
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import regionfile as rf
+import modmap as mm
 
 DATA_VERSION = 1343  # Minecraft 1.12.2
 
@@ -72,13 +73,18 @@ def block_pos_long(x, y, z):
 
 
 class Converter:
-    def __init__(self, template, usercache=None):
+    def __init__(self, template, usercache=None, ic2cfg=None):
         self.tname, self.tmpl = rf.read_gzip_nbt(template)
         reg = self.tmpl[1]['FML'][1]['Registries'][1]
         self.item_names = {}
         for e in reg['minecraft:items'][1]['ids'][1][1]:
             self.item_names.setdefault(e['V'][1], e['K'][1])
-        self.block_ids = {e['V'][1] for e in reg['minecraft:blocks'][1]['ids'][1][1]}
+        self.item_ids = {e['K'][1] for e in reg['minecraft:items'][1]['ids'][1][1]}
+        self.block_by_name = {e['K'][1]: e['V'][1] for e in reg['minecraft:blocks'][1]['ids'][1][1]}
+        self.block_ids = set(self.block_by_name.values())
+        self.ic2_blocks, self.ic2_items = mm.read_ic2_cfg(ic2cfg) if ic2cfg else ({v: k for k, v in mm.IC2_BLOCK_DEFAULTS.items()}, {})
+        self.facing_at = {}
+        self.entity_ids = {e['K'][1] for e in reg['minecraft:entities'][1]['ids'][1][1]} if 'minecraft:entities' in reg else set()
         self.users = {}
         if usercache and os.path.isfile(usercache):
             for u in json.load(open(usercache, encoding='utf8')):
@@ -98,13 +104,22 @@ class Converter:
 
     # ------------------------------------------------------------------ items
     def item(self, it, keep_slot=True):
-        """Old item compound {id short, Count, Damage, Slot?} -> 1.12, or None if unknown."""
-        old = it['id'][1]
-        name = self.item_names.get(old)
-        if name is None or (old < 256 and old > MAX_OLD_BLOCK) or old in BLOCK_FIX:
-            self.report['items dropped (unknown id %d)' % old] += 1
-            return None
-        out = {'id': T(8, name), 'Count': T(1, it['Count'][1]), 'Damage': T(2, it.get('Damage', (2, 0))[1])}
+        """Old item compound {id short (or StationAPI's stationapi:id name), Count, Damage, Slot?} -> 1.12, or None."""
+        damage = it.get('Damage', (2, 0))[1]
+        if 'stationapi:id' in it:
+            sname = it['stationapi:id'][1]
+            got = self.station_item(sname, damage, it.get('Count', (1, 1))[1])
+            if got is None:
+                self.report[('item', 'dropped', sname)] += it.get('Count', (1, 1))[1]
+                return None
+            name, damage = got
+        else:
+            old = it['id'][1]
+            name = self.item_names.get(old)
+            if name is None or (old < 256 and old > MAX_OLD_BLOCK) or old in BLOCK_FIX:
+                self.report[('item', 'dropped', 'id %d' % old)] += 1
+                return None
+        out = {'id': T(8, name), 'Count': T(1, it['Count'][1]), 'Damage': T(2, damage)}
         if keep_slot and 'Slot' in it:
             out['Slot'] = T(1, it['Slot'][1])
         return out
@@ -118,14 +133,41 @@ class Converter:
         return lst(10, out)
 
     # ------------------------------------------------------------------ tile entities
+    def station_item(self, sname, damage, it_count=1):
+        """A StationAPI item name -> (1.12 name, damage), or None."""
+        if sname in mm.STATION_ITEM_NUM:
+            n = self.item_names.get(mm.STATION_ITEM_NUM[sname])
+            return (n, damage) if n else None
+        if sname.startswith('mod_IC2:') and sname[8:].isdigit():
+            num = int(sname[8:])
+            key = self.ic2_items.get(num) or self.ic2_blocks.get(num)
+            to = mm.IC2_ITEMS.get(key) or mm.IC2_BLOCKS.get(key)
+            if to is None:
+                return None
+            name, meta = to
+            if isinstance(meta, dict):
+                meta = meta.get(damage)
+                if meta is None:
+                    return None
+            self.report[('item', 'mapped', '%s (%s) -> %s:%d' % (sname, key, name, meta))] += it_count
+            return (name, meta) if name in self.item_ids else None
+        to = mm.STATION_MOD_ITEMS.get(sname)
+        if to and to[0] in self.item_ids:
+            self.report[('item', 'mapped', '%s -> %s:%d' % (sname, to[0], to[1]))] += it_count
+            return to
+        return None
+
     def tile(self, t):
         old = t['id'][1]
-        new = TE_IDS.get(old)
+        new = TE_IDS.get(old) or {'ironchests:iron_chest': 'minecraft:ironchest.iron'}.get(old)
         if not new:
-            self.report['tile entities dropped (%s)' % old] += 1
+            self.report[('tile entity', 'dropped', old)] += 1
             return None
-        t = dict(t)
+        t = {k: v for k, v in t.items() if k not in ('attachments', 'ManagedTankData', 'ManagedInventoryData', 'Material')}
         t['id'] = T(8, new)
+        if old == 'ironchests:iron_chest':
+            t['facing'] = T(1, self.facing_at.get((t['x'][1], t['y'][1], t['z'][1]), 3))
+            self.report[('tile entity', 'mapped', 'ironchests:iron_chest -> minecraft:ironchest.iron')] += 1
         if 'Items' in t:
             t['Items'] = self.items(t['Items'])
         if old == 'Sign':
@@ -149,8 +191,16 @@ class Converter:
             new = MINECARTS.get(e.get('Type', (3, 0))[1], 'minecart')
         else:
             new = MOBS.get(old)
+        if not new and old.startswith('mocreatures:'):
+            low = old.split(':', 1)[1].lower()
+            low = mm.MOCREATURES.get(low, low)
+            if 'mocreatures:' + low in self.entity_ids:
+                e = dict(e)
+                e['id'] = T(8, 'mocreatures:' + low)
+                self.report[('entity', 'mapped', '%s -> mocreatures:%s' % (old, low))] += 1
+                return e
         if not new:
-            self.report['entities dropped (%s)' % old] += 1
+            self.report[('entity', 'dropped', old)] += 1
             return None
         e = dict(e)
         e['id'] = T(8, 'minecraft:' + new)
@@ -167,12 +217,108 @@ class Converter:
         return e
 
     # ------------------------------------------------------------------ chunks
+    def station_block(self, entry):
+        """A StationAPI palette entry -> (1.12 id, meta or None to keep the stored one), (0, 0) if dropped."""
+        name = entry['Name'][1]
+        key = name
+        if name in mm.STATION_BLOCK_NUM:
+            n = mm.STATION_BLOCK_NUM[name]
+            n = BLOCK_FIX.get(n, n)
+            return (n if n in self.block_ids else 0), None
+        props = {k: v[1] for k, v in entry.get('Properties', (10, {}))[1].items()}
+        to = None
+        if name.startswith('mod_IC2:') and name[8:].isdigit():
+            key = self.ic2_blocks.get(int(name[8:]))
+            to = mm.IC2_BLOCKS.get(key)
+            key = '%s (%s)' % (name, key)
+        else:
+            to = mm.STATION_MOD_BLOCKS.get(name)
+        if to is None or to[0] not in self.block_by_name:
+            return 0, ('dropped', name)
+        meta = to[1]
+        if meta == 'facing':
+            meta = mm.HORIZONTAL_META.get(props.get('facing'), 0)
+        return self.block_by_name[to[0]], ('mapped', key, to[0], meta)
+
     def chunk(self, root, dim):
         L = root[1]['Level'][1]
         cx, cz = L['xPos'][1], L['zPos'][1]
+        if 'stationapi:sections' in L:
+            blocks, data, sky, blk = self.station_columns(L, cx, cz)
+        else:
+            blocks, data, sky, blk = self.old_columns(L)
+        return self.anvil_chunk(L, cx, cz, dim, blocks, data, sky, blk)
+
+    def station_columns(self, L, cx, cz):
+        """StationAPI sections (palette + packed longs, then Beta's metadata and light nibbles, index y<<8|z<<4|x)
+        -> arrays [x][z][y], 128 high, ids as 1.12 numbers."""
+        blocks = np.zeros((16, 16, 128), np.int16)
+        data = np.zeros((16, 16, 128), np.uint8)
+        sky = np.full((16, 16, 128), 15, np.uint8)
+        blk = np.zeros((16, 16, 128), np.uint8)
+
+        def nib(raw):
+            raw = np.frombuffer(bytes(raw), np.uint8)
+            out = np.empty(raw.size * 2, np.uint8)
+            out[0::2] = raw & 15
+            out[1::2] = raw >> 4
+            return out.reshape(16, 16, 16).transpose(2, 1, 0)  # [y][z][x] -> [x][z][y]
+
+        for s in L['stationapi:sections'][1][1]:
+            sy = s['y'][1]
+            if not 0 <= sy < 8:
+                continue
+            ys = slice(sy * 16, sy * 16 + 16)
+            bs = s['block_states'][1]
+            pal = bs['palette'][1][1]
+            ids = np.zeros(len(pal), np.int16)
+            metas = np.full(len(pal), -1, np.int16)
+            for i, e in enumerate(pal):
+                bid, info = self.station_block(e)
+                ids[i] = bid
+                if info and info[0] == 'mapped':
+                    metas[i] = -1 if info[3] is None else info[3]
+                if info:
+                    e['_info'] = info
+            if 'data' in bs and len(pal) > 1:
+                bits = max(4, (len(pal) - 1).bit_length())
+                per = 64 // bits
+                longs = np.array([v & 0xFFFFFFFFFFFFFFFF for v in bs['data'][1]], np.uint64)
+                shifts = (np.arange(per, dtype=np.uint64) * np.uint64(bits))
+                idx = ((longs[:, None] >> shifts[None, :]) & np.uint64((1 << bits) - 1)).reshape(-1)[:4096].astype(np.int64)
+            else:
+                idx = np.zeros(4096, np.int64)
+            idx = idx.reshape(16, 16, 16).transpose(2, 1, 0)  # -> [x][z][y]
+            meta = nib(s['data'][1]) if 'data' in s else np.zeros((16, 16, 16), np.uint8)
+            m = metas[idx]
+            meta = np.where(m >= 0, m, meta).astype(np.uint8)
+            b = ids[idx]
+            blocks[:, :, ys] = b
+            data[:, :, ys] = meta
+            if 'sky_light' in s:
+                sky[:, :, ys] = nib(s['sky_light'][1])
+            if 'block_light' in s:
+                blk[:, :, ys] = nib(s['block_light'][1])
+            # the report, counted per block
+            counts = np.bincount(idx.reshape(-1), minlength=len(pal))
+            for i, e in enumerate(pal):
+                info = e.get('_info')
+                if info and counts[i]:
+                    if info[0] == 'dropped':
+                        self.report[('block', 'dropped', info[1])] += int(counts[i])
+                    else:
+                        self.report[('block', 'mapped', '%s -> %s:%s' % (info[1], info[2], 'kept' if info[3] is None else info[3]))] += int(counts[i])
+                if e['Name'][1] == 'ironchests:iron_chest':
+                    f = mm.FACING_BYTE.get({k: v[1] for k, v in e.get('Properties', (10, {}))[1].items()}.get('facing'), 3)
+                    for x, z, y in zip(*np.nonzero(idx == i)):
+                        self.facing_at[(cx * 16 + int(x), sy * 16 + int(y), cz * 16 + int(z))] = f
+        return blocks, data, sky, blk
+
+    def old_columns(self, L):
         # old layout: index = y + z*128 + x*2048  ->  arrays [x][z][y]
-        blocks = self.lut[np.frombuffer(bytes(L['Blocks'][1]), np.uint8)].reshape(16, 16, 128)
-        changed = int(np.count_nonzero(blocks != np.frombuffer(bytes(L['Blocks'][1]), np.uint8).reshape(16, 16, 128)))
+        raw = np.frombuffer(bytes(L['Blocks'][1]), np.uint8).reshape(16, 16, 128)
+        blocks = self.lut[raw].astype(np.int16)
+        changed = int(np.count_nonzero(blocks != raw))
         if changed:
             self.report['blocks turned to air or fixed'] += changed
 
@@ -185,27 +331,31 @@ class Converter:
             out[1::2] = raw >> 4
             return out.reshape(16, 16, 128)
 
-        data, sky, blk = nib('Data', 0), nib('SkyLight', 15), nib('BlockLight', 0)
+        return blocks, nib('Data', 0), nib('SkyLight', 15), nib('BlockLight', 0)
+
+    def anvil_chunk(self, L, cx, cz, dim, blocks, data, sky, blk):
+        data = data.copy()
         data[blocks == 0] = 0
 
         def pack(a):  # [y][z][x] flat -> nibbles, low first
-            f = a.reshape(-1)
+            f = a.reshape(-1).astype(np.uint8)
             return bytearray((f[0::2] | (f[1::2] << 4)).astype(np.uint8).tobytes())
 
         sections = []
         for sy in range(8):
             sl = slice(sy * 16, sy * 16 + 16)
-            b = blocks[:, :, sl]
-            if not b.any():
+            if not blocks[:, :, sl].any():
                 continue
             tr = lambda a: np.ascontiguousarray(a[:, :, sl].transpose(2, 1, 0))  # -> [y][z][x]
-            sections.append({'Y': T(1, sy), 'Blocks': T(7, bytearray(tr(blocks).tobytes())),
-                             'Data': T(7, pack(tr(data))), 'SkyLight': T(7, pack(tr(sky))),
-                             'BlockLight': T(7, pack(tr(blk)))})
-        if 'HeightMap' in L:
-            hm = list(np.frombuffer(bytes(L['HeightMap'][1]), np.uint8).astype(int))
-        else:
-            hm = [0] * 256
+            b = tr(blocks)
+            s = {'Y': T(1, sy), 'Blocks': T(7, bytearray((b & 255).astype(np.uint8).tobytes())),
+                 'Data': T(7, pack(tr(data))), 'SkyLight': T(7, pack(tr(sky))), 'BlockLight': T(7, pack(tr(blk)))}
+            if (b > 255).any():
+                s['Add'] = T(7, pack((b >> 8) & 15))
+            sections.append(s)
+        solid = blocks != 0  # top non-air block + 1, per column, index z << 4 | x
+        top = np.where(solid.any(axis=2), 128 - np.argmax(solid[:, :, ::-1], axis=2), 0)  # [x][z]
+        hm = [int(v) for v in top.T.reshape(-1)]
         ents = [x for x in (self.entity(e, dim) for e in L.get('Entities', (9, (10, [])))[1][1]) if x]
         tes = [x for x in (self.tile(t) for t in L.get('TileEntities', (9, (10, [])))[1][1]) if x]
         level = {'xPos': T(3, cx), 'zPos': T(3, cz), 'LastUpdate': T(4, L.get('LastUpdate', (4, 0))[1]),
@@ -336,10 +486,25 @@ def main():
     ap.add_argument('--template', required=True, help='a COPY of a Tekkit level.dat (for the Forge id registry)')
     ap.add_argument('--usercache', help="Tekkit's usercache.json, to find the owners' real UUIDs")
     ap.add_argument('--name')
+    ap.add_argument('--ic2cfg', help="the modpack's config/IC2.cfg, for IC2's block and item numbers")
     a = ap.parse_args()
-    rep = Converter(a.template, a.usercache).convert(a.src, a.dst, a.name)
-    for k, v in sorted(rep.items()):
-        print('%-50s %d' % (k, v))
+    rep = Converter(a.template, a.usercache, a.ic2cfg).convert(a.src, a.dst, a.name)
+    print_report(rep)
+
+
+def print_report(rep):
+    plain = sorted((k, v) for k, v in rep.items() if isinstance(k, str))
+    for k, v in plain:
+        print('%-60s %d' % (k, v))
+    for what in ('block', 'item', 'tile entity', 'entity'):
+        for kind in ('mapped', 'dropped'):
+            rows = sorted(((k[2], v) for k, v in rep.items() if isinstance(k, tuple) and k[0] == what and k[1] == kind),
+                          key=lambda r: -r[1])
+            if rows:
+                print()
+                print('%s %s:' % (what, kind))
+                for name, n in rows:
+                    print('  %-70s %s' % (name, n if n else ''))
 
 
 if __name__ == '__main__':
