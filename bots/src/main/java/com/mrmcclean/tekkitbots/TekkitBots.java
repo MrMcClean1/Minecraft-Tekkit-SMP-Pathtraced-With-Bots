@@ -124,6 +124,12 @@ public class TekkitBots {
     @SubscribeEvent
     public void onChat(ServerChatEvent e) { Chat.onChat(e); }
 
+    /** While a bot test runs, real players take no harm (a player died mid-run and the steps after it failed). Nothing is stored. */
+    @SubscribeEvent
+    public void onAttack(net.minecraftforge.event.entity.living.LivingAttackEvent e) {
+        if (e.getEntityLiving() instanceof EntityPlayerMP && com.mrmcclean.tekkitbots.test.BotTest.running() && !BotManager.INSTANCE.isBot((EntityPlayerMP) e.getEntityLiving())) e.setCanceled(true);
+    }
+
     @SubscribeEvent
     public void onHurt(LivingHurtEvent e) {
         if (!(e.getEntityLiving() instanceof EntityPlayerMP)) return;

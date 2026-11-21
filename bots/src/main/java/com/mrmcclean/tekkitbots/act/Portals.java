@@ -50,6 +50,12 @@ public final class Portals {
         if (Math.abs(dx) > 0.15 || Math.abs(dz) > 0.15) b.entity.connection.setPlayerLocation(at.getX() + 0.5, b.entity.posY, at.getZ() + 0.5, b.entity.rotationYaw, b.entity.rotationPitch);
     }
 
+    static boolean isEarthItem(ItemStack s) {
+        if (s.isEmpty()) return false;
+        net.minecraft.block.Block bl = net.minecraft.block.Block.getBlockFromItem(s.getItem());
+        return bl == Blocks.DIRT && s.getMetadata() == 0 || bl == Blocks.GRASS;
+    }
+
     static boolean isPlant(ItemStack s) {
         if (s.isEmpty()) return false;
         net.minecraft.block.Block bl = net.minecraft.block.Block.getBlockFromItem(s.getItem());
@@ -227,7 +233,8 @@ public final class Portals {
                     }
                     step = 1; return Status.RUNNING;
                 case 1: { // water into two opposite corners: the other two fill themselves
-                    if (allSource(w)) { step = 2; return Status.RUNNING; }
+                    { int f = mendRim(b, w); if (f > 0) return Status.RUNNING; if (f < 0) { corner = null; step = 0; waited = 0; return ++searched > 5 ? fail("couldn't mend the rim of the pool") : Status.RUNNING; } }
+                    if (allSource(w)) { step = 2; waited = 0; return Status.RUNNING; } // the planting gets its own count
                     if (age % 10 != 0) return Status.RUNNING;
                     BlockPos p = null;
                     for (BlockPos q : new BlockPos[]{water.get(0), water.get(3), water.get(1), water.get(2)}) if (!isSource(w.getBlockState(q))) { p = q; break; }
@@ -252,9 +259,20 @@ public final class Portals {
                         IBlockState top = w.getBlockState(r.up());
                         Material m = top.getMaterial();
                         if (m == Material.PLANTS || m == Material.VINE || m == Material.LEAVES) continue;
+                        IBlockState under = w.getBlockState(r);
+                        { int f = mendRim(b, w); if (f > 0) return Status.RUNNING; if (f == 0) under = w.getBlockState(r); }
+                        if (!under.getBlock().canSustainPlant(under, w, r, EnumFacing.UP, (net.minecraftforge.common.IPlantable) Blocks.YELLOW_FLOWER) || !top.getBlock().isReplaceable(w, r.up())) {
+                            // this rim can't take a flower and couldn't be mended: somewhere else
+                            com.mrmcclean.tekkitbots.TekkitBots.LOG.info("[{}] pool: no flower on the rim at {} ({} under, {} on top): another spot", b.name, r, under, top);
+                            corner = null; step = 0; waited = 0;
+                            return ++searched > 5 ? fail("couldn't plant round the pool") : Status.RUNNING;
+                        }
                         if (!b.body.place(r.up(), Portals::isPlant)) {
                             if (b.body.count(Portals::isPlant) == 0) return fail("ran out of flowers");
-                            if (++waited > 120) return fail("couldn't plant round the pool");
+                            if (++waited > 120) {
+                                com.mrmcclean.tekkitbots.TekkitBots.LOG.info("[{}] pool: placing a flower at {} keeps failing ({} under, {} on top, holding {})", b.name, r.up(), under, top, b.entity.getHeldItemMainhand());
+                                return fail("couldn't plant round the pool");
+                            }
                         }
                         return Status.RUNNING;
                     }
@@ -288,6 +306,24 @@ public final class Portals {
             if (st == Status.FAILED && s instanceof Basic.Mine) { corner = null; step = 0; return ++searched > 5 ? fail("couldn't dig the pool") : null; }
             if (st == Status.FAILED && !(s instanceof Explore) && !(s instanceof Basic.GoTo)) return super.subFinished(b, s, st);
             return null;
+        }
+
+        /**
+         * Every rim block solid earth again: one dug out while the pool was dug, or flowing water spilled into, gets a
+         * dirt block put back (a flower needs earth under it, and the pool would leak). 1: placing one now (or the water
+         * there is settling), 0: the rim is whole, -1: no dirt to put back.
+         */
+        private int mendRim(Bot b, World w) {
+            for (BlockPos r : rim) {
+                if (earth(w, r)) continue;
+                IBlockState s = w.getBlockState(r);
+                if (!s.getBlock().isReplaceable(w, r) && !Terrain.liquid(s)) continue; // something solid there: leave it (the flower check decides)
+                if (b.body.count(Portals::isEarthItem) == 0) return -1;
+                com.mrmcclean.tekkitbots.TekkitBots.LOG.info("[{}] pool: mending the rim at {} ({})", b.name, r, s);
+                if (!b.body.place(r, Portals::isEarthItem) && ++waited > 60) return -1;
+                return 1;
+            }
+            return 0;
         }
 
         private boolean allSource(World w) { for (BlockPos p : water) if (!isSource(w.getBlockState(p))) return false; return true; }
