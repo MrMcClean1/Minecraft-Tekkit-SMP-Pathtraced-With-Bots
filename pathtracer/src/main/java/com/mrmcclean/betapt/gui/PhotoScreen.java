@@ -58,7 +58,7 @@ public class PhotoScreen extends GuiScreen {
 
     @Override
     protected void actionPerformed(GuiButton b) {
-        if (b.id == 4) PhotoMode.focusFromCrosshair(mc);
+        if (b.id == 4) { PhotoMode.focusFromCrosshair(mc); PhotoMode.wantFocus = true; }
         if (b.id == 5) mc.displayGuiScreen(null);
     }
 
