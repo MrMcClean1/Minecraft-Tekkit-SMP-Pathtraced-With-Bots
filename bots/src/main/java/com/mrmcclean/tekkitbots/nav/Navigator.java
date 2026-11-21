@@ -31,6 +31,10 @@ public final class Navigator {
     private Path path;
     /** The next part of a partial path, searched from its end while the bot walks it. */
     private Pathfinder ahead;
+    /** A search round a block that turned up on the path, to the point repairTo; the rest of the path is kept. */
+    private Pathfinder repair; private int repairTo;
+    /** The path being walked goes to a region route's waypoint (Region), not the target. */
+    private boolean onWaypoint;
     /** Where the last path went (BlockPos.toLong), favoured by the next search for the same target. */
     private java.util.Set<Long> lastKeys;
     private int index;
@@ -49,7 +53,7 @@ public final class Navigator {
     public boolean busy() { return target != null; }
 
     public void stop() {
-        target = null; search = null; path = null; ahead = null; lastKeys = null;
+        target = null; search = null; path = null; ahead = null; repair = null; lastKeys = null;
         if (breaking != null) bot.body.cancelBreaking();
         breaking = null;
         bot.keys.clear();
@@ -79,21 +83,24 @@ public final class Navigator {
         if (t == null) return Status.FAILED;
         if (!t.equals(target) || r != radius || allowDig != dig || reachMode != searchReach) {
             target = t; radius = r; dig = allowDig; searchReach = reachMode;
-            search = null; path = null; ahead = null; repaths = 0; stuckTicks = 0; lastDist = Double.MAX_VALUE; backOff = 0;
+            search = null; path = null; ahead = null; repair = null; repaths = 0; stuckTicks = 0; lastDist = Double.MAX_VALUE; backOff = 0;
         }
         BlockPos feet = body.feet();
+        watch();
         if (arrived(feet, t, r) && p.onGround | p.isInWater()) { bot.keys.clear(); target = null; return Status.ARRIVED; }
         if (path == null) {
             bot.keys.clear();
             if (search == null) {
                 BlockPos start = feet;
                 if (!Terrain.passable(p.world, start)) start = start.up();
+                Path known = searchReach ? null : Region.recall(p.world, start, t);
+                if (known != null) { path = take(known, feet); onWaypoint = false; index = 0; stuckTicks = 0; return follow(feet); }
                 search = newSearch(start, t, r);
                 searchTicks = 0;
             }
             searchTicks++;
             if (!search.step(Math.max(200, BotConfig.pathNodes / 8))) return Status.MOVING;
-            path = take(search.result(), feet);
+            path = taken(search, feet, t);
             search = null;
             if (path == null || path.size() == 0) {
                 lastFailure = "no way there";
@@ -102,15 +109,30 @@ public final class Navigator {
             }
             index = 0; stuckTicks = 0;
         }
+        if (repair != null) {
+            // splice the way round onto the rest of the path (the point of D* Lite: fix the broken part, keep the rest)
+            bot.keys.clear();
+            if (!repair.step(Math.max(200, BotConfig.pathNodes / 8))) return Status.MOVING;
+            Path r2 = repair.result(); repair = null;
+            if (r2 == null || !r2.complete || repairTo >= path.size()) return repath("blocked");
+            Path s = shorten(p.world, feet, r2), j = new Path();
+            j.complete = path.complete; j.searched = r2.searched;
+            j.points.addAll(s.points); j.moves.addAll(s.moves);
+            j.points.addAll(path.points.subList(repairTo + 1, path.size())); j.moves.addAll(path.moves.subList(repairTo + 1, path.size()));
+            if (lastKeys != null) for (BlockPos b : r2.points) lastKeys.add(b.toLong());
+            path = j; index = 0; stuckTicks = 0; lastDist = Double.MAX_VALUE;
+            Region.repairs++;
+            if (path.size() == 0) return Status.MOVING;
+        }
         // a partial path: search the next part from its end while still walking this one
         if (!path.complete && ahead == null && index >= path.size() - 4 && repaths <= 6 && path.end() != null)
             ahead = newSearch(path.end(), t, r);
         if (ahead != null && !ahead.done()) ahead.step(Math.max(100, BotConfig.pathNodes / 16));
         if (index >= path.size()) {
             // partial path ran out: carry on with the part searched ahead, else search on from here, a few times
-            if (++repaths > 6) { lastFailure = "too far"; target = null; ahead = null; return Status.FAILED; }
+            if (!onWaypoint && ++repaths > 6) { lastFailure = "too far"; target = null; ahead = null; return Status.FAILED; }
             if (ahead != null && ahead.done() && ahead.result() != null && ahead.result().size() > 0) {
-                path = take(ahead.result(), feet); ahead = null; index = 0; stuckTicks = 0;
+                path = taken(ahead, feet, t); ahead = null; index = 0; stuckTicks = 0;
                 return follow(feet);
             }
             if (ahead != null && !ahead.done()) { bot.keys.clear(); return Status.MOVING; } // nearly there: let it finish
@@ -132,7 +154,17 @@ public final class Navigator {
             final BlockPos tt = t;
             f = new Pathfinder(p.world, start, x -> eyeDist2(x, tt) <= r2 && !x.equals(tt) && !x.up().equals(tt),
                     x -> Math.max(0, Math.sqrt(eyeDist2(x, tt)) - r) * 4.6, br, place, BotConfig.pathNodes);
-        } else f = Pathfinder.to(p.world, start, t, r, br, place, BotConfig.pathNodes);
+        } else {
+            // a long way: plan the blocks only to a waypoint on a route over the land's 8 by 8 cells (Region)
+            BlockPos way = Region.waypoint(p.world, start, t);
+            if (way != null) {
+                // the waypoint's height is the cell's ground at its middle, a guess: anywhere within 3 across and 4 up or down will do
+                final BlockPos w0 = way;
+                f = new Pathfinder(p.world, start, x -> { double dx = x.getX() - w0.getX(), dz = x.getZ() - w0.getZ(); return dx * dx + dz * dz <= 9 && Math.abs(x.getY() - w0.getY()) <= 4; },
+                        x -> { double dx = x.getX() - w0.getX(), dz = x.getZ() - w0.getZ(); return Math.max(0, Math.sqrt(dx * dx + dz * dz) - 3) * 4.6; }, br, place, BotConfig.pathNodes);
+            } else f = Pathfinder.to(p.world, start, t, r, br, place, BotConfig.pathNodes);
+            f.waypoint = way != null;
+        }
         if (bot.experience.hasDangers()) {
             final int dim = p.world.provider.getDimension();
             final long now = p.world.getTotalWorldTime();
@@ -144,6 +176,16 @@ public final class Navigator {
                 e -> e instanceof net.minecraft.entity.monster.IMob && e.isEntityAlive())) mobs.add(new BlockPos(e));
         if (!mobs.isEmpty()) f.mobs = mobs;
         return f;
+    }
+
+    /** A finished search's path as the bot walks it; a whole path to the target is kept in memory (Region). */
+    private Path taken(Pathfinder f, BlockPos feet, BlockPos t) {
+        Path found = f.result();
+        onWaypoint = f.waypoint;
+        if (found != null && !f.waypoint && !searchReach) Region.remember(bot.entity.world, t, found);
+        Path out = take(found, feet);
+        if (out != null && f.waypoint) out.complete = false; // more to plan from its end
+        return out;
     }
 
     /** A found path as the bot walks it: remembered for favouring, straight runs shortened. */
@@ -217,7 +259,7 @@ public final class Navigator {
         // blocks in the way (a dig step, or the world changed)
         BlockPos block = blocking(feet, next, move);
         if (block != null) {
-            if (!dig || !BotConfig.allowBreak || !Protection.canBotBreak(bot, block) || Terrain.riskyToBreak(p.world, block)) return repath("blocked");
+            if (!dig || !BotConfig.allowBreak || !Protection.canBotBreak(bot, block) || Terrain.riskyToBreak(p.world, block)) return repairAround(feet, "blocked");
             return breakBlock(block);
         }
         if (breaking != null) { body.cancelBreaking(); breaking = null; }
@@ -264,7 +306,7 @@ public final class Navigator {
 
         // arrived at this point?
         double dy = p.posY - next.getY();
-        if (h < 0.35 && dy > -0.5 && dy < 1.0 || feet.equals(next) && h < 0.6) {
+        if (h < 0.35 && dy > -0.5 && dy < 1.0 || feet.equals(next) && h < 0.6 || passed(next, move, h)) {
             index++;
             stuckTicks = 0;
             lastDist = Double.MAX_VALUE;
@@ -287,6 +329,30 @@ public final class Navigator {
         return Status.MOVING;
     }
 
+    /** Past this point already: within a block of it, on a plain step, and nearer the next point than it is. */
+    private boolean passed(BlockPos q, Path.Move move, double h) {
+        if (h > 1 || !plain(move) || index + 1 >= path.size()) return false;
+        BlockPos n = path.points.get(index + 1);
+        if (n.getY() != q.getY()) return false;
+        EntityPlayerMP p = bot.entity;
+        double nx = n.getX() + 0.5 - p.posX, nz = n.getZ() + 0.5 - p.posZ, gx = n.getX() - q.getX(), gz = n.getZ() - q.getZ();
+        return nx * nx + nz * nz < gx * gx + gz * gz;
+    }
+
+    // odd movement, counted for the tests (and logged): turning on the spot, or a long time in the air
+    private float lastYaw; private double turned, spunX, spunZ; private int airTicks, watchTicks;
+    private void watch() {
+        EntityPlayerMP p = bot.entity;
+        turned += Math.abs(MathHelper.wrapDegrees(p.rotationYaw - lastYaw)); lastYaw = p.rotationYaw;
+        if (++watchTicks % 40 == 0) {
+            double moved = Math.sqrt((p.posX - spunX) * (p.posX - spunX) + (p.posZ - spunZ) * (p.posZ - spunZ));
+            if (turned > 540 && moved < 2) { Region.spins++; com.mrmcclean.tekkitbots.TekkitBots.LOG.info("{} odd move: spinning, turned {} degrees in 2 s and moved {} at {}", bot.name, (int) turned, String.format("%.1f", moved), p.getPosition()); }
+            turned = 0; spunX = p.posX; spunZ = p.posZ;
+        }
+        airTicks = p.onGround || p.isInWater() || p.isInLava() || p.isOnLadder() ? 0 : airTicks + 1;
+        if (airTicks == 30) { Region.flights++; com.mrmcclean.tekkitbots.TekkitBots.LOG.info("{} odd move: 1.5 s in the air, going up {} at {} ({})", bot.name, String.format("%.2f", p.motionY), p.getPosition(), describe()); }
+    }
+
     private boolean arrived(BlockPos feet, BlockPos t, double r) {
         return searchReach ? eyeDist2(feet, t) <= r * r : feet.distanceSq(t) <= r * r;
     }
@@ -299,10 +365,16 @@ public final class Navigator {
 
     private void steer(double x, double z, boolean slow) {
         EntityPlayerMP p = bot.entity;
-        float yaw = (float) (MathHelper.atan2(z - p.posZ, x - p.posX) * 180 / Math.PI) - 90f;
+        // turn at most 45 degrees a tick, and on the spot when the point is well off to the side: snapping straight at
+        // a point it had just passed flipped it round and back (spinning), and full speed while turning made circles
+        float want = (float) (MathHelper.atan2(z - p.posZ, x - p.posX) * 180 / Math.PI) - 90f;
+        double hd = Math.sqrt((x - p.posX) * (x - p.posX) + (z - p.posZ) * (z - p.posZ));
+        // right on the point: no turning (the way to it swings round as the bot jitters, which looked like spinning)
+        float yaw = hd < 0.3 ? p.rotationYaw : p.rotationYaw + MathHelper.clamp(MathHelper.wrapDegrees(want - p.rotationYaw), -45f, 45f);
         p.rotationYaw = yaw; p.rotationYawHead = yaw;
         p.rotationPitch = 0;
-        bot.keys.forward = slow ? 0.5f : 1f;
+        float off = Math.abs(MathHelper.wrapDegrees(want - yaw));
+        bot.keys.forward = hd < 0.3 ? 0.3f : off > 75 ? (hd > 1.5 ? 0 : 0.3f) : slow || off > 35 ? 0.5f : 1f;
     }
 
     /** The first block that has to go before this step can be taken, or null. */
@@ -342,9 +414,20 @@ public final class Navigator {
         return Status.MOVING;
     }
 
+    /** A block turned up on the path it may not break: search round it to a few points on, and keep the rest. */
+    private Status repairAround(BlockPos feet, String why) {
+        lastFailure = why;
+        if (++repaths > 8) { target = null; return Status.FAILED; }
+        if (breaking != null) { bot.body.cancelBreaking(); breaking = null; }
+        repairTo = Math.min(path.size() - 1, index + 3);
+        BlockPos start = Terrain.passable(bot.entity.world, feet) ? feet : feet.up();
+        repair = Pathfinder.to(bot.entity.world, start, path.points.get(repairTo), 0.5, null, 0, 1500);
+        return Status.MOVING;
+    }
+
     private Status repath(String why) {
         lastFailure = why;
-        path = null; search = null; ahead = null;
+        path = null; search = null; ahead = null; repair = null;
         if (breaking != null) { bot.body.cancelBreaking(); breaking = null; }
         if (++repaths > 8) { target = null; return Status.FAILED; }
         return Status.MOVING;
