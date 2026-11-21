@@ -34,6 +34,7 @@ public class EffectsScreen extends GuiScreen {
         this.buttonList.add(particles);
         this.buttonList.add(new GuiButton(11, this.width / 2 + 5, top + 120, 150, 20, dhText()));
         this.buttonList.add(new GuiButton(13, this.width / 2 - 155, top + 144, 150, 20, "Photo, time-lapse..."));
+        this.buttonList.add(new GuiButton(14, this.width / 2 + 5, top + 144, 150, 20, machineText()));
         this.buttonList.add(new GuiButton(12, this.width / 2 + 5, top + 168, 150, 20, "NVIDIA RTX..."));
         this.buttonList.add(new GuiButton(200, this.width / 2 - 155, top + 168, 150, 20, "Done"));
     }
@@ -41,6 +42,7 @@ public class EffectsScreen extends GuiScreen {
     private static String dhText() { return "Far terrain (DH): " + ("off".equalsIgnoreCase(com.mrmcclean.betapt.compat.DistantHorizonsBridge.mode) ? "OFF" : "ON"); }
 
     private static String onOff(boolean b) { return b ? "ON" : "OFF"; }
+    private static String machineText() { return "Machine light: " + onOff(com.mrmcclean.betapt.render.ModLights.enabled); }
 
     private static String testText() {
         com.mrmcclean.betapt.config.BetaPTConfig.TestMode m = com.mrmcclean.betapt.config.BetaPTConfig.testMode();
@@ -104,6 +106,7 @@ public class EffectsScreen extends GuiScreen {
             case 11 -> { com.mrmcclean.betapt.compat.DistantHorizonsBridge.mode = "off".equalsIgnoreCase(com.mrmcclean.betapt.compat.DistantHorizonsBridge.mode) ? "far" : "off"; b.displayString = dhText(); return; }
             case 12 -> { this.mc.displayGuiScreen(new RtxScreen(this)); return; }
             case 13 -> { this.mc.displayGuiScreen(new PhotoOptionsScreen(this)); return; }
+            case 14 -> { com.mrmcclean.betapt.render.ModLights.enabled = !com.mrmcclean.betapt.render.ModLights.enabled; com.mrmcclean.betapt.render.ModLights.reset(); b.displayString = machineText(); return; }
             case 200 -> { this.mc.displayGuiScreen(this.parent); return; }
             default -> { return; }
         }

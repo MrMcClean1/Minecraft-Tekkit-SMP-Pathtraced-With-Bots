@@ -249,6 +249,7 @@ public final class PackTest {
             if (mc.currentScreen != null && !(mc.currentScreen instanceof com.mrmcclean.betapt.gui.PathTracerOptionsScreen)
                     && !(mc.currentScreen instanceof com.mrmcclean.betapt.gui.EffectsScreen)
                     && !(mc.currentScreen instanceof com.mrmcclean.betapt.gui.PhotoScreen)
+                    && !(mc.currentScreen instanceof com.mrmcclean.betapt.gui.TimeLapseScreen)
                     && !(mc.currentScreen instanceof net.minecraft.client.gui.GuiVideoSettings)
                     && !(mc.currentScreen instanceof net.minecraft.client.gui.GuiOptions)) mc.displayGuiScreen(null); // the menus part opens these itself
             if (locked && mc.player != null) {
@@ -477,6 +478,8 @@ public final class PackTest {
         if (only.isEmpty() || only.contains("power")) power(mc);
         if (only.isEmpty() || only.contains("cables")) cables(mc);
         if (only.isEmpty() || only.contains("photo")) photo(mc);
+        if (only.isEmpty() || only.contains("timelapse")) timeLapse(mc);
+        if (only.isEmpty() || only.contains("modlight")) machineLight(mc);
         if (only.isEmpty() || only.contains("dims")) dimensions(mc);
         step(() -> {
             if (net.minecraftforge.fml.common.Loader.isModLoaded("distanthorizons"))
@@ -1725,20 +1728,13 @@ public final class PackTest {
             line("");
             line("== Photo mode");
             command("time set 6000");
-            server(w -> {
-                for (int x = x0 - 6; x <= x0 + 6; x++) for (int z = z0 - 2; z <= z0 + 30; z++) for (int y = 4; y < 10; y++) set(w, new BlockPos(x, y, z), net.minecraft.init.Blocks.AIR.getDefaultState());
-                for (int y = 4; y < 7; y++) {
-                    set(w, new BlockPos(x0 - 1, y, z0 + 3), net.minecraft.init.Blocks.BRICK_BLOCK.getDefaultState());      // near: out of focus
-                    set(w, new BlockPos(x0, y, z0 + 10), net.minecraft.init.Blocks.STONEBRICK.getDefaultState());        // where the crosshair is
-                    set(w, new BlockPos(x0 + 2, y, z0 + 25), net.minecraft.init.Blocks.LOG.getDefaultState());           // far
-                }
-                set(w, new BlockPos(x0, 7, z0 + 10), net.minecraft.init.Blocks.GLOWSTONE.getDefaultState());
-            });
+            photoScene(x0, z0);
             lock(x0 + 0.5, 4.0, z0 + 0.5, 0f, 0f);
             kept[0] = com.mrmcclean.betapt.render.PhotoMode.samples; kept[1] = com.mrmcclean.betapt.render.PhotoMode.aperture;
             kept[2] = com.mrmcclean.betapt.render.PhotoMode.sunTime; kept[3] = com.mrmcclean.betapt.render.PhotoMode.enabled;
-            wait(60);
+            waitForPhotoScene(mc, x0, z0);
         });
+        step(() -> wait(120));
         step(() -> {
             com.mrmcclean.betapt.render.PhotoMode.enabled = true;
             com.mrmcclean.betapt.render.PhotoMode.samples = 64;
@@ -1747,12 +1743,12 @@ public final class PackTest {
             File before = com.mrmcclean.betapt.render.PhotoMode.lastSaved;
             mc.displayGuiScreen(new com.mrmcclean.betapt.gui.PhotoScreen());
             check(com.mrmcclean.betapt.render.PhotoMode.active(), "photo mode opens", "");
-            float f = com.mrmcclean.betapt.render.PhotoMode.focus;
-            check(f > 8.5f && f < 10.5f, "focus on what the crosshair hits", String.format(Locale.ROOT, "%.2f blocks (the pillar's face is 9.5 away)", f));
             waitUntil(() -> com.mrmcclean.betapt.render.PhotoMode.lastSaved != before, 20 * 120);
         });
         step(() -> {
             shots[0] = photoShot(shots, 0, "first still");
+            float f = com.mrmcclean.betapt.render.PhotoMode.focus;
+            check(f > 8.5f && f < 10.5f, "focus on what the crosshair hits", String.format(Locale.ROOT, "%.2f blocks (the pillar's face is 9.5 away)", f));
             com.mrmcclean.betapt.render.PhotoMode.restart(); // the same picture again, from new random samples
             waitUntil(() -> com.mrmcclean.betapt.render.PhotoMode.lastSaved != shots[0], 20 * 120);
         });
@@ -1821,6 +1817,225 @@ public final class PackTest {
             com.mrmcclean.betapt.config.PtSettings.save();
             locked = false;
         });
+    }
+
+    /** Three pillars at 3, 10 and 25 blocks (brick, stone brick under glowstone, log) for the photo and time-lapse parts. */
+    private void photoScene(int x0, int z0) {
+        server(w -> {
+            for (int x = x0 - 6; x <= x0 + 6; x++) for (int z = z0 - 2; z <= z0 + 30; z++) for (int y = 4; y < 10; y++) set(w, new BlockPos(x, y, z), net.minecraft.init.Blocks.AIR.getDefaultState());
+            for (int y = 4; y < 7; y++) {
+                set(w, new BlockPos(x0 - 1, y, z0 + 3), net.minecraft.init.Blocks.BRICK_BLOCK.getDefaultState());      // near: out of focus
+                set(w, new BlockPos(x0, y, z0 + 10), net.minecraft.init.Blocks.STONEBRICK.getDefaultState());        // where the crosshair is
+                set(w, new BlockPos(x0 + 2, y, z0 + 25), net.minecraft.init.Blocks.LOG.getDefaultState());           // far
+            }
+            set(w, new BlockPos(x0, 7, z0 + 10), net.minecraft.init.Blocks.GLOWSTONE.getDefaultState());
+        });
+    }
+
+    /** Waits until the scene is on the client: photo mode and time-lapse pause the game, and with it the server sending chunks. */
+    private void waitForPhotoScene(Minecraft mc, int x0, int z0) {
+        waitUntil(() -> mc.world != null && !mc.world.isAirBlock(new BlockPos(x0 + 2, 5, z0 + 25)) && !mc.world.isAirBlock(new BlockPos(x0, 5, z0 + 10)), 20 * 30);
+    }
+
+    // ---- time-lapse: keyframes from noon to midnight past the pillars, a picture per frame, then the MP4
+
+    private void timeLapse(Minecraft mc) {
+        final int x0 = 2300, z0 = 0;
+        final Object[] kept = new Object[6];
+        final List<com.mrmcclean.betapt.render.TimeLapse.Key> keptKeys = new ArrayList<>();
+        final double[] start = new double[3];
+        step(() -> {
+            line("");
+            line("== Time-lapse");
+            command("time set 6000");
+            photoScene(x0, z0);
+            lock(x0 + 0.5, 4.0, z0 - 2.5, 0f, 0f);
+            waitForPhotoScene(mc, x0, z0);
+        });
+        step(() -> wait(120));
+        step(() -> {
+            locked = false; // the recording moves the camera itself
+            com.mrmcclean.betapt.render.TimeLapse.ensureLoaded();
+            keptKeys.addAll(com.mrmcclean.betapt.render.TimeLapse.keys);
+            kept[0] = com.mrmcclean.betapt.render.TimeLapse.enabled; kept[1] = com.mrmcclean.betapt.render.TimeLapse.frames;
+            kept[2] = com.mrmcclean.betapt.render.TimeLapse.video; kept[3] = com.mrmcclean.betapt.render.PhotoMode.samples;
+            kept[4] = com.mrmcclean.betapt.render.PhotoMode.aperture; kept[5] = com.mrmcclean.betapt.render.PhotoMode.sunTime;
+            com.mrmcclean.betapt.render.TimeLapse.enabled = true;
+            com.mrmcclean.betapt.render.TimeLapse.frames = 6;
+            com.mrmcclean.betapt.render.TimeLapse.video = true;
+            com.mrmcclean.betapt.render.PhotoMode.samples = 16;
+            com.mrmcclean.betapt.render.PhotoMode.aperture = 0f;
+            com.mrmcclean.betapt.render.PhotoMode.sunTime = -1;
+            // the keyframes only in memory (the player's own keyframe file is left alone)
+            com.mrmcclean.betapt.render.TimeLapse.keys.clear();
+            com.mrmcclean.betapt.render.TimeLapse.keys.add(new com.mrmcclean.betapt.render.TimeLapse.Key(x0 + 0.5, 4.0, z0 - 2.5, 0f, 0f, 6000));
+            com.mrmcclean.betapt.render.TimeLapse.keys.add(new com.mrmcclean.betapt.render.TimeLapse.Key(x0 + 3.5, 5.0, z0 + 4.5, 20f, 5f, 12000));
+            com.mrmcclean.betapt.render.TimeLapse.keys.add(new com.mrmcclean.betapt.render.TimeLapse.Key(x0 - 1.5, 6.0, z0 + 6.5, -30f, 10f, 18000));
+            start[0] = mc.player.posX; start[1] = mc.player.posY; start[2] = mc.player.posZ;
+            String m = com.mrmcclean.betapt.render.TimeLapse.start(mc);
+            check(com.mrmcclean.betapt.render.TimeLapse.running(), "time-lapse starts", m);
+            waitUntil(() -> !com.mrmcclean.betapt.render.TimeLapse.running(), 20 * 180);
+        });
+        step(() -> {
+            File d = com.mrmcclean.betapt.render.TimeLapse.lastDir;
+            check(!com.mrmcclean.betapt.render.TimeLapse.running(), "time-lapse finishes", com.mrmcclean.betapt.render.TimeLapse.status);
+            int n = 0;
+            double first = -1, last = -1;
+            for (int i = 1; i <= 6; i++) {
+                File f = new File(d, String.format(Locale.ROOT, "frame_%04d.png", i));
+                BufferedImage img = readPng(f);
+                if (img == null) continue;
+                n++;
+                double l = meanLum(img);
+                if (i == 1) first = l;
+                if (i == 6) last = l;
+                try { java.nio.file.Files.copy(f.toPath(), new File(dir, "timelapse-" + i + ".png").toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING); } catch (Exception ignored) {}
+            }
+            check(n == 6, "time-lapse pictures saved, numbered", n + " of 6 in " + (d == null ? "?" : d.getName()));
+            check(first > 0 && last >= 0 && last < first * 0.8, "the time-lapse goes from noon to midnight",
+                    String.format(Locale.ROOT, "mean brightness first %.2f, last %.2f", first, last));
+            double moved = Math.abs(mc.player.posX - start[0]) + Math.abs(mc.player.posY - start[1]) + Math.abs(mc.player.posZ - start[2]);
+            check(moved < 0.01, "the camera is back where it was", String.format(Locale.ROOT, "%.3f blocks off", moved));
+            check(Math.abs(mc.world.getWorldTime() - 6000) < 100, "the world's time comes back after the time-lapse", "world time " + mc.world.getWorldTime());
+            waitUntil(() -> !com.mrmcclean.betapt.render.TimeLapse.encoding, 20 * 90);
+        });
+        step(() -> {
+            File v = com.mrmcclean.betapt.render.TimeLapse.lastVideo;
+            String st = com.mrmcclean.betapt.render.TimeLapse.status;
+            if (st.startsWith("No ffmpeg")) warn("time-lapse video", st);
+            else check(v != null && v.isFile() && v.length() > 1000, "time-lapse video made by ffmpeg", st + (v != null ? ", " + v.length() / 1024 + " KB" : ""));
+            com.mrmcclean.betapt.render.TimeLapse.keys.clear();
+            com.mrmcclean.betapt.render.TimeLapse.keys.addAll(keptKeys);
+            com.mrmcclean.betapt.render.TimeLapse.enabled = (Boolean) kept[0]; com.mrmcclean.betapt.render.TimeLapse.frames = (Integer) kept[1];
+            com.mrmcclean.betapt.render.TimeLapse.video = (Boolean) kept[2]; com.mrmcclean.betapt.render.PhotoMode.samples = (Integer) kept[3];
+            com.mrmcclean.betapt.render.PhotoMode.aperture = (Float) kept[4]; com.mrmcclean.betapt.render.PhotoMode.sunTime = (Integer) kept[5];
+            com.mrmcclean.betapt.config.PtSettings.save();
+        });
+    }
+
+    // ---- machine light: a dark stone room at midnight with a running IC2 iron furnace, a powered BuildCraft engine and
+    // a tank of lava; the light the tracer sees (its scene average before exposure) with Machine light off and on
+
+    private void machineLight(Minecraft mc) {
+        final int x0 = 2500, z0 = 0;
+        final BlockPos furnace = new BlockPos(x0 - 2, 4, z0 + 2), engine = new BlockPos(x0, 4, z0 + 2), tank = new BlockPos(x0 + 2, 4, z0 + 2);
+        final double[] off = new double[1];
+        final boolean[] kept = new boolean[1];
+        final String[] placed = new String[3];
+        step(() -> {
+            line("");
+            line("== Machine light");
+            kept[0] = com.mrmcclean.betapt.render.ModLights.enabled;
+            com.mrmcclean.betapt.render.ModLights.enabled = false;
+            command("time set 18000");
+            server(w -> {
+                for (int x = x0 - 5; x <= x0 + 5; x++) for (int z = z0 - 5; z <= z0 + 5; z++) for (int y = 4; y <= 9; y++) {
+                    boolean shell = Math.abs(x - x0) == 5 || Math.abs(z - z0) == 5 || y == 9;
+                    set(w, new BlockPos(x, y, z), shell ? net.minecraft.init.Blocks.STONE.getDefaultState() : net.minecraft.init.Blocks.AIR.getDefaultState());
+                }
+                IBlockState f = machineState(w, "ic2.", "IronFurnace"), e = machineState(w, "buildcraft.", "TileEngineRedstone"), t = machineState(w, "buildcraft.", "TileTank");
+                placed[0] = f == null ? null : f.toString(); placed[1] = e == null ? null : e.toString(); placed[2] = t == null ? null : t.toString();
+                if (f != null) set(w, furnace, f);
+                if (e != null) set(w, engine, e);
+                if (t != null) set(w, tank, t);
+            });
+            lock(x0 + 0.5, 4.0, z0 - 3.5, 0f, 12f);
+            waitUntil(() -> mc.world != null && !mc.world.isAirBlock(tank) && !mc.world.isAirBlock(furnace), 20 * 30);
+        });
+        step(() -> {
+            check(placed[0] != null, "IC2 Classic iron furnace placed", String.valueOf(placed[0]));
+            check(placed[1] != null, "BuildCraft redstone engine placed", String.valueOf(placed[1]));
+            check(placed[2] != null, "BuildCraft tank placed", String.valueOf(placed[2]));
+            server(w -> {
+                // the furnace runs on coal with ore to smelt; the engine has its redstone block; the tank gets lava
+                TileEntity fte = w.getTileEntity(furnace), tte = w.getTileEntity(tank), ete = w.getTileEntity(engine);
+                // the furnace: ore from the top and coal from a side, as hoppers or pipes would put them in
+                if (fte != null) {
+                    net.minecraftforge.common.capabilities.Capability<net.minecraftforge.items.IItemHandler> ic = net.minecraftforge.items.CapabilityItemHandler.ITEM_HANDLER_CAPABILITY;
+                    net.minecraft.item.ItemStack ore = new net.minecraft.item.ItemStack(net.minecraft.init.Blocks.IRON_ORE, 64), coal = new net.minecraft.item.ItemStack(net.minecraft.init.Items.COAL, 64);
+                    for (net.minecraft.util.EnumFacing side : new net.minecraft.util.EnumFacing[]{net.minecraft.util.EnumFacing.UP, null, net.minecraft.util.EnumFacing.NORTH, net.minecraft.util.EnumFacing.EAST, net.minecraft.util.EnumFacing.DOWN}) {
+                        net.minecraftforge.items.IItemHandler h = fte.hasCapability(ic, side) ? fte.getCapability(ic, side) : null;
+                        if (h == null) continue;
+                        if (!ore.isEmpty()) ore = net.minecraftforge.items.ItemHandlerHelper.insertItem(h, ore, false);
+                        if (!coal.isEmpty()) coal = net.minecraftforge.items.ItemHandlerHelper.insertItem(h, coal, false);
+                    }
+                    fte.markDirty();
+                }
+                // the tank: lava through its fluid handler, then sent to the client as a pipe or bucket would
+                if (tte != null && tte.hasCapability(net.minecraftforge.fluids.capability.CapabilityFluidHandler.FLUID_HANDLER_CAPABILITY, null)) {
+                    tte.getCapability(net.minecraftforge.fluids.capability.CapabilityFluidHandler.FLUID_HANDLER_CAPABILITY, null)
+                            .fill(new net.minecraftforge.fluids.FluidStack(net.minecraftforge.fluids.FluidRegistry.LAVA, 16000), true);
+                    tte.markDirty();
+                    IBlockState ts = w.getBlockState(tank);
+                    w.notifyBlockUpdate(tank, ts, ts, 3);
+                }
+                // the engine: its redstone block placed with neighbour updates, so it hears the signal
+                if (ete != null) {
+                    w.setBlockState(engine.down(), net.minecraft.init.Blocks.AIR.getDefaultState(), 3);
+                    w.setBlockState(engine.down(), net.minecraft.init.Blocks.REDSTONE_BLOCK.getDefaultState(), 3);
+                    w.neighborChanged(engine, net.minecraft.init.Blocks.REDSTONE_BLOCK, engine.down());
+                }
+            });
+            wait(200); // the furnace lights, the engine starts, the tank shows its lava on the client
+        });
+        step(() -> shot("machine-light-off", img -> off[0] = PathTracer.INSTANCE.exposureState()[1]));
+        step(() -> { com.mrmcclean.betapt.render.ModLights.enabled = true; wait(200); });
+        step(() -> shot("machine-light-on", img -> {
+            double on = PathTracer.INSTANCE.exposureState()[1];
+            int[] c = com.mrmcclean.betapt.render.ModLights.counts;
+            line("Machine light scan: " + com.mrmcclean.betapt.render.ModLights.lastSeen + " tile entities near, classes " + com.mrmcclean.betapt.render.ModLights.types() + "| " + machineStates(mc, furnace, engine, tank));
+            line(String.format(Locale.ROOT, "Machine lights found: %d IC2 running, %d engines (blue %d, green %d, yellow %d, red %d, overheat %d), %d holding lava",
+                    c[0], c[1] + c[2] + c[3] + c[4] + c[5], c[1], c[2], c[3], c[4], c[5], c[6]));
+            check(c[0] >= 1, "a running IC2 machine gives light", c[0] + " found");
+            check(c[1] + c[2] + c[3] + c[4] + c[5] >= 1, "a BuildCraft engine that is on gives light", "");
+            check(c[6] >= 1, "lava in a tank gives light", c[6] + " found");
+            check(on > off[0] * 1.3 && on > 0, "machine light lights the room", String.format(Locale.ROOT, "scene light before exposure: off %.4f, on %.4f", off[0], on));
+            com.mrmcclean.betapt.render.ModLights.enabled = kept[0];
+            command("time set 6000");
+        }));
+    }
+
+    /** What the server and the client say about the three machines (active, engine on, tank contents). */
+    private String machineStates(Minecraft mc, BlockPos furnace, BlockPos engine, BlockPos tank) {
+        StringBuilder b = new StringBuilder();
+        for (boolean client : new boolean[]{false, true}) {
+            java.util.function.Function<BlockPos, TileEntity> at = q -> client ? mc.world.getTileEntity(q) : mc.getIntegratedServer().getWorld(playerDim()).getTileEntity(q);
+            b.append(client ? " client:" : "server:");
+            for (BlockPos q : new BlockPos[]{furnace, engine, tank}) {
+                TileEntity te = at.apply(q);
+                b.append(' ').append(te == null ? "none" : te.getClass().getSimpleName());
+                if (te == null) continue;
+                for (String m : new String[]{"getActive", "isEngineOn", "getPowerStage"}) try { b.append(' ').append(m).append('=').append(te.getClass().getMethod(m).invoke(te)); } catch (Throwable ignored) {}
+                try { b.append(" redstone=").append(te.getClass().getField("isRedstonePowered").get(te)); } catch (Throwable ignored) {}
+                try { Object sm = te.getClass().getField("smoothedTank").get(te); Object fs = sm.getClass().getMethod("getFluidForRender").invoke(sm); b.append(" render=").append(fs == null ? "empty" : ((net.minecraftforge.fluids.FluidStack) fs).getLocalizedName() + " " + ((net.minecraftforge.fluids.FluidStack) fs).amount); } catch (Throwable x) { if (te.getClass().getSimpleName().contains("Tank")) b.append(" render?").append(x); }
+                if (!client) {
+                    net.minecraft.world.World sw = te.getWorld();
+                    b.append(" ticks=").append(sw != null && sw.tickableTileEntities.contains(te)).append(" powered=").append(sw != null && sw.isBlockPowered(q));
+                    if (te instanceof net.minecraft.inventory.IInventory) { net.minecraft.inventory.IInventory inv = (net.minecraft.inventory.IInventory) te; for (int i = 0; i < inv.getSizeInventory(); i++) b.append(" slot").append(i).append('=').append(inv.getStackInSlot(i)); }
+                }
+                try {
+                    net.minecraftforge.fluids.capability.IFluidHandler h = te.getCapability(net.minecraftforge.fluids.capability.CapabilityFluidHandler.FLUID_HANDLER_CAPABILITY, null);
+                    if (h != null) for (net.minecraftforge.fluids.capability.IFluidTankProperties tp : h.getTankProperties()) b.append(" fluid=").append(tp.getContents() == null ? "empty" : tp.getContents().getLocalizedName() + " " + tp.getContents().amount);
+                } catch (Throwable ignored) {}
+                b.append(';');
+            }
+        }
+        return b.toString();
+    }
+
+    /** The block state (meta 0 to 15) of a mod block whose tile entity's class name has this in it, or null. */
+    private static IBlockState machineState(WorldServer w, String pkg, String teName) {
+        for (Block b : Block.REGISTRY) {
+            for (int m = 0; m < 16; m++) {
+                try {
+                    IBlockState st = b.getStateFromMeta(m);
+                    if (!b.hasTileEntity(st)) continue;
+                    TileEntity te = b.createTileEntity(w, st);
+                    if (te != null && te.getClass().getName().startsWith(pkg) && te.getClass().getName().contains(teName)) return st;
+                } catch (Throwable ignored) {}
+            }
+        }
+        return null;
     }
 
     /** The still photo mode just saved: copied into the report folder, its name in the report. */

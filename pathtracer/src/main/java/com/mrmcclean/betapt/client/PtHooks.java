@@ -88,7 +88,10 @@ public final class PtHooks {
         }
     }
 
-    public static void frameStart() { PathTracer.INSTANCE.beginFrame(); }
+    public static void frameStart() {
+        com.mrmcclean.betapt.render.TimeLapse.beforeFrame(Minecraft.getMinecraft()); // a recording time-lapse sets the camera
+        PathTracer.INSTANCE.beginFrame();
+    }
 
     public static void frameEnd() {
         Minecraft mc = Minecraft.getMinecraft();
@@ -119,6 +122,11 @@ public final class PtHooks {
             pt.view = views[(pt.view.ordinal() + 1) % views.length];
         }
         while (BetaPTKeys.DENOISER.isPressed()) pt.denoise = !pt.denoise;
+        while (BetaPTKeys.KEYFRAME.isPressed()) {
+            String m = com.mrmcclean.betapt.render.TimeLapse.enabled ? com.mrmcclean.betapt.render.TimeLapse.addKey(mc)
+                    : "Time-lapse is off: Path Tracer > Effects... > Photo, time-lapse...";
+            if (mc.ingameGUI != null) mc.ingameGUI.getChatGUI().printChatMessage(new TextComponentString(m));
+        }
         while (BetaPTKeys.PHOTO.isPressed()) {
             if (!com.mrmcclean.betapt.render.PhotoMode.enabled) {
                 if (mc.ingameGUI != null) mc.ingameGUI.getChatGUI().printChatMessage(new TextComponentString("Photo mode is off: Path Tracer > Effects... > Photo, time-lapse..."));
