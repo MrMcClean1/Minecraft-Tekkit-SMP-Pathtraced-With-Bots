@@ -192,6 +192,8 @@ public final class Home {
             while (step < names.length) {
                 String n = names[step++];
                 if (b.memory.place(n, b.dim()) != null) continue;
+                if (n.equals("bed") && !com.mrmcclean.tekkitbots.BotConfig.houseBed || n.equals("chest") && !com.mrmcclean.tekkitbots.BotConfig.houseChest
+                        || n.equals("furnace") && !com.mrmcclean.tekkitbots.BotConfig.houseFurnace) continue; // switched off (as in the Classic bots' options)
                 Want w = n.equals("bed") ? Want.of(Items.BED) : n.equals("chest") ? Want.of(new ItemStack(Blocks.CHEST)) : n.equals("table") ? Want.of(new ItemStack(Blocks.CRAFTING_TABLE)) : Want.of(new ItemStack(Blocks.FURNACE));
                 if (b.body.count(w) == 0) continue;
                 return start(new Make.PlaceNear(w, n));

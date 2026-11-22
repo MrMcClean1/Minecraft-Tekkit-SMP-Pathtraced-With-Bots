@@ -118,6 +118,7 @@ public class GuiBotMenu extends GuiScreen {
                 b.add(new String[]{"Towns on", "/bot town on"}); b.add(new String[]{"Found town here", "/bot town start"}); b.add(new String[]{"Town status", "/bot town"});
                 b.add(new String[]{"Progress run on", "/bot progress on"}); b.add(new String[]{"Start run", "/bot progress start %s"}); b.add(new String[]{"Run summary", "/bot progress"});
                 b.add(new String[]{"Machine help on", "/bot doctor on"}); b.add(new String[]{"Machine help off", "/bot doctor off"}); b.add(new String[]{"Towns off", "/bot town off"});
+                b.add(new String[]{"Voice on (restart)", "/bot voice on"}); b.add(new String[]{"Voice off", "/bot voice off"}); b.add(new String[]{"Voice status", "/bot voice"});
             }
         }
         for (int i = 0; i < b.size(); i++) {
