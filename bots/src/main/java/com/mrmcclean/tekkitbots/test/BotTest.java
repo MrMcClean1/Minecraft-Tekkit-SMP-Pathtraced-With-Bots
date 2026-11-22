@@ -60,6 +60,11 @@ public final class BotTest {
     private static int curTicks, waitForPlayer, planAnswers;
     private static boolean running, armed, exitAfter, quick = true;
     public static boolean running() { return running; }
+    /** While its invulnerability check runs: the test's own keeping-safe is off, the invulnerable switch alone keeps the host alive. */
+    public static boolean REAL;
+    /** Set on the client (ClientOnly): checks the bot menu's layout on the client thread, the result into menuProblems. */
+    public static Runnable menuCheck;
+    public static volatile List<String> menuProblems;
     private static StringBuilder report;
     private static int pass, fail, warn;
     private static File dir;
@@ -506,6 +511,12 @@ public final class BotTest {
         progressSteps();
         doctorSteps();
         voiceSteps();
+        invulnerableSteps();
+
+        section("Bot menu layout");
+        step("the bot menu fits every GUI size: every tab and page, nothing off the screen or on another button", () -> { menuProblems = null; if (menuCheck != null) menuCheck.run(); },
+                () -> menuCheck == null || menuProblems != null && menuProblems.isEmpty(), 20 * 5,
+                () -> menuCheck == null ? "no client here" : menuProblems == null ? "not checked yet" : menuProblems.size() + " problems: " + String.join("; ", menuProblems.subList(0, Math.min(6, menuProblems.size()))));
 
         section("Quest book for players");
         check("the book", () -> {
@@ -937,6 +948,35 @@ public final class BotTest {
     // ------------------------------------------------------------------ optional feature: bot towns
 
     private static Bot d, e;
+    private static boolean invWas;
+    private static float invLow, invLanded;
+    private static int invTicks;
+    private static BlockPos lavaAt;
+
+    /** The player's invulnerability (on by default): a 30-block fall, then lava at the feet, with the switch alone keeping the host alive. */
+    private static void invulnerableSteps() {
+        section("Player invulnerable (on by default)");
+        check("the switch is on by default and covers the host", () -> BotConfig.invulnerable && BotConfig.invulnerableFor(host), () -> "invulnerable " + BotConfig.invulnerable + ", host " + host.getName());
+        step("a 30-block fall: no harm", () -> {
+            invWas = BotConfig.invulnerable; BotConfig.invulnerable = true; REAL = true; invTicks = 0;
+            invLow = host.getHealth();
+            host.connection.setPlayerLocation(host.posX, host.posY + 30, host.posZ, host.rotationYaw, 0);
+        }, () -> { invLow = Math.min(invLow, host.getHealth()); return ++invTicks > 40 && host.onGround; }, 20 * 10,
+                () -> "health " + host.getHealth() + " (lowest " + invLow + "), on the ground " + host.onGround);
+        step("then 5 s in lava: no harm", () -> {
+            invLanded = host.getHealth(); invTicks = 0;
+            lavaAt = new BlockPos(host);
+            host.world.setBlockState(lavaAt, Blocks.LAVA.getDefaultState());
+        }, () -> { invLow = Math.min(invLow, host.getHealth()); return ++invTicks > 100; }, 20 * 10,
+                () -> "landed with " + invLanded + ", in the lava " + host.isInLava() + ", lowest health " + invLow + ", dead " + host.isDead);
+        check("the host is alive and was never hurt", () -> {
+            for (BlockPos q : BlockPos.getAllInBox(lavaAt.add(-3, -1, -3), lavaAt.add(3, 2, 3))) if (host.world.getBlockState(q).getMaterial() == net.minecraft.block.material.Material.LAVA) host.world.setBlockToAir(q);
+            host.extinguish();
+            REAL = false; BotConfig.invulnerable = invWas;
+            return !host.isDead && invLanded > 0 && invLow > 0;
+        }, () -> "landed with " + invLanded + ", lowest health " + invLow + ", dead " + host.isDead);
+    }
+
     private static boolean townsWas;
     private static BlockPos townAt;
     private static long townDay;

@@ -91,6 +91,11 @@ public class CommandBot extends CommandBase {
                 msg(s, "Bots' chat: " + BotConfig.botChat + (BotConfig.botChat.equals("all") ? " (answers and updates)" : BotConfig.botChat.equals("replies") ? " (only when spoken to)" : " (silent)") + ". /bot chat all|replies|off");
                 return;
             }
+            case "invulnerable": { // /bot invulnerable on|off (on by default): the player takes no harm
+                if (a.length > 1 && (a[1].equalsIgnoreCase("on") || a[1].equalsIgnoreCase("off"))) BotConfig.setFeature("invulnerable", a[1].equalsIgnoreCase("on"));
+                msg(s, "Player invulnerable: " + (BotConfig.invulnerable ? "on (in single player you; on a server the players in invulnerablePlayers)" : "off") + ".");
+                return;
+            }
             case "nametags": {
                 if (a.length > 1 && (a[1].equalsIgnoreCase("on") || a[1].equalsIgnoreCase("off"))) BotConfig.setFeature("nametags", a[1].equalsIgnoreCase("on"));
                 msg(s, "Names over the bots: " + (BotConfig.nametags ? "on" : "off") + ".");
