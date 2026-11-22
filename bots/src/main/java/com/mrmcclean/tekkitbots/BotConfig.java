@@ -53,7 +53,7 @@ public final class BotConfig {
     public static boolean llmAutoPull = true;    // ask Ollama to download the model if it's missing
     public static String llmApi = "ollama";     // "ollama" (/api/chat) or "openai" (LM Studio, llama.cpp server: /v1/chat/completions)
     public static String llmUrl = "http://localhost:11434";
-    public static String llmModel = "bonsai-2:9b";
+    public static String llmModel = "qwen3.5:4b";
     public static int llmTimeoutMs = 8000;
     public static int llmMaxPerMinute = 20;
 
@@ -199,10 +199,10 @@ public final class BotConfig {
         String l = "localmodel";
         cfg.setCategoryComment(l, "Optional: a model running on this computer (Ollama or LM Studio) words the bots' chat and reads requests the script doesn't understand. No internet service, no tokens. If it isn't running the bots use their scripted chat.");
         llmMode = cfg.getString("mode", l, llmMode, "auto (on in single player, off on servers), on, or off.", new String[]{"auto", "on", "off"});
-        llmAutoPull = cfg.getBoolean("autoPull", l, llmAutoPull, "Ask Ollama to download the model the first time if it isn't there (about 3.2 GB for bonsai-2:9b).");
+        llmAutoPull = cfg.getBoolean("autoPull", l, llmAutoPull, "Ask Ollama to download the model the first time if it isn't there (about 3.4 GB for qwen3.5:4b).");
         llmApi = cfg.getString("api", l, llmApi, "ollama or openai (LM Studio, llama.cpp server).");
         llmUrl = cfg.getString("url", l, llmUrl, "Where the model server is (Ollama 11434, LM Studio 1234).");
-        llmModel = cfg.getString("model", l, llmModel, "The model's name on that server. bonsai-2:9b (3.2 GB, best in tests and leaves graphics memory for the path tracer), qwen3.5:9b (6.6 GB), granite4.2:8b (5.3 GB). Any model works: /bot model use <name>.");
+        llmModel = cfg.getString("model", l, llmModel, "The model's name on that server. qwen3.5:4b (3.1 GB in graphics memory, leaves the most to the path tracer), huihui_ai/gemma-4-abliterated:12b (7.5 GB, best at loose wording), qwen3.5:9b (5.9 GB). Any model works: /bot model use <name>.");
         llmTimeoutMs = cfg.getInt("timeoutMs", l, llmTimeoutMs, 500, 60000, "Longer than this and the bot answers from its script.");
         llmMaxPerMinute = cfg.getInt("maxPerMinute", l, llmMaxPerMinute, 1, 600, "Most model calls a minute (all bots).");
 
