@@ -948,6 +948,14 @@ public final class BotTest {
         BotManager m = BotManager.INSTANCE;
         section("Town (optional feature)");
         check("towns are off until switched on", () -> { townsWas = BotConfig.towns; BotConfig.towns = false; return com.mrmcclean.tekkitbots.town.TownJobs.next(a, 0) == null; }, () -> "towns setting " + townsWas);
+        step("a town founds itself (three bots, no town yet, never called off)", () -> {
+            BotConfig.towns = true;
+            while (m.all().size() < 3) if (m.spawn(null, host.getPosition()) == null) break;
+            town().active = false; town().stopped = false;
+            com.mrmcclean.tekkitbots.town.Town.autoFound();
+        }, () -> town().active && town().jobs.size() >= 3, 20 * 2, () -> town().summary(server.getWorld(0)));
+        step("...and not again once called off", () -> { town().active = false; town().stopped = true; com.mrmcclean.tekkitbots.town.Town.autoFound(); },
+                () -> !town().active, 20, () -> town().summary(server.getWorld(0)));
         step("found a town with five bots", () -> {
             BotConfig.towns = true;
             WorldServer w = server.getWorld(0);

@@ -203,6 +203,9 @@ public final class BotManager {
 
     private void tickInner() {
         ticks++;
+        // towns found themselves (towns on, the default): checked every half a minute after the first minute
+        if (ticks > 1200 && ticks % 600 == 0 && !com.mrmcclean.tekkitbots.test.BotTest.running())
+            try { if (com.mrmcclean.tekkitbots.town.Town.autoFound()) TekkitBots.LOG.info("The bots founded a town by themselves"); } catch (Throwable t) { TekkitBots.LOG.warn("town not founded", t); }
         for (EntityPlayerMP h : humans()) lastSeen.put(h.getUniqueID(), new double[]{h.dimension, h.posX, h.posY, h.posZ});
         List<Bot> list = new ArrayList<>(bots.values());
         for (Bot b : list) {

@@ -70,7 +70,7 @@ final class FeatureCommands {
             }
             case "stop": {
                 if (!admin) throw new CommandException("Only an admin can do that.");
-                t.active = false; t.markDirty();
+                t.active = false; t.stopped = true; t.markDirty();
                 CommandBot.msg(s, "The bots stop working on the town (its buildings stay).");
                 return;
             }
