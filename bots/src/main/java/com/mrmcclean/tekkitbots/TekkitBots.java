@@ -124,10 +124,40 @@ public class TekkitBots {
     @SubscribeEvent
     public void onChat(ServerChatEvent e) { Chat.onChat(e); }
 
-    /** While a bot test runs, real players take no harm (a player died mid-run and the steps after it failed). Nothing is stored. */
+    /**
+     * Real players take no harm while a bot test runs (a player died mid-run and the steps after it failed), and with
+     * invulnerable on (the default) in play: every hurt is turned away (mobs, bots, falls, lava, fire, drowning, the
+     * void, starving, explosions), and a death that gets through anyway is undone.
+     */
     @SubscribeEvent
     public void onAttack(net.minecraftforge.event.entity.living.LivingAttackEvent e) {
-        if (e.getEntityLiving() instanceof EntityPlayerMP && com.mrmcclean.tekkitbots.test.BotTest.running() && !BotManager.INSTANCE.isBot((EntityPlayerMP) e.getEntityLiving())) e.setCanceled(true);
+        if (e.getEntityLiving() instanceof EntityPlayerMP && safe((EntityPlayerMP) e.getEntityLiving())) e.setCanceled(true);
+    }
+
+    static boolean safe(EntityPlayerMP p) {
+        return com.mrmcclean.tekkitbots.test.BotTest.running() && !com.mrmcclean.tekkitbots.test.BotTest.REAL && !BotManager.INSTANCE.isBot(p) || BotConfig.invulnerableFor(p);
+    }
+
+    @SubscribeEvent(priority = net.minecraftforge.fml.common.eventhandler.EventPriority.HIGHEST)
+    public void onPlayerDeath(net.minecraftforge.event.entity.living.LivingDeathEvent e) {
+        if (e.getEntityLiving() instanceof EntityPlayerMP && safe((EntityPlayerMP) e.getEntityLiving())) { e.setCanceled(true); e.getEntityLiving().setHealth(e.getEntityLiving().getMaxHealth()); }
+    }
+
+    /** Each tick for an invulnerable player: health and air back to full, fire out, not starving, and out of the void (back to the world's spawn). */
+    @SubscribeEvent
+    public void onPlayerTick(TickEvent.PlayerTickEvent e) {
+        if (e.phase != TickEvent.Phase.END || !(e.player instanceof EntityPlayerMP)) return;
+        EntityPlayerMP p = (EntityPlayerMP) e.player;
+        if (!BotConfig.invulnerableFor(p) || p.isDead) return;
+        if (p.getHealth() < p.getMaxHealth()) p.setHealth(p.getMaxHealth());
+        if (p.isBurning()) p.extinguish();
+        p.setAir(300);
+        if (p.getFoodStats().getFoodLevel() < 6) p.getFoodStats().setFoodLevel(6);
+        if (p.posY < -32) {
+            net.minecraft.util.math.BlockPos sp = p.world.getTopSolidOrLiquidBlock(p.world.getSpawnPoint());
+            p.connection.setPlayerLocation(sp.getX() + 0.5, sp.getY() + 1, sp.getZ() + 0.5, p.rotationYaw, p.rotationPitch);
+            p.fallDistance = 0;
+        }
     }
 
     @SubscribeEvent
