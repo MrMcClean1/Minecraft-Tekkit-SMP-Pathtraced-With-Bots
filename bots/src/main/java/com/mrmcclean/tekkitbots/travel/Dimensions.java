@@ -65,7 +65,8 @@ public final class Dimensions {
     public static boolean canTravelTo(int dim) {
         if (!allowed(dim) || !BotConfig.travelOnOwn) return false;
         Kind k = kind(dim);
-        return k != Kind.OTHER; // rockets and such: only behind a player
+        if (k == Kind.OTHER && Rockets.isRocketDim(dim)) return true; // Galacticraft: by rocket (travel.Rockets), once it has one
+        return k != Kind.OTHER; // anything else: only behind a player
     }
 
     public static String displayName(int dim) {
@@ -93,6 +94,12 @@ public final class Dimensions {
         return null;
     }
 
+    /** The first registered dimension whose name has this word (Galacticraft's planets), or null. */
+    public static Integer byName(String part) {
+        try { for (int id : DimensionManager.getStaticDimensionIDs()) if (name(id).contains(part)) return id; } catch (Throwable ignored) {}
+        return null;
+    }
+
     /** The dimension a mod's natural blocks are found in, when it's not the Overworld (for gathering). */
     public static Integer homeOf(IBlockState s) {
         Block b = s.getBlock();
@@ -101,6 +108,12 @@ public final class Dimensions {
         String ns = b.getRegistryName() == null ? "" : b.getRegistryName().getNamespace();
         if (ns.equals("aether_legacy")) return find(Kind.AETHER);
         if (ns.equals("twilightforest")) return find(Kind.TWILIGHT);
+        // Galacticraft: the Moon's and Mars's own blocks (meteoric iron, desh...), reached by rocket
+        String path = b.getRegistryName() == null ? "" : b.getRegistryName().getPath();
+        if (ns.equals("galacticraftcore") && path.contains("moon")) return byName("moon");
+        if (ns.equals("galacticraftplanets") && path.startsWith("mars")) return byName("mars");
+        if (ns.equals("galacticraftplanets") && path.contains("asteroid")) return byName("asteroid");
+        if (ns.equals("galacticraftplanets") && path.contains("venus")) return byName("venus");
         return null;
     }
 }

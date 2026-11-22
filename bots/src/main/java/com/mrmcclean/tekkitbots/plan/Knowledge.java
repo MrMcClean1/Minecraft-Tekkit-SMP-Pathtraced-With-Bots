@@ -62,6 +62,7 @@ public final class Knowledge {
             } catch (Throwable ignored) {}
         }
         try { readStations(); } catch (Throwable e) { TekkitBots.LOG.warn("Reading machine crafting grids failed", e); }
+        try { GcAssembly.read(); } catch (Throwable e) { TekkitBots.LOG.warn("Reading Galacticraft machines failed", e); }
         for (Map.Entry<ItemStack, ItemStack> e : FurnaceRecipes.instance().getSmeltingList().entrySet()) {
             if (e.getValue().isEmpty() || e.getKey().isEmpty()) continue;
             smeltFrom.computeIfAbsent(e.getValue().getItem(), k -> new ArrayList<>()).add(e.getKey());
@@ -358,6 +359,8 @@ public final class Knowledge {
             if (cost(new ItemStack(Items.BUCKET)) < Double.POSITIVE_INFINITY) {
                 setCost(new ItemStack(Items.WATER_BUCKET), cost(new ItemStack(Items.BUCKET)) + 20);
                 setCost(new ItemStack(Items.LAVA_BUCKET), cost(new ItemStack(Items.BUCKET)) + 40);
+                ItemStack oilB = com.mrmcclean.tekkitbots.act.GcTasks.oilBucket();
+                if (!oilB.isEmpty()) setCost(oilB, cost(new ItemStack(Items.BUCKET)) + 60); // crude oil pools (Galacticraft)
             }
             if (!resin.isEmpty() && !treetap.isEmpty() && cost(treetap) < Double.POSITIVE_INFINITY) setCost(resin, 40);
             for (Machines.Recipe mr : Machines.all) {

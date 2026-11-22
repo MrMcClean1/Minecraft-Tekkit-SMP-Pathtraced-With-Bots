@@ -76,6 +76,10 @@ public final class Bot {
     public boolean roleGiven;
     /** The last thing it said out loud. */
     public volatile String lastLine = "";
+    /** Until when what it says counts as a reply (a player spoke to it): botChat=replies lets only those through. */
+    public long replyUntil;
+    /** Infinite progression (plan.Routines): which routine is next, and when the next round may start. */
+    public int routineStep; public long routineRest;
     /** When it last took a share of a group order ("2 of you farm wood"). */
     public long lastGroupOrder = -100000;
     private long lastRoleJob = -100000, lastLowHealth;
@@ -349,7 +353,7 @@ public final class Bot {
             if (r != null) { setTask(r, 55); return; }
         }
         // 50: quests
-        if (task == null && !questsPaused && !off) {
+        if (task == null && !questsPaused && !off && BotConfig.progressionGuide) {
             Task q = QuestBook.nextTaskFor(this);
             if (q != null) { setTask(q, 50); return; }
         }
@@ -401,6 +405,9 @@ public final class Bot {
                 setTask(new Travel(0, "going home"), 20);
                 return;
             }
+            // infinite progression: routines when there's nothing else (stock up, build onto home, explore)
+            Task routine = com.mrmcclean.tekkitbots.plan.Routines.next(this);
+            if (routine != null) { setTask(routine, 15); return; }
             boolean exploreFailed = w.getTotalWorldTime() - lastExploreFail < 20 * 60;
             if (!exploreFailed && rand.nextFloat() < 0.3f + personality.exploring * 0.4f) setTask(new Explore(64), 20);
             else setTask(new Basic.Wait(100 + rand.nextInt(100), "taking a break"), 10);

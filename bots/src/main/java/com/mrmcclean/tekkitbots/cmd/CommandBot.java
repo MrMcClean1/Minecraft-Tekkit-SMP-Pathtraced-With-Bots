@@ -48,7 +48,7 @@ public class CommandBot extends CommandBase {
             case "help":
                 msg(s, TextFormatting.GOLD + "/bot list" + TextFormatting.RESET + ", /bot status <name>, /bot order <name> <what to say>, /bot quests [name] [on|off [role]|pause <minutes>], /bot cancel <name>, /bot unstuck <name>, /bot machines");
                 msg(s, "Or just talk in chat: \"Ash, follow me\", \"bring me 16 iron\", \"join my team\", \"trade 4 iron for a diamond\", \"what are you doing?\"");
-                msg(s, "Admin: /bot spawn [name], /bot remove <name>, /bot forget <name>, /bot tp <name>, /bot perm <name> <break|place|containers|trade|pvp> <true|false>, /bot rollback <name> <minutes>, /bot model, /bot model use <model> [url] [ollama|openai], /bot test");
+                msg(s, "Admin: /bot on|off (all bots), /bot spawn [name], /bot remove <name>, /bot forget <name>, /bot tp <name>, /bot perm <name> <break|place|containers|trade|pvp> <true|false>, /bot rollback <name> <minutes>, /bot model, /bot model use <model> [url] [ollama|openai], /bot test");
                 return;
             case "list": {
                 if (m.all().isEmpty()) { msg(s, "No bots. " + (admin(server, s) ? "/bot spawn to add one." : "")); return; }
@@ -75,6 +75,35 @@ public class CommandBot extends CommandBase {
             case "machines":
                 msg(s, com.mrmcclean.tekkitbots.MachineLoader.INSTANCE.describe(server));
                 return;
+            case "next": {
+                if (!(s instanceof EntityPlayerMP)) throw new CommandException("Only a player has a next step.");
+                if (!BotConfig.progressionGuide) { msg(s, "The progression guide is off (/bot guide on)."); return; }
+                String next = QuestBook.nextLine((EntityPlayerMP) s);
+                msg(s, next == null ? "You've done every quest in the book." : "Next: " + next);
+                return;
+            }
+            case "chat": { // what bots say: all | replies | off
+                if (a.length > 1) {
+                    String l = a[1].toLowerCase(Locale.ROOT);
+                    if (!l.equals("all") && !l.equals("replies") && !l.equals("off")) throw new CommandException("/bot chat all|replies|off");
+                    BotConfig.setChat(l);
+                }
+                msg(s, "Bots' chat: " + BotConfig.botChat + (BotConfig.botChat.equals("all") ? " (answers and updates)" : BotConfig.botChat.equals("replies") ? " (only when spoken to)" : " (silent)") + ". /bot chat all|replies|off");
+                return;
+            }
+            case "nametags": {
+                if (a.length > 1 && (a[1].equalsIgnoreCase("on") || a[1].equalsIgnoreCase("off"))) BotConfig.setFeature("nametags", a[1].equalsIgnoreCase("on"));
+                msg(s, "Names over the bots: " + (BotConfig.nametags ? "on" : "off") + ".");
+                return;
+            }
+            case "guide": {
+                if (a.length > 1 && (a[1].equalsIgnoreCase("on") || a[1].equalsIgnoreCase("off"))) {
+                    if (!admin(server, s)) throw new CommandException("Only an admin can switch that.");
+                    BotConfig.setFeature("progressionGuide", a[1].equalsIgnoreCase("on"));
+                }
+                msg(s, "Progression guide (the quest book): " + (BotConfig.progressionGuide ? "on. Ask a bot \"what next?\" or /bot next." : "off (/bot guide on)."));
+                return;
+            }
             case "town": case "progress": case "doctor": case "voice":
                 // the optional features (each off by default): FeatureCommands
                 FeatureCommands.run(server, s, sub, a, admin(server, s));
@@ -137,6 +166,11 @@ public class CommandBot extends CommandBase {
         }
         if (!admin(server, s)) throw new CommandException("Only operators can do that.");
         switch (sub) {
+            case "on": case "off": { // the whole bot system (towns, the guide, names go with it); saved
+                m.setEnabled(sub.equals("on"));
+                msg(s, sub.equals("on") ? "Bots on: " + m.all().size() + " in the world." : "Bots off: they've left (kept in the save; /bot on brings them back).");
+                return;
+            }
             case "spawn": case "add": {
                 BlockPos at = s instanceof EntityPlayerMP ? new BlockPos(s.getPositionVector()) : null;
                 Bot b = m.spawn(a.length > 1 ? a[1] : null, at);

@@ -63,12 +63,50 @@ public final class Make {
             }
             if (age % 4 != 0) return Status.RUNNING; // a few ticks a craft
             if (done >= times) return Status.DONE;
+            if (recipe instanceof com.mrmcclean.tekkitbots.plan.AssemblyRecipe) {
+                // a Galacticraft machine: the parts go in, the result comes out (coal now and then for its power)
+                com.mrmcclean.tekkitbots.plan.AssemblyRecipe a = (com.mrmcclean.tekkitbots.plan.AssemblyRecipe) recipe;
+                if (b.body.count(x -> x.isItemEqual(a.station)) == 0) return fail("no " + a.machine);
+                if (done % 4 == 0 && b.body.take(x -> x.getItem() == Items.COAL, 1) == 0) return done > 0 ? Status.DONE : fail("no coal to power the " + a.machine);
+                String why = assemble(b, a);
+                if (why != null) return done > 0 ? Status.DONE : fail(why);
+                done++;
+                return Status.RUNNING;
+            }
             if (station && done % 4 == 0 && b.body.take(x -> x.getItem() == Items.COAL, 1) == 0) return done > 0 ? Status.DONE : fail("no coal for the " + Knowledge.stationFor.get(recipe).getDisplayName());
             String why = craftOnce(b, recipe, big || station ? 3 : 2);
             if (why != null) return done > 0 ? Status.DONE : fail(why);
             done++;
             return Status.RUNNING;
         }
+    }
+
+    /** Takes an assembly's parts (a schematic stays) and gives its result; null when done, else what's missing. */
+    static String assemble(Bot b, com.mrmcclean.tekkitbots.plan.AssemblyRecipe a) {
+        EntityPlayer p = b.entity;
+        int[] use = new int[p.inventory.mainInventory.size()];
+        for (int i = 0; i < a.parts.size(); i++) {
+            Ingredient ing = a.parts.get(i);
+            int slot = -1;
+            for (int s = 0; s < p.inventory.mainInventory.size(); s++) {
+                ItemStack st = p.inventory.mainInventory.get(s);
+                if (!st.isEmpty() && ing.apply(st) && st.getCount() > use[s]) { slot = s; break; }
+            }
+            if (slot < 0) return "missing " + Want.of(ing).name() + " for the " + a.machine;
+            if (!a.keep.contains(i)) use[slot]++;
+        }
+        for (int s = 0; s < use.length; s++) if (use[s] > 0) {
+            ItemStack st = p.inventory.mainInventory.get(s);
+            boolean bucket = st.getItem().getRegistryName() != null && st.getItem().getRegistryName().getPath().startsWith("bucket_");
+            st.shrink(use[s]);
+            if (bucket) b.body.add(new ItemStack(Items.BUCKET, use[s])); // the oil's bucket comes back... as the fuel's
+        }
+        ItemStack out = a.output.copy();
+        if (out.getItem().getRegistryName() != null && out.getItem().getRegistryName().getPath().startsWith("bucket_")) b.body.take(x -> x.getItem() == Items.BUCKET, 1);
+        b.noteCrafted(out);
+        com.mrmcclean.tekkitbots.quest.QuestBook.crafted(p, out);
+        if (!b.body.add(out)) b.body.drop(out);
+        return null;
     }
 
     /** A shaped recipe's width read from its own field (recipeWidth / width), for mods whose recipes aren't IShapedRecipe. */

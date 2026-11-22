@@ -128,7 +128,10 @@ public final class BotConfig {
     public static int claimsPerMember = 16;
 
     // optional features, each off until switched on (config, /bot <feature> on, or the bot menu)
-    public static boolean towns = false;           // bots with jobs grow a village around a centre (/bot town start)
+    public static boolean progressionGuide = true;
+    public static boolean nametags = true;
+    public static String botChat = "all";           // all: replies and updates; replies: only when spoken to; off: silent (/bot chat)          // names over the bots (they're players: the game's own tags); /bot nametags off // bots follow the quest book and say what to do next ("what next?", /bot next)
+    public static boolean towns = true;            // bots with jobs grow a village around a centre once you say /bot town start (on by default)
     public static int townDaysPerHouse = 1;        // in-game days between new plots
     public static boolean progressRun = false;     // one bot plays the quest book on its own and logs a speedrun
     public static boolean machineDoctor = false;   // "why isn't my machine working?": a bot checks the machine you look at
@@ -142,12 +145,20 @@ public final class BotConfig {
     public static void setFeature(String key, boolean on) {
         switch (key) {
             case "towns": towns = on; break;
+            case "progressionGuide": progressionGuide = on; break;
+            case "nametags": nametags = on; break;
             case "progressRun": progressRun = on; break;
             case "machineDoctor": machineDoctor = on; break;
             case "voiceChat": voiceChat = on; break;
             default: return;
         }
         if (cfg != null) { cfg.get("features", key, on).set(on); cfg.save(); }
+    }
+
+    /** /bot chat all|replies|off, saved. */
+    public static void setChat(String level) {
+        botChat = level;
+        if (cfg != null) { cfg.get("features", "botChat", level).set(level); cfg.save(); }
     }
 
     public static void load(File file) {
@@ -280,6 +291,9 @@ public final class BotConfig {
         claimsPerMember = cfg.getInt("claimsPerMember", p, claimsPerMember, 1, 1000, "Chunks a faction may claim per member.");
         String f = "features";
         cfg.setCategoryComment(f, "Optional features, all off until switched on here, with /bot <town|progress|doctor|voice> on, or in the bot menu (H, Team & admin).");
+        progressionGuide = cfg.getBoolean("progressionGuide", f, progressionGuide, "Progression guide (on by default): bots work through the quest book on their own and tell you what to do next (\"what next?\", /bot next, the bot menu). Off: no quests unless asked, and no hints.");
+        botChat = cfg.getString("botChat", f, botChat, "What bots say in chat: all (answers, plus updates on what they're doing, news, small talk), replies (only when a player speaks to them: answers and acknowledgements), off (nothing; /bot commands still answer).", new String[]{"all", "replies", "off"});
+        nametags = cfg.getBoolean("nametags", f, nametags, "Names over the bots (on by default). Bots are players, so these are the game's own name tags; off leaves the bots' out.");
         towns = cfg.getBoolean("towns", f, towns, "Bot towns: /bot town start founds one where you stand; bots get jobs (builder, farmer, miner, guard, trader) and grow a village over in-game days.");
         townDaysPerHouse = cfg.getInt("townDaysPerHouse", f, townDaysPerHouse, 1, 100, "In-game days between new building plots in a bot town.");
         progressRun = cfg.getBoolean("progressRun", f, progressRun, "Unattended progression: /bot progress start <name> plays the quest book from punching trees toward the rocket and logs each step with times (tekkitbots-speedrun.log); /bot progress shows the summary.");

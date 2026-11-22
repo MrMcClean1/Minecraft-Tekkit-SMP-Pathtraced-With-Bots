@@ -92,6 +92,20 @@ public final class BotManager {
         }
     }
 
+    /**
+     * /bot on|off: the whole bot system on or off without a restart, saved. Off: every bot leaves (kept in the save,
+     * so on brings the same bots back, as at start-up). Towns, the guide and the rest go with them.
+     */
+    public void setEnabled(boolean on) {
+        BotConfig.enabled = on;
+        if (BotConfig.cfg != null) { BotConfig.cfg.get("general", "enabled", on).set(on); BotConfig.cfg.save(); }
+        if (server == null) return;
+        if (!on) { for (Bot b : new ArrayList<>(bots.values())) remove(b, false); return; }
+        if (!bots.isEmpty()) return;
+        MinecraftServer s = server;
+        serverStarted(s);
+    }
+
     public void serverStopping() {
         saveRoster();
         bots.clear();

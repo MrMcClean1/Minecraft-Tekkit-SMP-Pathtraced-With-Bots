@@ -112,6 +112,19 @@ public final class Planner {
                 }
             });
         }
+        // crude oil in a bucket, from an oil pool (Galacticraft)
+        ItemStack oilB = com.mrmcclean.tekkitbots.act.GcTasks.oilBucket();
+        if (!oilB.isEmpty() && ex.getItem() == oilB.getItem()) {
+            out.add(new Option() {
+                public double cost() { return 60; }
+                public String method() { return "fill:oil"; }
+                public Step step(Bot b, Want w, int need, Set<String> v, int d) {
+                    Step pre = next(b, Want.of(Items.BUCKET), 1, v, d + 1);
+                    if (pre != null) return pre;
+                    return new Step(Kind.FILL_BUCKET, w, need);
+                }
+            });
+        }
         // resin from a rubber tree's spot, with a treetap (IndustrialCraft)
         if (!Knowledge.resin.isEmpty() && Knowledge.sameItem(ex, Knowledge.resin)) {
             out.add(new Option() {

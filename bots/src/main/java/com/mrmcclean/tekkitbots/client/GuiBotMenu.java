@@ -101,6 +101,8 @@ public class GuiBotMenu extends GuiScreen {
             b.add(new String[]{"Stop", "stop"}); b.add(new String[]{"Skip that", "skip that"}); b.add(new String[]{"Get unstuck", "get unstuck"});
             b.add(new String[]{"Go to bed", "go to bed"}); b.add(new String[]{"Explore", "go exploring"}); b.add(new String[]{"Build a house", "build a house"}); b.add(new String[]{"Set up a base", "set up a base"});
             b.add(new String[]{"Go mining", "go mining"}); b.add(new String[]{"Farm wood", "farm wood"}); b.add(new String[]{"What are you doing?", "what are you doing"});
+            b.add(new String[]{"What next?", "what next"}); b.add(new String[]{"Names off", "/bot nametags off"}); b.add(new String[]{"Names on", "/bot nametags on"});
+            b.add(new String[]{"Chat: all", "/bot chat all"}); b.add(new String[]{"Chat: replies", "/bot chat replies"}); b.add(new String[]{"Chat: off", "/bot chat off"});
         } else if (tab == 1) {
             b.add(new String[]{"Role: " + ROLES[role], "#role"}); b.add(new String[]{fullTime ? "Full-time: ON" : "Full-time: OFF", "#full"}); b.add(new String[]{"Give the job", "#give"});
             b.add(new String[]{"Quests on", "go back to questing"}); b.add(new String[]{"Quests off", "stop questing"}); b.add(new String[]{"Break 10 min", "take a 10 minute break from quests"});
