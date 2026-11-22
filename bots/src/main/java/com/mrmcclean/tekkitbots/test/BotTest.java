@@ -953,10 +953,10 @@ public final class BotTest {
     private static int invTicks;
     private static BlockPos lavaAt;
 
-    /** The player's invulnerability (on by default): a 30-block fall, then lava at the feet, with the switch alone keeping the host alive. */
+    /** The player's invulnerability (off by default): a 30-block fall, then lava at the feet, with the switch alone keeping the host alive. */
     private static void invulnerableSteps() {
-        section("Player invulnerable (on by default)");
-        check("the switch is on by default and covers the host", () -> BotConfig.invulnerable && BotConfig.invulnerableFor(host), () -> "invulnerable " + BotConfig.invulnerable + ", host " + host.getName());
+        section("Player invulnerable (off by default)");
+        check("the switch is off by default and covers the host", () -> BotConfig.invulnerable && BotConfig.invulnerableFor(host), () -> "invulnerable " + BotConfig.invulnerable + ", host " + host.getName());
         step("a 30-block fall: no harm", () -> {
             invWas = BotConfig.invulnerable; BotConfig.invulnerable = true; REAL = true; invTicks = 0;
             invLow = host.getHealth();
