@@ -34,7 +34,9 @@ public final class Obtain extends Task {
             case SMELT: return start(new Make.Smelt(step.input, step.times));
             case GATHER: return start(new Gather(step.want, b.body.count(step.want) + step.count, step.blocks)); // step.count more than it has
             case HUNT: return start(new Combat.Hunt(step.entity, step.want, b.body.count(step.want) + step.count));
-            case FILL_BUCKET: return start(new Make.FillBucket(step.want.example.getItem() == Items.LAVA_BUCKET));
+            case FILL_BUCKET:
+                if (!GcTasks.oilBucket().isEmpty() && step.want.example.getItem() == GcTasks.oilBucket().getItem()) return start(new GcTasks.FillOil());
+                return start(new Make.FillBucket(step.want.example.getItem() == Items.LAVA_BUCKET));
             case TAP: return start(new Make.Tap(step.want, b.body.count(step.want) + step.count));
             case NEED_TABLE: return start(new Make.PlaceNear(Want.of(new ItemStack(Blocks.CRAFTING_TABLE)), "table"));
             case TRAVEL: return start(new Travel(step.dim, "for " + step.want.name()));

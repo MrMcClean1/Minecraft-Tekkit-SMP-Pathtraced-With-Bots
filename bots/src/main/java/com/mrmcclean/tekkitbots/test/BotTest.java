@@ -499,6 +499,9 @@ public final class BotTest {
                 () -> gcRecipe == null ? "no Galacticraft compressor recipes (" + Knowledge.stationFor.size() + ")" : gcRecipe.getRecipeOutput().getDisplayName() + " x" + a.body.count(Want.of(gcRecipe.getRecipeOutput())) + " at the " + Knowledge.stationFor.get(gcRecipe).getDisplayName() + " (" + Knowledge.stationFor.size() + " compressor recipes, " + gcRecipe.getClass().getSimpleName() + "); grid says: " + Make.craftOnce(a, gcRecipe, 3) + "; " + a.status() + "; " + a.lastProblem);
         step("", () -> clear(a), () -> true, 1, null);
 
+        guideSteps();
+        chatSteps();
+        galacticraftSteps();
         townSteps();
         progressSteps();
         doctorSteps();
@@ -781,6 +784,155 @@ public final class BotTest {
                     () -> false, 20 * 600, () -> a.name + " " + doneCount(a) + ", " + b.name + " " + doneCount(b) + ", " + c.name + " " + doneCount(c) + " quests");
         }
     }
+
+    // ------------------------------------------------------------------ the progression guide (on by default)
+
+    private static void guideSteps() {
+        section("Progression guide (on by default)");
+        check("the guide is on by default", () -> BotConfig.progressionGuide, () -> "progressionGuide " + BotConfig.progressionGuide);
+        talkStep("\"what next?\" names the next quest", "what next?", l -> l.toLowerCase(Locale.ROOT).contains("quest") || QuestBook.nextLine(host) != null && l.contains(QuestBook.nextLine(host).substring(1, Math.max(2, QuestBook.nextLine(host).indexOf('"', 1)))));
+        check("/bot next has a line for you", () -> QuestBook.nextLine(host) != null, () -> "" + QuestBook.nextLine(host));
+        check("with nothing else to do it keeps going (routines: stock up, build onto home, explore)", () -> {
+            a.routineRest = 0; a.routineStep = 0;
+            routineSeen = new StringBuilder();
+            for (int i = 0; i < 5; i++) { a.routineRest = 0; Task t = com.mrmcclean.tekkitbots.plan.Routines.next(a); if (t == null) return false; routineSeen.append(i == 0 ? "" : ", ").append(t.describe()); }
+            return true;
+        }, () -> routineSeen == null ? "" : routineSeen.toString());
+        check("...and works through the pack's mods (the cheapest mod item it hasn't made)", () -> { Task t = com.mrmcclean.tekkitbots.plan.Routines.packItem(a); routineSeen = new StringBuilder(t == null ? "nothing" : t.describe()); return t != null; },
+                () -> routineSeen + " (" + com.mrmcclean.tekkitbots.plan.Routines.packItems().size() + " mod items with a known way)");
+
+        section("Names over bots (on by default)");
+        step("drawn with the switch on, none with it off", () -> {
+            tagsWas = BotConfig.nametags; BotConfig.nametags = true;
+            clear(a);
+            BlockPos at = surface(a.entity.world, host.getPosition());
+            host.connection.setPlayerLocation(at.getX() + 0.5, at.getY(), at.getZ() + 0.5, 0, 0); // looking south (+z)
+            a.entity.connection.setPlayerLocation(at.getX() + 0.5, surface(a.entity.world, at.add(0, 0, 4)).getY(), at.getZ() + 4.5, 180, 0);
+            tagsBefore = com.mrmcclean.tekkitbots.client.BotNametags.tagsDrawn;
+        }, () -> {
+            if (curTicks == 60) { tagsOn = com.mrmcclean.tekkitbots.client.BotNametags.tagsDrawn - tagsBefore; BotConfig.nametags = false; tagsBefore = com.mrmcclean.tekkitbots.client.BotNametags.tagsDrawn; }
+            if (curTicks < 120) return false;
+            BotConfig.nametags = tagsWas;
+            return tagsOn > 0 && com.mrmcclean.tekkitbots.client.BotNametags.tagsDrawn == tagsBefore;
+        }, 20 * 10, () -> tagsOn + " drawn with the switch on, " + (com.mrmcclean.tekkitbots.client.BotNametags.tagsDrawn - tagsBefore) + " with it off");
+    }
+
+    // ------------------------------------------------------------------ Galacticraft, from the first machine to the Moon
+
+    private static com.mrmcclean.tekkitbots.plan.AssemblyRecipe gcPick(String machine, String outId) {
+        for (com.mrmcclean.tekkitbots.plan.AssemblyRecipe r : com.mrmcclean.tekkitbots.plan.GcAssembly.all)
+            if (r.machine.equals(machine) && (outId == null || (r.output.getItem().getRegistryName() + ":" + r.output.getMetadata()).equals(outId))) return r;
+        return null;
+    }
+
+    /** The bot gets the machine, coal and one of each part (a test shortcut: the gathering is tested elsewhere), then makes it. */
+    private static void gcMake(com.mrmcclean.tekkitbots.plan.AssemblyRecipe r) {
+        clear(a);
+        if (r == null) return;
+        a.body.add(r.station.copy());
+        a.body.add(new ItemStack(Items.COAL, 8));
+        for (net.minecraft.item.crafting.Ingredient ing : r.parts) if (ing.getMatchingStacks().length > 0) { ItemStack part = ing.getMatchingStacks()[0].copy(); if (part.getMetadata() == net.minecraftforge.oredict.OreDictionary.WILDCARD_VALUE) part.setItemDamage(0); part.setCount(1); a.body.add(part); }
+        gcBefore = a.body.count(x -> x.isItemEqual(r.output)); // the exact item (a full tank, not the empty one handed over)
+        a.setTask(new Obtain(Want.of(r.output), a.body.count(Want.of(r.output)) + 1), 95);
+    }
+
+    private static com.mrmcclean.tekkitbots.plan.AssemblyRecipe gcR;
+    private static int moonDim;
+
+    private static void galacticraftSteps() {
+        section("Galacticraft (start to the Moon)");
+        check("the planner reads Galacticraft's machines", () -> !com.mrmcclean.tekkitbots.plan.GcAssembly.all.isEmpty(), () -> {
+            Map<String, Integer> n = new TreeMap<>();
+            for (com.mrmcclean.tekkitbots.plan.AssemblyRecipe r : com.mrmcclean.tekkitbots.plan.GcAssembly.all) n.merge(r.machine, 1, Integer::sum);
+            return n.toString();
+        });
+        String[][] stages = {
+                {"Circuit Fabricator makes a Basic Wafer (the compressor needs one)", "Circuit Fabricator", "galacticraftcore:basic_item:13"},
+                {"NASA Workbench builds a Tier 1 Rocket", "NASA Workbench", "galacticraftcore:rocket_t1:0"},
+                {"Refinery turns a bucket of oil into fuel", "Refinery", null},
+                {"Oxygen Compressor fills an oxygen tank", "Oxygen Compressor", "galacticraftcore:oxygen_tank_light_full:0"}};
+        for (String[] st : stages) {
+            step(st[0], () -> { gcR = gcPick(st[1], st[2]); gcMake(gcR); },
+                    () -> gcR != null && a.body.count(x -> x.isItemEqual(gcR.output)) > gcBefore, 20 * 60,
+                    () -> gcR == null ? "no such recipe (" + com.mrmcclean.tekkitbots.plan.GcAssembly.all.size() + " Galacticraft machine recipes)" : gcR.output.getDisplayName() + " x" + a.body.count(x -> x.isItemEqual(gcR.output)) + "; " + a.status() + "; " + a.lastProblem);
+        }
+        check("compressed iron, oxygen gear and the launch pad now have a way", () -> {
+            for (String id : new String[]{"galacticraftcore:basic_item:11", "galacticraftcore:oxygen_gear:0", "galacticraftcore:landing_pad:0"}) {
+                String[] p = id.split(":");
+                net.minecraft.item.Item it = net.minecraftforge.fml.common.registry.ForgeRegistries.ITEMS.getValue(new net.minecraft.util.ResourceLocation(p[0], p[1]));
+                if (it == null || Knowledge.cost(new ItemStack(it, 1, Integer.parseInt(p[2]))) == Double.POSITIVE_INFINITY) return false;
+            }
+            return true;
+        }, () -> {
+            net.minecraft.item.Item it = net.minecraftforge.fml.common.registry.ForgeRegistries.ITEMS.getValue(new net.minecraft.util.ResourceLocation("galacticraftcore", "basic_item"));
+            return it == null ? "no Galacticraft" : "compressed iron: " + Knowledge.whyNot(new ItemStack(it, 1, 11));
+        });
+        step("by rocket to the Moon", () -> {
+            clear(a);
+            moonDim = Integer.MIN_VALUE;
+            for (int id : net.minecraftforge.common.DimensionManager.getStaticDimensionIDs()) if (com.mrmcclean.tekkitbots.travel.Rockets.tier(id) == 1) moonDim = id;
+            if (moonDim == Integer.MIN_VALUE) return;
+            for (String id : new String[]{"galacticraftcore:rocket_t1:0", "galacticraftcore:bucket_fuel:0", "galacticraftcore:bucket_fuel:0", "galacticraftcore:oxygen_mask:0", "galacticraftcore:oxygen_gear:0", "galacticraftcore:oxygen_tank_light_full:0"}) {
+                String[] p = id.split(":");
+                net.minecraft.item.Item it = net.minecraftforge.fml.common.registry.ForgeRegistries.ITEMS.getValue(new net.minecraft.util.ResourceLocation(p[0], p[1]));
+                if (it != null) a.body.add(new ItemStack(it, 1, Integer.parseInt(p[2])));
+            }
+            a.setTask(new Travel(moonDim, "test"), 95);
+        }, () -> moonDim == Integer.MIN_VALUE || a.entity != null && a.dim() == moonDim, 20 * 60,
+                () -> moonDim == Integer.MIN_VALUE ? "no Moon in this pack" : "in " + Dimensions.displayName(a.dim()) + "; " + a.status() + "; " + a.lastProblem);
+        step("...and back to the Overworld with the same rocket", () -> { if (moonDim != Integer.MIN_VALUE) a.setTask(new Travel(0, "test"), 95); },
+                () -> moonDim == Integer.MIN_VALUE || a.entity != null && a.dim() == 0, 20 * 60, () -> "in " + Dimensions.displayName(a.dim()) + "; " + a.status() + "; " + a.lastProblem);
+        check("the Tier 2 rocket: every part has a way but the schematic (dungeon loot on the Moon)", () -> {
+            com.mrmcclean.tekkitbots.plan.AssemblyRecipe t2 = gcPick("NASA Workbench", "galacticraftplanets:rocket_t2:0");
+            if (t2 == null) return net.minecraftforge.fml.common.registry.ForgeRegistries.ITEMS.getValue(new net.minecraft.util.ResourceLocation("galacticraftplanets", "rocket_t2")) == null;
+            for (int i = 0; i < t2.parts.size(); i++) {
+                ItemStack part = t2.parts.get(i).getMatchingStacks()[0];
+                boolean known = Knowledge.cost(part) < Double.POSITIVE_INFINITY;
+                if (t2.keep.contains(i) ? known : !known) return false;
+            }
+            return true;
+        }, () -> {
+            com.mrmcclean.tekkitbots.plan.AssemblyRecipe t2 = gcPick("NASA Workbench", "galacticraftplanets:rocket_t2:0");
+            if (t2 == null) return "no Tier 2 rocket recipe read";
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < t2.parts.size(); i++) {
+                ItemStack part = t2.parts.get(i).getMatchingStacks()[0];
+                if (Knowledge.cost(part) == Double.POSITIVE_INFINITY) sb.append(sb.length() == 0 ? "no way yet: " : "; ").append(part.getDisplayName()).append(t2.keep.contains(i) ? " (the schematic)" : " (" + Knowledge.whyNot(part) + ")");
+            }
+            return sb.length() == 0 ? "every part has a way, the schematic too" : sb.toString();
+        });
+        step("", () -> clear(a), () -> true, 1, null);
+    }
+
+    private static String chatWas;
+    private static int saidBefore;
+    private static boolean updateLeaked;
+
+    /** botChat: replies lets answers through but not updates; off lets nothing through. */
+    private static void chatSteps() {
+        section("Bot chat levels");
+        step("replies: an update stays quiet, an answer gets through", () -> {
+            chatWas = BotConfig.botChat; BotConfig.botChat = "replies";
+            clear(a);
+            a.replyUntil = 0;
+            saidBefore = a.stats.getOrDefault("said", 0);
+            Chat.say(a, "Just an update on what I'm doing.", false);
+            updateLeaked = a.stats.getOrDefault("said", 0) != saidBefore;
+            saidBefore = a.stats.getOrDefault("said", 0);
+            a.entity.connection.setPlayerLocation(host.posX + 2, host.posY, host.posZ, 0, 0);
+            say(a, "what are you doing?");
+        }, () -> !updateLeaked && a.stats.getOrDefault("said", 0) > saidBefore, 20 * 20, () -> (updateLeaked ? "the update was said; " : "") + "answer lines " + (a.stats.getOrDefault("said", 0) - saidBefore) + "; last \"" + a.lastLine + "\"");
+        step("off: not even an answer", () -> {
+            BotConfig.botChat = "off";
+            saidBefore = a.stats.getOrDefault("said", 0);
+            say(a, "what are you doing?");
+        }, () -> curTicks > 100 && a.stats.getOrDefault("said", 0) == saidBefore, 20 * 10, () -> (a.stats.getOrDefault("said", 0) - saidBefore) + " lines said");
+        step("", () -> BotConfig.botChat = chatWas == null ? "all" : chatWas, () -> true, 1, null);
+    }
+
+    private static boolean tagsWas;
+    private static StringBuilder routineSeen;
+    private static int tagsBefore, tagsOn;
 
     // ------------------------------------------------------------------ optional feature: bot towns
 

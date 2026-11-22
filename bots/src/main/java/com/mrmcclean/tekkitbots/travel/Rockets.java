@@ -1,0 +1,124 @@
+package com.mrmcclean.tekkitbots.travel;
+
+import com.mrmcclean.tekkitbots.Bot;
+import com.mrmcclean.tekkitbots.TekkitBots;
+import com.mrmcclean.tekkitbots.plan.Want;
+import net.minecraft.entity.Entity;
+import net.minecraft.init.Items;
+import net.minecraft.inventory.IInventory;
+import net.minecraft.item.Item;
+import net.minecraft.item.ItemStack;
+import net.minecraft.util.ResourceLocation;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.Teleporter;
+import net.minecraft.world.WorldServer;
+import net.minecraftforge.fml.common.registry.ForgeRegistries;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Predicate;
+
+/**
+ * Galacticraft travel for bots: a rocket of the tier the place needs (the Moon 1, Mars 2, the asteroids and Venus 3),
+ * a bucket of fuel for each trip, and oxygen gear to breathe there (mask, gear, a full tank, worn in Galacticraft's
+ * own gear slots). A launch uses the fuel and takes the bot to the surface by the place's spawn; the rocket comes
+ * with it for the trip back. (The launch pad and the flight itself aren't acted out: the parts and the fuel are.)
+ */
+public final class Rockets {
+    private Rockets() {}
+
+    public static int tier(int dim) {
+        String n = Dimensions.name(dim);
+        if (n.contains("moon")) return 1;
+        if (n.contains("mars")) return 2;
+        if (n.contains("asteroid") || n.contains("venus")) return 3;
+        return 0;
+    }
+
+    public static boolean isRocketDim(int dim) { return tier(dim) > 0; }
+
+    static ItemStack item(String id, int meta) {
+        Item i = ForgeRegistries.ITEMS.getValue(new ResourceLocation(id));
+        return i == null ? ItemStack.EMPTY : new ItemStack(i, 1, meta);
+    }
+
+    static ItemStack rocket(int tier) {
+        return tier <= 1 ? item("galacticraftcore:rocket_t1", 0) : tier == 2 ? item("galacticraftplanets:rocket_t2", 0) : item("galacticraftplanets:rocket_t3", 0);
+    }
+
+    static Predicate<ItemStack> isItem(String id) { return s -> s.getItem().getRegistryName() != null && s.getItem().getRegistryName().toString().equals(id); }
+
+    /** A rocket of at least this tier (any of its kinds: with or without storage). */
+    static Predicate<ItemStack> rocketAtLeast(int tier) {
+        return s -> { if (s.getItem().getRegistryName() == null) return false; String n = s.getItem().getRegistryName().toString();
+            return n.equals("galacticraftplanets:rocket_t3") || tier <= 2 && n.equals("galacticraftplanets:rocket_t2") && s.getMetadata() < 10 || tier <= 1 && n.equals("galacticraftcore:rocket_t1"); };
+    }
+
+    static final Predicate<ItemStack> FULL_TANK = s -> { if (s.getItem().getRegistryName() == null) return false; String n = s.getItem().getRegistryName().toString(); return n.startsWith("galacticraftcore:oxygen_tank_") && s.getItemDamage() < s.getMaxDamage() / 2; };
+
+    /** What the bot still needs for a trip to dim (in the order to get them), empty when it can go. */
+    public static List<Want> missing(Bot b, int dim) {
+        int t = Math.max(tier(dim), tier(b.dim()));
+        List<Want> out = new ArrayList<>();
+        if (b.body.count(rocketAtLeast(t)) == 0) out.add(Want.of(rocket(t)));
+        if (b.body.count(isItem("galacticraftcore:bucket_fuel")) == 0) out.add(Want.of(item("galacticraftcore:bucket_fuel", 0)));
+        if (dim != 0) {
+            if (b.body.count(isItem("galacticraftcore:oxygen_mask")) == 0 && !wearing(b, 0)) out.add(Want.of(item("galacticraftcore:oxygen_mask", 0)));
+            if (b.body.count(isItem("galacticraftcore:oxygen_gear")) == 0 && !wearing(b, 1)) out.add(Want.of(item("galacticraftcore:oxygen_gear", 0)));
+            if (b.body.count(FULL_TANK) == 0 && !wearing(b, 2)) out.add(Want.of(item("galacticraftcore:oxygen_tank_light_full", 0)));
+        }
+        return out;
+    }
+
+    /** Galacticraft's own gear inventory for a player (0 mask, 1 gear, 2 and 3 tanks), or null. */
+    static IInventory gear(Bot b) {
+        try {
+            Object stats = Class.forName("micdoodle8.mods.galacticraft.core.entities.player.GCPlayerStats").getMethod("get", Entity.class).invoke(null, b.entity);
+            return (IInventory) stats.getClass().getMethod("getExtendedInventory").invoke(stats);
+        } catch (Throwable t) { return null; }
+    }
+
+    static boolean wearing(Bot b, int slot) { IInventory g = gear(b); return g != null && !g.getStackInSlot(slot).isEmpty(); }
+
+    /** Puts on the mask, gear and a tank from its bag (what isn't worn yet). */
+    static void suitUp(Bot b) {
+        IInventory g = gear(b);
+        if (g == null) return;
+        Object[][] wear = {{0, isItem("galacticraftcore:oxygen_mask")}, {1, isItem("galacticraftcore:oxygen_gear")}, {2, FULL_TANK}};
+        for (Object[] w : wear) {
+            int slot = (Integer) w[0];
+            if (!g.getStackInSlot(slot).isEmpty()) continue;
+            @SuppressWarnings("unchecked") List<ItemStack> got = b.body.takeStacks((Predicate<ItemStack>) w[1], 1);
+            if (!got.isEmpty()) g.setInventorySlotContents(slot, got.get(0));
+        }
+    }
+
+    /** The launch: suited up, a bucket of fuel used, off to dim's surface. Null when it went, else why not. */
+    public static String launch(Bot b, int dim) {
+        if (!missing(b, dim).isEmpty()) return "not ready to launch";
+        WorldServer to = b.entity.server.getWorld(dim);
+        if (to == null) return "no such place";
+        if (dim != 0) suitUp(b);
+        b.body.take(isItem("galacticraftcore:bucket_fuel"), 1);
+        b.body.add(new ItemStack(Items.BUCKET));
+        TekkitBots.LOG.info("{} launches to {}", b.name, Dimensions.displayName(dim));
+        b.entity.server.getPlayerList().transferPlayerToDimension(b.entity, dim, new Landing(to));
+        return null;
+    }
+
+    /** Sets the bot down on the surface by the place's spawn (no portal is made). */
+    static final class Landing extends Teleporter {
+        final WorldServer w;
+        Landing(WorldServer w) { super(w); this.w = w; }
+        @Override public void placeInPortal(Entity e, float yaw) {
+            BlockPos sp = w.getSpawnPoint();
+            BlockPos top = w.getTopSolidOrLiquidBlock(sp);
+            if (top.getY() < 2) top = new BlockPos(sp.getX(), 80, sp.getZ());
+            e.setLocationAndAngles(top.getX() + 0.5, top.getY() + 0.1, top.getZ() + 0.5, yaw, 0);
+            e.motionX = e.motionY = e.motionZ = 0;
+        }
+        @Override public boolean placeInExistingPortal(Entity e, float yaw) { placeInPortal(e, yaw); return true; }
+        @Override public boolean makePortal(Entity e) { return true; }
+        @Override public void removeStalePortalLocations(long t) {}
+    }
+}

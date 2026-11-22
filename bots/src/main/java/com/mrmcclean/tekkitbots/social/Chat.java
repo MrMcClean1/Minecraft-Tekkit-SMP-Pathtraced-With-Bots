@@ -47,6 +47,13 @@ public final class Chat {
         if (b.entity == null || msg == null || msg.isEmpty()) return;
         msg = LocalModel.tame(msg, b);
         if (msg == null) return;
+        // botChat: all (default), replies (only within 20 s of a player speaking to it), off
+        boolean reply = replyTo != null || b.entity.world.getTotalWorldTime() < b.replyUntil;
+        if (BotConfig.botChat.equals("off") || BotConfig.botChat.equals("replies") && !reply) {
+            TekkitBots.LOG.info("(quiet) <{}> {}", b.name, msg);
+            b.lastLine = msg;
+            return;
+        }
         ITextComponent line = new TextComponentTranslation("chat.type.text", b.entity.getDisplayName(), msg);
         net.minecraft.server.MinecraftServer s = BotManager.INSTANCE.server();
         if (s == null) return;
@@ -189,6 +196,7 @@ public final class Chat {
     /** One bot hears one message. */
     public static void hear(Bot b, EntityPlayerMP from, String text, boolean addressed) {
         EntityPlayer was = b.voice.to;
+        if (addressed && b.entity != null) b.replyUntil = b.entity.world.getTotalWorldTime() + 20 * 20; // what it says next is a reply
         try { hearInner(b, from, text, addressed); } finally { b.voice.to = was; }
     }
 
@@ -404,7 +412,8 @@ public final class Chat {
             ModelChat.phrase(b, from, text, "How to get " + w.name() + " in this pack: " + how + ".", "For " + w.name() + ", " + how + ".", w.name());
             return;
         }
-        if (has(t, "what should i do next", "what's my next quest", "whats my next quest", "what do i do next", "what should i work on", "my next quest")) {
+        if (has(t, "what should i do next", "what's my next quest", "whats my next quest", "what do i do next", "what should i work on", "my next quest", "what next", "what now", "next step", "whats next", "what's next")) {
+            if (!com.mrmcclean.tekkitbots.BotConfig.progressionGuide) { v.say("The progression guide is off (/bot guide on)."); return; }
             String next = QuestBook.nextLine(from);
             if (next == null) { v.say("You've done every quest I know about!"); return; }
             ModelChat.phrase(b, from, text, "The player's next quest: " + next, "Your next quest: " + next + ".", next.substring(1, Math.max(1, next.indexOf('"', 1))));
