@@ -32,7 +32,7 @@ Shader check: GL shaders in `pathtracer/src/main/resources/assets/betapt/shaders
 |---|---|---|
 | `TekkitSMP-J25` | Cleanroom 0.7.14 (Java 25, LWJGL 3) | Main. Vulkan hardware RT on. World: `saves\World` |
 | `TekkitSMP` | Forge 14.23.5.2860 (Java 8, LWJGL 2) | Same content, OpenGL tracer only |
-| `BetaPT`, `BetaPT-Modpack`, `BetaPTModpack`, `BetaPT-Vulkan-Check` | Babric | `mods\betapt.jar` |
+| `BetaPT`, `BetaPT-Modpack` (BetaPTModpack, BetaPT-Vulkan-Check and BetaPTDev deleted 2026-11-21) | Babric | `mods\betapt.jar` |
 | `AlphaPT` | OSL | `mods\alphapt.jar` |
 
 Keep the two Tekkit packs in step: same content mods and versions (tekkitpt, ae2-uel, tekkitbots, DistantHorizons) and the same DH / EntityCulling settings. Known deliberate differences are only the Java-version swaps (mixinbooter/configanytime vs Cleanroom built-ins, phosphor vs Alfheim, Forgelin vs Forgelin-Continuous, Charset modules vs Charset full, AppleSkin vs LemonSkin, etc).
