@@ -21,16 +21,17 @@ A language model running **on your own computer** can make their chat feel like 
 ## Setting it up
 
 1. Install [Ollama](https://ollama.com) and leave it running. On Windows with an AMD Radeon RX 7000 card, Ollama uses the GPU through ROCm.
-2. Start the game. In single player, `localmodel mode=auto` turns the model on. The first time, the mod asks Ollama to download `bonsai-2:9b` (about 3.2 GB). Bots use scripted chat until it's ready.
+2. Start the game. In single player, `localmodel mode=auto` turns the model on. The first time, the mod asks Ollama to download `qwen3.5:4b` (about 3.4 GB). Bots use scripted chat until it's ready.
 3. Check it with `/bot model`.
 
-To download it yourself instead: `ollama pull bonsai-2:9b`.
+To download it yourself instead: `ollama pull qwen3.5:4b`.
 
 ## Which model
 
 | Model | Size | Notes |
 |---|---|---|
-| `bonsai-2:9b` (default) | 3.2 GB | Good instruction following. Run with thinking off (the mod sends `think: false`), so replies come in 1–3 s on a recent GPU. |
+| `qwen3.5:4b` (default since 2026-11-22, every version) | 3.1 GB in graphics memory | Chosen to leave the most graphics memory and frame time to the path tracer: 19/25 in game (20/25 with the alternative prompts), planner 5/5, 0.19 s a reply. |
+| `bonsai-2:9b` | 3.2 GB | Good instruction following. Run with thinking off (the mod sends `think: false`), so replies come in 1–3 s on a recent GPU. |
 | `qwen3.5:4b` | ~3.4 GB | Faster, for smaller cards, or to leave more VRAM to the path tracer. |
 | `llama3.2:3b` | ~2 GB | Fastest of these, and good at following the ACTION format. |
 | `gemma4:e4b` | ~10 GB download | Gemma 4's small model. |
@@ -44,7 +45,8 @@ To download it yourself instead: `ollama pull bonsai-2:9b`.
 
 | Model | Chat actions | In game | Planner | Reply | In VRAM |
 |---|---|---|---|---|---|
-| `huihui_ai/gemma-4-abliterated:12b` (used now) | 25/25 | 23/25 | 3/5, 4/5 with the survival-first prompt | 0.35 s | 7.5 GB |
+| `qwen3.5:4b` (default from 2026-11-22) | 18/25 | 19/25 | 5/5 | 0.19 s | 3.1 GB |
+| `huihui_ai/gemma-4-abliterated:12b` (the packs' model until 2026-11-22; `/bot model use` it for the best loose wording) | 25/25 | 23/25 | 3/5, 4/5 with the survival-first prompt | 0.35 s | 7.5 GB |
 | `hf.co/unsloth/Qwen3.6-35B-A3B-GGUF:UD-IQ2_M` | 23/25 | 22/25 | 5/5 | 0.2 s | 10.9 GB: too much next to the path tracer |
 | `qwen3.5:9b` (the packs' model before) | 20/25 | 20/25 | 5/5 | 0.27 s | 5.5 GB |
 | `richardyoung/gpt-oss-20b-abliterated` | 20/25 | 19/25 | 5/5 | 0.95 s (always thinks) | 13 GB |
