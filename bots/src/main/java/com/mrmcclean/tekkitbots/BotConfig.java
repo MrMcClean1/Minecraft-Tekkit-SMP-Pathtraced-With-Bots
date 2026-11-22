@@ -75,6 +75,7 @@ public final class BotConfig {
     public static int planSeconds = 30;
     public static boolean learnPlayers = true;      // learn each player's shorthand from rephrasings and corrections
     public static int maxLessons = 30;
+    public static boolean houseBed = true, houseChest = true, houseFurnace = true; // what a bot puts in its home (as the Classic bots' house.* options)
     public static boolean playerAutoCraft = true;  // /craft: players craft with the parts made first    // go back for its things after dying
     public static boolean autoUnstuck = true;      // notice when it hasn't moved and get itself out
     public static boolean unstuckTeleport = true;  // last resort: move to the nearest safe spot    // build and light portals when there isn't one
@@ -212,6 +213,9 @@ public final class BotConfig {
         allowTwilightForest = cfg.getBoolean("allowTwilightForest", d, allowTwilightForest, "The Twilight Forest.");
         allowOtherDimensions = cfg.getBoolean("allowOtherDimensions", d, allowOtherDimensions, "Anything else (Galacticraft planets...): only behind a player.");
         travelOnOwn = cfg.getBoolean("travelOnOwn", d, travelOnOwn, "Bots go to allowed dimensions by themselves for quests and materials.");
+        houseBed = cfg.getBoolean("houseBed", b, houseBed, "A bot puts a bed in its home.");
+        houseChest = cfg.getBoolean("houseChest", b, houseChest, "A bot puts a chest in its home.");
+        houseFurnace = cfg.getBoolean("houseFurnace", b, houseFurnace, "A bot puts a furnace in its home.");
         playerAutoCraft = cfg.getBoolean("playerAutoCraft", b, playerAutoCraft, "Players may use /craft to make an item and every part it needs from their inventory (3 x 3 recipes need a crafting table close by).");
         modelPlanning = cfg.getBoolean("modelPlanning", b, modelPlanning, "With a model on, it picks what each bot does next from the things it really can do (the scripted checks still decide what's allowed).");
         serverModelPlanning = cfg.getBoolean("serverModelPlanning", b, serverModelPlanning, "The same on a dedicated server (at the lowest priority in the model queue, at most once a minute a bot).");
