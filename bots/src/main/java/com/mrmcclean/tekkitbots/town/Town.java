@@ -42,6 +42,8 @@ public final class Town extends WorldSavedData {
     }
 
     public boolean active;
+    /** Called off (/bot town stop): not founded again by itself. */
+    public boolean stopped;
     public int dim;
     public BlockPos center = BlockPos.ORIGIN;
     public long foundedDay;
@@ -73,7 +75,7 @@ public final class Town extends WorldSavedData {
 
     /** Founds the town here with these bots, jobs handed out in order (builder, farmer, miner, guard, trader). */
     public void found(World w, BlockPos at, Collection<Bot> bots) {
-        active = true; dim = w.provider.getDimension(); center = at; foundedDay = day(w);
+        active = true; stopped = false; dim = w.provider.getDimension(); center = at; foundedDay = day(w);
         jobs.clear(); plots.clear(); log.clear(); trades = 0; deposits = 0;
         Job[] order = Job.values();
         int i = 0;
@@ -81,6 +83,24 @@ public final class Town extends WorldSavedData {
         note(w, "founded at " + at.getX() + " " + at.getY() + " " + at.getZ() + " with " + jobs.size() + " bots");
         grow(w);
         markDirty();
+    }
+
+    /**
+     * A town founds itself (towns on, the default): no town yet and never called off, three or more bots in the
+     * Overworld. Centred where the first of them has its home (or stands), with all of them. True if it did.
+     */
+    public static boolean autoFound() {
+        if (!BotConfig.towns) return false;
+        Town t = get();
+        if (t.active || t.stopped) return false;
+        List<Bot> l = new ArrayList<>();
+        for (Bot b : BotManager.INSTANCE.all()) if (b.entity != null && b.dim() == 0 && !b.entity.isDead) l.add(b);
+        if (l.size() < 3) return false;
+        World w = BotManager.INSTANCE.server().getWorld(0);
+        BlockPos at = l.get(0).home() != null ? l.get(0).home() : w.getTopSolidOrLiquidBlock(l.get(0).entity.getPosition());
+        t.found(w, at, l);
+        t.note(w, "founded by the bots themselves");
+        return true;
     }
 
     public void note(World w, String what) {
@@ -167,7 +187,7 @@ public final class Town extends WorldSavedData {
     }
 
     @Override public void readFromNBT(NBTTagCompound n) {
-        active = n.getBoolean("active"); dim = n.getInteger("dim"); center = BlockPos.fromLong(n.getLong("center"));
+        active = n.getBoolean("active"); stopped = n.getBoolean("stopped"); dim = n.getInteger("dim"); center = BlockPos.fromLong(n.getLong("center"));
         foundedDay = n.getLong("founded"); trades = n.getInteger("trades"); deposits = n.getInteger("deposits");
         jobs.clear();
         NBTTagCompound j = n.getCompoundTag("jobs");
@@ -181,7 +201,7 @@ public final class Town extends WorldSavedData {
     }
 
     @Override public NBTTagCompound writeToNBT(NBTTagCompound n) {
-        n.setBoolean("active", active); n.setInteger("dim", dim); n.setLong("center", center.toLong());
+        n.setBoolean("active", active); n.setBoolean("stopped", stopped); n.setInteger("dim", dim); n.setLong("center", center.toLong());
         n.setLong("founded", foundedDay); n.setInteger("trades", trades); n.setInteger("deposits", deposits);
         NBTTagCompound j = new NBTTagCompound();
         for (Map.Entry<String, Job> e : jobs.entrySet()) j.setString(e.getKey(), e.getValue().word());
