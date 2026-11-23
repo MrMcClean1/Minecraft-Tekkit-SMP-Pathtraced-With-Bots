@@ -507,6 +507,7 @@ public final class BotTest {
         guideSteps();
         chatSteps();
         galacticraftSteps();
+        modMachineSteps();
         townSteps();
         progressSteps();
         doctorSteps();
@@ -831,7 +832,9 @@ public final class BotTest {
     // ------------------------------------------------------------------ Galacticraft, from the first machine to the Moon
 
     private static com.mrmcclean.tekkitbots.plan.AssemblyRecipe gcPick(String machine, String outId) {
-        for (com.mrmcclean.tekkitbots.plan.AssemblyRecipe r : com.mrmcclean.tekkitbots.plan.GcAssembly.all)
+        List<com.mrmcclean.tekkitbots.plan.AssemblyRecipe> rs = new ArrayList<>(com.mrmcclean.tekkitbots.plan.GcAssembly.all);
+        rs.addAll(com.mrmcclean.tekkitbots.plan.MachineRecipes.all);
+        for (com.mrmcclean.tekkitbots.plan.AssemblyRecipe r : rs)
             if (r.machine.equals(machine) && (outId == null || (r.output.getItem().getRegistryName() + ":" + r.output.getMetadata()).equals(outId))) return r;
         return null;
     }
@@ -848,6 +851,59 @@ public final class BotTest {
     }
 
     private static com.mrmcclean.tekkitbots.plan.AssemblyRecipe gcR;
+
+    /** Other mods' machines the planner reads (MachineRecipes): each makes what the quest book needs, and those quests have a way now. */
+    private static void modMachineSteps() {
+        section("Forestry (the Carpenter)");
+        check("the planner reads the Carpenter's recipes (their liquid from the Squeezer or water)", () -> gcPick("Carpenter", null) != null, () -> {
+            Map<String, Integer> n = new TreeMap<>();
+            for (com.mrmcclean.tekkitbots.plan.AssemblyRecipe r : com.mrmcclean.tekkitbots.plan.MachineRecipes.all) n.merge(r.machine, 1, Integer::sum);
+            return n.toString();
+        });
+        step("the Carpenter makes an Impregnated Casing (logs and seed oil from seeds)", () -> { gcR = gcPick("Carpenter", "forestry:impregnated_casing:0"); gcMake(gcR); },
+                () -> gcR != null && a.body.count(x -> x.isItemEqual(gcR.output)) > gcBefore, 20 * 60,
+                () -> gcR == null ? "no recipe" : gcR.output.getDisplayName() + " x" + a.body.count(x -> x.isItemEqual(gcR.output)) + " (" + gcR.parts.size() + " parts); " + a.status() + "; " + a.lastProblem);
+        check("the apiary (its quest was skipped) has a way now", () -> modWay("forestry:apiary:0"), () -> modWhy("forestry:apiary:0"));
+
+        section("Mystcraft (the linking book)");
+        step("from paper, an ink vial and leather to a linking book: the Ink Mixer, the book, then used once to write the link", () -> {
+            clear(a);
+            for (String id : new String[]{"mystcraft:blockinkmixer:0", "minecraft:crafting_table:0", "minecraft:paper:0", "mystcraft:vial:0", "minecraft:leather:0", "minecraft:coal:0", "minecraft:coal:0"}) {
+                String[] q = id.split(":");
+                net.minecraft.item.Item it = net.minecraftforge.fml.common.registry.ForgeRegistries.ITEMS.getValue(new net.minecraft.util.ResourceLocation(q[0], q[1]));
+                if (it != null) a.body.add(new ItemStack(it, 1, Integer.parseInt(q[2])));
+            }
+            net.minecraft.item.Item lb = net.minecraftforge.fml.common.registry.ForgeRegistries.ITEMS.getValue(new net.minecraft.util.ResourceLocation("mystcraft", "linkbook"));
+            if (lb != null) a.setTask(new Obtain(Want.of(lb), 1), 95);
+        }, () -> a.body.count(x -> x.getItem().getRegistryName() != null && x.getItem().getRegistryName().toString().equals("mystcraft:linkbook")) > 0, 20 * 60,
+                () -> a.status() + "; " + a.lastProblem + "; plan: " + modWhy("mystcraft:linkbook:0"));
+
+        section("IC2 UU-matter");
+        step("the Mass Fabricator makes UU-matter from scrap (the Recycler's)", () -> { gcR = gcPick("Mass Fabricator", "ic2:itemmisc:202"); gcMake(gcR); },
+                () -> gcR != null && a.body.count(x -> x.isItemEqual(gcR.output)) > gcBefore, 20 * 60,
+                () -> gcR == null ? "no recipe" : a.status() + "; " + a.lastProblem);
+        check("the advanced solar panel (its quest was skipped) has a way now", () -> modWay("advancedsolars:advancedsolarpanel:0"), () -> modWhy("advancedsolars:advancedsolarpanel:0"));
+        section("Thaumcraft (where the planner stands)");
+        for (String id : new String[]{"thaumcraft:salis_mundus:0", "thaumcraft:thaumonomicon:0", "thaumcraft:thaumometer:0", "thaumcraft:goggles:0", "thaumcraft:arcane_workbench:0", "thaumcraft:crystal_essence:0"})
+            check("why not " + id, () -> true, () -> modWhy(id));
+        check("the progression run skips none of these now", () -> {
+            Map<String, String> imp = com.mrmcclean.tekkitbots.progress.ProgressRun.impossible();
+            for (String q : new String[]{"apiary", "linking_book", "adv_solar"}) if (imp.containsKey(q)) return false;
+            return true;
+        }, () -> com.mrmcclean.tekkitbots.progress.ProgressRun.impossible().toString());
+    }
+
+    static boolean modWay(String id) {
+        String[] p = id.split(":");
+        net.minecraft.item.Item it = net.minecraftforge.fml.common.registry.ForgeRegistries.ITEMS.getValue(new net.minecraft.util.ResourceLocation(p[0], p[1]));
+        return it != null && Knowledge.cost(new ItemStack(it, 1, Integer.parseInt(p[2]))) != Double.POSITIVE_INFINITY;
+    }
+
+    static String modWhy(String id) {
+        String[] p = id.split(":");
+        net.minecraft.item.Item it = net.minecraftforge.fml.common.registry.ForgeRegistries.ITEMS.getValue(new net.minecraft.util.ResourceLocation(p[0], p[1]));
+        return it == null ? "no " + id + " in this pack" : Knowledge.whyNot(new ItemStack(it, 1, Integer.parseInt(p[2])));
+    }
     private static int moonDim;
 
     private static void galacticraftSteps() {

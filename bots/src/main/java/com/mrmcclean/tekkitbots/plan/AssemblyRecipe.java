@@ -20,6 +20,10 @@ public final class AssemblyRecipe extends IForgeRegistryEntry.Impl<IRecipe> impl
     public final NonNullList<Ingredient> parts;
     public final java.util.Set<Integer> keep = new java.util.HashSet<>();
     public final String machine;
+    /** Powered (coal now and then), as Galacticraft's and Forestry's machines; a crafting grid or using an item isn't. */
+    public boolean power = true;
+    /** Made by the game's own code from the first part (writing a link into a Mystcraft book), else null: the output as read. */
+    public java.util.function.BiFunction<net.minecraft.entity.player.EntityPlayer, ItemStack, ItemStack> finish;
 
     public AssemblyRecipe(String machine, ItemStack output, ItemStack station, NonNullList<Ingredient> parts) {
         this.machine = machine; this.output = output; this.station = station; this.parts = parts;
