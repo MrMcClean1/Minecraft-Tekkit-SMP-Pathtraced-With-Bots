@@ -133,7 +133,7 @@ public final class BotConfig {
     /** The player takes no harm of any kind (off by default, for testing): in single player (and a LAN game's host) you, on a dedicated server the names in invulnerablePlayers. /bot invulnerable on to turn it on. */
     public static boolean invulnerable = false;
     public static String invulnerablePlayers = "";
-    public static String botChat = "all";           // all: replies and updates; replies: only when spoken to; off: silent (/bot chat)          // names over the bots (they're players: the game's own tags); /bot nametags off // bots follow the quest book and say what to do next ("what next?", /bot next)
+    public static String botChat = "replies";       // replies (default): only when spoken to or about your order; all: updates and small talk too; off: silent (/bot chat)          // names over the bots (they're players: the game's own tags); /bot nametags off // bots follow the quest book and say what to do next ("what next?", /bot next)
     public static boolean towns = true;            // bots with jobs grow a village around a centre once you say /bot town start (on by default)
     public static int townDaysPerHouse = 1;        // in-game days between new plots
     public static boolean progressRun = false;     // one bot plays the quest book on its own and logs a speedrun
@@ -306,7 +306,7 @@ public final class BotConfig {
         String f = "features";
         cfg.setCategoryComment(f, "Optional features, all off until switched on here, with /bot <town|progress|doctor|voice> on, or in the bot menu (H, Team & admin).");
         progressionGuide = cfg.getBoolean("progressionGuide", f, progressionGuide, "Progression guide (on by default): bots work through the quest book on their own and tell you what to do next (\"what next?\", /bot next, the bot menu). Off: no quests unless asked, and no hints.");
-        botChat = cfg.getString("botChat", f, botChat, "What bots say in chat: all (answers, plus updates on what they're doing, news, small talk), replies (only when a player speaks to them: answers and acknowledgements), off (nothing; /bot commands still answer).", new String[]{"all", "replies", "off"});
+        botChat = cfg.getString("botChat", f, botChat, "What bots say in chat: replies (the default: only when a player speaks to them or about an order they were given: answers and acknowledgements), all (answers, plus updates on what they're doing, news, small talk), off (nothing; /bot commands still answer).", new String[]{"all", "replies", "off"});
         invulnerable = cfg.getBoolean("invulnerable", f, invulnerable, "The player takes no harm of any kind: mobs, bots, falls, lava and fire, drowning, the void, starving, explosions (off by default, for testing). In single player (and a LAN game's host) that is you; on a dedicated server, the players named in invulnerablePlayers.");
         invulnerablePlayers = cfg.getString("invulnerablePlayers", f, invulnerablePlayers, "On a dedicated server: the players who take no harm while invulnerable is on (names, comma separated). Empty: nobody there.");
         nametags = cfg.getBoolean("nametags", f, nametags, "Names over the bots (on by default). Bots are players, so these are the game's own name tags; off leaves the bots' out.");
