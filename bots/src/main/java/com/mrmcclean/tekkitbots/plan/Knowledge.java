@@ -63,6 +63,7 @@ public final class Knowledge {
         }
         try { readStations(); } catch (Throwable e) { TekkitBots.LOG.warn("Reading machine crafting grids failed", e); }
         try { GcAssembly.read(); } catch (Throwable e) { TekkitBots.LOG.warn("Reading Galacticraft machines failed", e); }
+        try { MachineRecipes.read(); } catch (Throwable e) { TekkitBots.LOG.warn("Reading other mods' machines failed", e); } // Forestry's Carpenter and others
         for (Map.Entry<ItemStack, ItemStack> e : FurnaceRecipes.instance().getSmeltingList().entrySet()) {
             if (e.getValue().isEmpty() || e.getKey().isEmpty()) continue;
             smeltFrom.computeIfAbsent(e.getValue().getItem(), k -> new ArrayList<>()).add(e.getKey());
@@ -187,8 +188,10 @@ public final class Knowledge {
     private static String whyNot(ItemStack s, int depth) {
         List<IRecipe> rs = recipesFor.get(s.getItem());
         if (rs == null || rs.isEmpty()) return "no recipe, drop, furnace or machine makes it";
+        int matching = 0;
         for (IRecipe r : rs) {
             if (!sameItem(r.getRecipeOutput(), s) && s.getHasSubtypes()) continue;
+            matching++;
             ItemStack station = stationFor.get(r);
             if (station != null && cost(station) == Double.POSITIVE_INFINITY) return "needs the " + station.getDisplayName() + (depth < 4 ? ", which " + whyNot(station, depth + 1) : "");
             for (Ingredient ing : ingredientsOf(r)) {
@@ -200,7 +203,8 @@ public final class Knowledge {
                 }
             }
         }
-        return rs.size() + " recipes, all parts known (" + rs.get(0).getClass().getSimpleName() + ")";
+        if (matching == 0) return "no recipe, drop, furnace or machine makes it (" + rs.size() + " recipes make others of its kind)";
+        return matching + " recipes, all parts known (" + rs.get(0).getClass().getSimpleName() + ")";
     }
 
     // ---- IndustrialCraft's rubber trees: resin comes from tapping a resin spot with a treetap, not from breaking the log

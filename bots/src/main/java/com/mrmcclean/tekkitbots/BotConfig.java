@@ -134,7 +134,7 @@ public final class BotConfig {
     public static boolean invulnerable = false;
     public static String invulnerablePlayers = "";
     public static String botChat = "replies";       // replies (default): only when spoken to or about your order; all: updates and small talk too; off: silent (/bot chat)          // names over the bots (they're players: the game's own tags); /bot nametags off // bots follow the quest book and say what to do next ("what next?", /bot next)
-    public static boolean towns = true;            // bots with jobs grow a village around a centre once you say /bot town start (on by default)
+    public static boolean towns = true;            // bots with jobs grow a village (on by default): three or more bots found one by themselves; /bot town start founds one where you stand
     public static int townDaysPerHouse = 1;        // in-game days between new plots
     public static boolean progressRun = false;     // one bot plays the quest book on its own and logs a speedrun
     public static boolean machineDoctor = false;   // "why isn't my machine working?": a bot checks the machine you look at
@@ -304,13 +304,13 @@ public final class BotConfig {
         rollbackEntries = cfg.getInt("rollbackEntries", p, rollbackEntries, 1000, 1000000, "Bot block changes kept for /bot rollback.");
         claimsPerMember = cfg.getInt("claimsPerMember", p, claimsPerMember, 1, 1000, "Chunks a faction may claim per member.");
         String f = "features";
-        cfg.setCategoryComment(f, "Optional features, all off until switched on here, with /bot <town|progress|doctor|voice> on, or in the bot menu (H, Team & admin).");
+        cfg.setCategoryComment(f, "Bot features. On by default: towns, the progression guide, name tags, bot chat (replies). Off until switched on here, with /bot <progress|doctor|voice|invulnerable> on, or in the bot menu (H): the progression run, machine help, voice chat, player invulnerability.");
         progressionGuide = cfg.getBoolean("progressionGuide", f, progressionGuide, "Progression guide (on by default): bots work through the quest book on their own and tell you what to do next (\"what next?\", /bot next, the bot menu). Off: no quests unless asked, and no hints.");
         botChat = cfg.getString("botChat", f, botChat, "What bots say in chat: replies (the default: only when a player speaks to them or about an order they were given: answers and acknowledgements), all (answers, plus updates on what they're doing, news, small talk), off (nothing; /bot commands still answer).", new String[]{"all", "replies", "off"});
         invulnerable = cfg.getBoolean("invulnerable", f, invulnerable, "The player takes no harm of any kind: mobs, bots, falls, lava and fire, drowning, the void, starving, explosions (off by default, for testing). In single player (and a LAN game's host) that is you; on a dedicated server, the players named in invulnerablePlayers.");
         invulnerablePlayers = cfg.getString("invulnerablePlayers", f, invulnerablePlayers, "On a dedicated server: the players who take no harm while invulnerable is on (names, comma separated). Empty: nobody there.");
         nametags = cfg.getBoolean("nametags", f, nametags, "Names over the bots (on by default). Bots are players, so these are the game's own name tags; off leaves the bots' out.");
-        towns = cfg.getBoolean("towns", f, towns, "Bot towns: /bot town start founds one where you stand; bots get jobs (builder, farmer, miner, guard, trader) and grow a village over in-game days.");
+        towns = cfg.getBoolean("towns", f, towns, "Bot towns (on by default): three or more bots in the Overworld found one by themselves (/bot town stop calls it off for good); /bot town start founds one where you stand. Bots get jobs (builder, farmer, miner, guard, trader) and grow a village over in-game days.");
         townDaysPerHouse = cfg.getInt("townDaysPerHouse", f, townDaysPerHouse, 1, 100, "In-game days between new building plots in a bot town.");
         progressRun = cfg.getBoolean("progressRun", f, progressRun, "Unattended progression: /bot progress start <name> plays the quest book from punching trees toward the rocket and logs each step with times (tekkitbots-speedrun.log); /bot progress shows the summary.");
         machineDoctor = cfg.getBoolean("machineDoctor", f, machineDoctor, "Ask a bot \"why isn't my machine working?\" while looking at a machine: it checks power, input, output, fuel and pipes and answers in plain words.");

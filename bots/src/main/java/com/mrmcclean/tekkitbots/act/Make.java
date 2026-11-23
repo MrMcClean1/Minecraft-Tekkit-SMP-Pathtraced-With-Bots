@@ -67,7 +67,7 @@ public final class Make {
                 // a Galacticraft machine: the parts go in, the result comes out (coal now and then for its power)
                 com.mrmcclean.tekkitbots.plan.AssemblyRecipe a = (com.mrmcclean.tekkitbots.plan.AssemblyRecipe) recipe;
                 if (b.body.count(x -> x.isItemEqual(a.station)) == 0) return fail("no " + a.machine);
-                if (done % 4 == 0 && b.body.take(x -> x.getItem() == Items.COAL, 1) == 0) return done > 0 ? Status.DONE : fail("no coal to power the " + a.machine);
+                if (a.power && done % 4 == 0 && b.body.take(x -> x.getItem() == Items.COAL, 1) == 0) return done > 0 ? Status.DONE : fail("no coal to power the " + a.machine);
                 String why = assemble(b, a);
                 if (why != null) return done > 0 ? Status.DONE : fail(why);
                 done++;
@@ -85,6 +85,7 @@ public final class Make {
     static String assemble(Bot b, com.mrmcclean.tekkitbots.plan.AssemblyRecipe a) {
         EntityPlayer p = b.entity;
         int[] use = new int[p.inventory.mainInventory.size()];
+        ItemStack first = ItemStack.EMPTY;
         for (int i = 0; i < a.parts.size(); i++) {
             Ingredient ing = a.parts.get(i);
             int slot = -1;
@@ -93,15 +94,17 @@ public final class Make {
                 if (!st.isEmpty() && ing.apply(st) && st.getCount() > use[s]) { slot = s; break; }
             }
             if (slot < 0) return "missing " + Want.of(ing).name() + " for the " + a.machine;
+            if (i == 0) { first = p.inventory.mainInventory.get(slot).copy(); first.setCount(1); }
             if (!a.keep.contains(i)) use[slot]++;
         }
         for (int s = 0; s < use.length; s++) if (use[s] > 0) {
             ItemStack st = p.inventory.mainInventory.get(s);
-            boolean bucket = st.getItem().getRegistryName() != null && st.getItem().getRegistryName().getPath().startsWith("bucket_");
+            boolean bucket = st.getItem() == Items.WATER_BUCKET || st.getItem() == Items.LAVA_BUCKET || st.getItem().getRegistryName() != null && st.getItem().getRegistryName().getPath().startsWith("bucket_");
             st.shrink(use[s]);
             if (bucket) b.body.add(new ItemStack(Items.BUCKET, use[s])); // the oil's bucket comes back... as the fuel's
         }
-        ItemStack out = a.output.copy();
+        ItemStack out = a.finish != null ? a.finish.apply(p, first) : a.output.copy();
+        if (out == null || out.isEmpty()) return "the " + a.machine + " gave nothing";
         if (out.getItem().getRegistryName() != null && out.getItem().getRegistryName().getPath().startsWith("bucket_")) b.body.take(x -> x.getItem() == Items.BUCKET, 1);
         b.noteCrafted(out);
         com.mrmcclean.tekkitbots.quest.QuestBook.crafted(p, out);
