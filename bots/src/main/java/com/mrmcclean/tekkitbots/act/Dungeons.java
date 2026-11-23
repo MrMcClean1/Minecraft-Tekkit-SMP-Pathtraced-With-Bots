@@ -89,11 +89,19 @@ public final class Dungeons {
             switch (step) {
                 case 0: { // where is it? the boss spawner or the chest in the loaded ground around; else look further afield
                     if (looks == 0) lastStages.clear();
-                    chest = b.scanFor(Dungeons::isChest, 96, false);
-                    spawner = b.scanFor(s -> isDungeonBlock(s) && !isChest(s), 96, false);
+                    chest = tileNear(b, "TreasureChest", 6);   // the dungeon's tile entities in the loaded chunks around (any depth)
+                    spawner = tileNear(b, "DungeonSpawner", 6);
                     near = spawner != null ? spawner : chest;
                     if (near == null) {
                         if (++looks > 12) return fail("no dungeon anywhere around here on " + Dimensions.displayName(b.dim()));
+                        // where Galacticraft put this place's nearest dungeon (its own reckoning, as its dungeon finder points): walk over, then look
+                        BlockPos d = located(b);
+                        if (d != null && b.entity.getDistanceSq(d) > 40 * 40) {
+                            phase = "heading for the dungeon at " + d.getX() + " " + d.getZ() + " (" + (int) Math.sqrt(b.entity.getDistanceSq(d)) + " blocks)";
+                            if (looks == 1) stage("the dungeon is at " + d.getX() + " " + d.getZ() + ", " + (int) Math.sqrt(b.entity.getDistanceSq(d)) + " blocks away");
+                            BlockPos top = b.entity.world.getTopSolidOrLiquidBlock(b.entity.getPosition().add(Math.max(-48, Math.min(48, d.getX() - b.entity.getPosition().getX())), 0, Math.max(-48, Math.min(48, d.getZ() - b.entity.getPosition().getZ()))));
+                            return start(new Basic.GoTo(top, 4, true, 20 * 60 * 2)); // a leg at a time, looking each time
+                        }
                         phase = "looking for the dungeon (" + looks + ")";
                         return start(new Explore(160));
                     }
@@ -123,7 +131,7 @@ public final class Dungeons {
                         stage("fighting the " + boss.getName());
                         return start(new Boss.Fight(boss));
                     }
-                    if (chest == null) chest = b.scanFor(Dungeons::isChest, 48, false);
+                    if (chest == null) chest = tileNear(b, "TreasureChest", 4);
                     if (chest == null) return fail("no treasure chest in this dungeon");
                     step = 3;
                     return Status.RUNNING;
@@ -179,10 +187,52 @@ public final class Dungeons {
         }
 
         @Override protected Status subFinished(Bot b, Task s, Status st) {
-            if (s instanceof Explore) return null;          // looked about: look again
+            if (s instanceof Explore || s instanceof Basic.GoTo) return null; // looked about, or a leg nearer: look again
             if (s instanceof Boss.Fight) return null;      // the boss down (or away): carry on
             return super.subFinished(b, s, st);
         }
+    }
+
+    /**
+     * The nearest dungeon of this place, as Galacticraft works it out from the world's seed (MapGenDungeon: one in each
+     * square of its spacing, the same reckoning its dungeon finder uses): the middle of its chunk, or null.
+     */
+    static BlockPos located(Bot b) {
+        try {
+            net.minecraft.world.World w = b.entity.world;
+            Class<?> gp = Class.forName("micdoodle8.mods.galacticraft.api.world.IGalacticraftWorldProvider");
+            if (!gp.isInstance(w.provider)) return null;
+            int spacing = (Integer) gp.getMethod("getDungeonSpacing").invoke(w.provider);
+            if (spacing <= 0) return null;
+            java.lang.reflect.Method pos = Class.forName("micdoodle8.mods.galacticraft.core.world.gen.dungeon.MapGenDungeon").getMethod("getDungeonPosForCoords", net.minecraft.world.World.class, int.class, int.class, int.class);
+            BlockPos best = null;
+            double bd = Double.MAX_VALUE;
+            int x = (int) Math.floor(b.entity.posX), z = (int) Math.floor(b.entity.posZ);
+            for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) {
+                long p = (Long) pos.invoke(null, w, (x + i * spacing) / 16, (z + j * spacing) / 16, spacing); // as Galacticraft divides (towards zero)
+                BlockPos at = new BlockPos(((int) (p >> 32)) * 16 + 8, 40, ((int) p) * 16 + 8);
+                double d = at.distanceSq(x, at.getY(), z);
+                if (d < bd) { bd = d; best = at; }
+            }
+            return best;
+        } catch (Throwable t) { return null; }
+    }
+
+    /** The nearest tile entity of this kind (its class name has it) in the loaded chunks within r chunks, or null. */
+    static BlockPos tileNear(Bot b, String kind, int r) {
+        net.minecraft.world.World w = b.entity.world;
+        int cx = b.entity.chunkCoordX, cz = b.entity.chunkCoordZ;
+        BlockPos best = null;
+        double bd = Double.MAX_VALUE;
+        for (int i = -r; i <= r; i++) for (int j = -r; j <= r; j++) {
+            if (!w.isBlockLoaded(new BlockPos((cx + i) * 16 + 8, 64, (cz + j) * 16 + 8))) continue;
+            for (TileEntity te : w.getChunk(cx + i, cz + j).getTileEntityMap().values()) {
+                if (!te.getClass().getSimpleName().contains(kind)) continue;
+                double d = b.entity.getDistanceSq(te.getPos());
+                if (d < bd) { bd = d; best = te.getPos(); }
+            }
+        }
+        return best;
     }
 
     /** The boss of this spawner is beaten already (Galacticraft's own flag). */

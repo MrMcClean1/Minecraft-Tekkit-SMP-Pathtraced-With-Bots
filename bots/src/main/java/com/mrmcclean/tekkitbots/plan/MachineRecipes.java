@@ -293,7 +293,7 @@ public final class MachineRecipes {
     /** Aspects no common item holds (recipes needing them aren't planned). */
     public static final Set<String> missingAspects = new TreeSet<>();
 
-    /** Vis crystals for an arcane recipe: so many crystals of any aspect (the planner doesn't tell one crystal's aspect from another's). */
+    /** Vis crystals for an arcane recipe: so many crystals of each aspect it names (a crystal's aspect is in its NBT). */
     static void crystalParts(NonNullList<Ingredient> parts, Object list, ItemStack crystal) throws Exception {
         if (list == null || crystal.isEmpty()) return;
         Object[] as = (Object[]) list.getClass().getMethod("getAspects").invoke(list);
@@ -301,18 +301,49 @@ public final class MachineRecipes {
         for (Object a : as) {
             if (a == null) continue;
             int n = (Integer) list.getClass().getMethod("getAmount", a.getClass()).invoke(list, a);
-            for (int k = 0; k < n; k++) parts.add(Ingredient.fromStacks(crystal));
+            Ingredient c = crystalOf(a);
+            for (int k = 0; k < n; k++) parts.add(c != null ? c : Ingredient.fromStacks(crystal));
         }
+    }
+
+    /** A vis crystal of this aspect, as an ingredient that checks the aspect (NBT), or null. */
+    static Ingredient crystalOf(Object aspect) {
+        try {
+            Class<?> asp = Class.forName("thaumcraft.api.aspects.Aspect");
+            ItemStack st = (ItemStack) Class.forName("thaumcraft.api.ThaumcraftApiHelper").getMethod("makeCrystal", asp).invoke(null, aspect);
+            if (st == null || st.isEmpty()) return null;
+            return new net.minecraftforge.common.crafting.IngredientNBT(st) {};
+        } catch (Throwable t) { return null; }
+    }
+
+    static Ingredient crystalOf(String tag) {
+        try { return crystalOf(Class.forName("thaumcraft.api.aspects.Aspect").getMethod("getAspect", String.class).invoke(null, tag)); }
+        catch (Throwable t) { return null; }
+    }
+
+    static Item crystalItem;
+
+    /** The aspect of a vis crystal ("aer"), or null if it isn't one or has none. */
+    public static String crystalTag(ItemStack s) {
+        if (crystalItem == null || s.isEmpty() || s.getItem() != crystalItem) return null;
+        try {
+            Object list = s.getItem().getClass().getMethod("getAspects", ItemStack.class).invoke(s.getItem(), s);
+            if (list == null) return null;
+            Object[] as = (Object[]) list.getClass().getMethod("getAspects").invoke(list);
+            return as == null || as.length == 0 || as[0] == null ? null : (String) as[0].getClass().getMethod("getTag").invoke(as[0]);
+        } catch (Throwable t) { return null; }
     }
 
     static void thaumcraft() throws Exception {
         if (item("thaumcraft:salis_mundus", 0).isEmpty()) return;
-        researchByApi.clear(); missingAspects.clear();
+        researchByApi.clear(); missingAspects.clear(); pending.clear();
+        tcCrucible = crucibleStack(); tcMatrix = item("thaumcraft:infusion_matrix", 0);
         aspectSources();
         ItemStack table = new ItemStack(net.minecraft.init.Blocks.CRAFTING_TABLE), salis = item("thaumcraft:salis_mundus", 0), crystal = item("thaumcraft:crystal_essence", 0);
         ItemStack workbench = item("thaumcraft:arcane_workbench", 0), crucible = item("thaumcraft:crucible", 0), matrix = item("thaumcraft:infusion_matrix", 0);
         // vis crystals: mined from the crystal clusters in caves (the planner's own reading of drops misses them)
         Item ce = crystal.getItem();
+        crystalItem = ce;
         for (net.minecraft.block.Block b : ForgeRegistries.BLOCKS) {
             ResourceLocation n = b.getRegistryName();
             if (n == null || !n.getNamespace().equals("thaumcraft") || !n.getPath().startsWith("crystal_")) continue;
@@ -325,7 +356,7 @@ public final class MachineRecipes {
         // Salis Mundus: a bowl, flint, redstone and three vis crystals of different aspects, in the crafting grid
         NonNullList<Ingredient> sp = NonNullList.create();
         sp.add(Ingredient.fromStacks(new ItemStack(Items.BOWL))); sp.add(Ingredient.fromStacks(new ItemStack(Items.FLINT))); sp.add(Ingredient.fromStacks(new ItemStack(Items.REDSTONE)));
-        for (int k = 0; k < 3; k++) sp.add(Ingredient.fromStacks(crystal));
+        for (String tag : new String[]{"aer", "terra", "ignis"}) { Ingredient c = crystalOf(tag); sp.add(c != null ? c : Ingredient.fromStacks(crystal)); } // three different aspects
         AssemblyRecipe sr = new AssemblyRecipe("crafting grid (salis mundus)", salis.copy(), table, sp);
         sr.power = false;
         add(sr);
@@ -355,7 +386,7 @@ public final class MachineRecipes {
                     if (out == null || out.isEmpty() || cat == null || cat.getMatchingStacks().length == 0) continue;
                     NonNullList<Ingredient> parts = NonNullList.create();
                     parts.add(cat);
-                    if (!aspectParts(parts, r.getClass().getMethod("getAspects").invoke(r))) continue;
+                    if (!aspectParts(parts, r.getClass().getMethod("getAspects").invoke(r))) { pending.add(r); continue; }
                     researched(new AssemblyRecipe("Crucible", out.copy(), crucible, parts), (String) r.getClass().getMethod("getResearch").invoke(r), true);
                 } else if (cls.equals("InfusionRecipe") && !matrix.isEmpty()) {
                     Object o = r.getClass().getMethod("getRecipeOutput").invoke(r);
@@ -365,7 +396,7 @@ public final class MachineRecipes {
                     parts.add(in);
                     @SuppressWarnings("unchecked") NonNullList<Ingredient> comps = (NonNullList<Ingredient>) r.getClass().getMethod("getComponents").invoke(r);
                     for (Ingredient g : comps) if (g != Ingredient.EMPTY && g.getMatchingStacks().length > 0) parts.add(g);
-                    if (!aspectParts(parts, r.getClass().getMethod("getAspects").invoke(r))) continue;
+                    if (!aspectParts(parts, r.getClass().getMethod("getAspects").invoke(r))) { pending.add(r); continue; }
                     researched(new AssemblyRecipe("Infusion altar", ((ItemStack) o).copy(), matrix, parts), (String) r.getClass().getMethod("getResearch").invoke(r), true);
                 }
             } catch (Throwable t) { TekkitBots.LOG.debug("a Thaumcraft recipe not read", t); }
@@ -396,5 +427,70 @@ public final class MachineRecipes {
             return book == null || book.isEmpty() ? out.copy() : book;
         };
         add(a);
+    }
+
+    /** Crucible and infusion recipes left out at first (an aspect no common item holds). */
+    static final List<Object> pending = new ArrayList<>();
+    static ItemStack tcCrucible = ItemStack.EMPTY, tcMatrix = ItemStack.EMPTY;
+
+    static ItemStack crucibleStack() { return item("thaumcraft:crucible", 0); }
+
+    /**
+     * Once every item has a price: the aspects no common item held (auram, desidia, permutatio, superbia, tempus...)
+     * from any item the bot can get that holds them (the cheapest for the amount), and the recipes waiting on them
+     * added. True if any were (the planner prices again).
+     */
+    public static boolean afterPricing() {
+        if (pending.isEmpty() || missingAspects.isEmpty()) return false;
+        try {
+            java.lang.reflect.Method tags = Class.forName("thaumcraft.common.lib.crafting.ThaumcraftCraftingManager").getMethod("getObjectTags", ItemStack.class);
+            Map<String, Double> per = new HashMap<>(); // cost per point of the aspect
+            for (Item it : ForgeRegistries.ITEMS) {
+                ItemStack st = new ItemStack(it);
+                double c = Knowledge.cost(st);
+                if (c == Double.POSITIVE_INFINITY || c > 3000) continue;
+                Object list;
+                try { list = tags.invoke(null, st); } catch (Throwable t) { continue; }
+                if (list == null) continue;
+                Object[] as = (Object[]) list.getClass().getMethod("getAspects").invoke(list);
+                if (as == null) continue;
+                for (Object a : as) {
+                    if (a == null) continue;
+                    String tag = (String) a.getClass().getMethod("getTag").invoke(a);
+                    if (!missingAspects.contains(tag)) continue;
+                    int n = (Integer) list.getClass().getMethod("getAmount", a.getClass()).invoke(list, a);
+                    if (n <= 0) continue;
+                    double unit = Math.max(1, c) / n;
+                    if (!per.containsKey(tag) || unit < per.get(tag)) { per.put(tag, unit); aspectSource.put(tag, new Object[]{st, n}); }
+                }
+            }
+            List<Object> again = new ArrayList<>(pending);
+            pending.clear(); missingAspects.clear();
+            int added = 0;
+            for (Object r : again) {
+                String cls = r.getClass().getSimpleName();
+                if (cls.equals("CrucibleRecipe")) {
+                    ItemStack out = (ItemStack) r.getClass().getMethod("getRecipeOutput").invoke(r);
+                    Ingredient cat = (Ingredient) r.getClass().getMethod("getCatalyst").invoke(r);
+                    NonNullList<Ingredient> parts = NonNullList.create();
+                    parts.add(cat);
+                    if (!aspectParts(parts, r.getClass().getMethod("getAspects").invoke(r))) { pending.add(r); continue; }
+                    researched(new AssemblyRecipe("Crucible", out.copy(), tcCrucible, parts), (String) r.getClass().getMethod("getResearch").invoke(r), true);
+                    added++;
+                } else {
+                    Object o = r.getClass().getMethod("getRecipeOutput").invoke(r);
+                    Ingredient in = (Ingredient) r.getClass().getMethod("getRecipeInput").invoke(r);
+                    NonNullList<Ingredient> parts = NonNullList.create();
+                    parts.add(in);
+                    @SuppressWarnings("unchecked") NonNullList<Ingredient> comps = (NonNullList<Ingredient>) r.getClass().getMethod("getComponents").invoke(r);
+                    for (Ingredient g : comps) if (g != Ingredient.EMPTY && g.getMatchingStacks().length > 0) parts.add(g);
+                    if (!aspectParts(parts, r.getClass().getMethod("getAspects").invoke(r))) { pending.add(r); continue; }
+                    researched(new AssemblyRecipe("Infusion altar", ((ItemStack) o).copy(), tcMatrix, parts), (String) r.getClass().getMethod("getResearch").invoke(r), true);
+                    added++;
+                }
+            }
+            TekkitBots.LOG.info("Thaumcraft, second look: {} recipes added with aspects from any item; still no source for {}", added, missingAspects);
+            return added > 0;
+        } catch (Throwable t) { TekkitBots.LOG.warn("Thaumcraft second look failed", t); return false; }
     }
 }

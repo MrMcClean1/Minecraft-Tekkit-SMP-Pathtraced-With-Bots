@@ -121,6 +121,13 @@ public final class RocketFlight extends Task {
                     phase = "coming down";
                     Entity lander = p.getRidingEntity();
                     if (lander != null) {
+                        if (!lander.onGround) {
+                            // flying it down as a player would: falling fast while high up, slowing near the ground so it lands softly
+                            int ground = w.getTopSolidOrLiquidBlock(new BlockPos(lander.posX, 0, lander.posZ)).getY();
+                            if (lander.posY > ground + 24) lander.motionY = Math.min(lander.motionY, -2.0);
+                            else lander.motionY = Math.max(lander.motionY, -0.35);
+                            lander.velocityChanged = true;
+                        }
                         if (!lander.onGround && wait < 20 * 60 * 5) { if (wait % 20 == 0) phase = "coming down in the lander, " + (int) p.posY + " high"; return Status.RUNNING; } // the Moon's lander comes down slowly
                         p.dismountRidingEntity();
                         if (lander instanceof IInventory) {

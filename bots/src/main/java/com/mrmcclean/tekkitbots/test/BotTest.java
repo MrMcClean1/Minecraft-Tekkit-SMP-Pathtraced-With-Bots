@@ -852,6 +852,8 @@ public final class BotTest {
 
     private static com.mrmcclean.tekkitbots.plan.AssemblyRecipe gcR;
     private static String bossWas, dungeonMade = "";
+    private static BlockPos gcDungeonPos;
+    private static int lootBefore;
     private static int gcDim;
 
     /** Down on the ground after the flight (out of the lander), or the flight fell back to the plain trip. */
@@ -878,6 +880,7 @@ public final class BotTest {
         try {
             net.minecraft.world.World w = bot.entity.world;
             BlockPos c = w.getTopSolidOrLiquidBlock(bot.body.feet().add(12, 0, 0));
+            gcDungeonPos = c;
             for (int x = -6; x <= 6; x++) for (int z = -6; z <= 6; z++) for (int y = 0; y <= 6; y++) w.setBlockToAir(c.add(x, y, z));
             net.minecraft.block.Block sp = net.minecraftforge.fml.common.registry.ForgeRegistries.BLOCKS.getValue(new net.minecraft.util.ResourceLocation(spawnerId));
             net.minecraft.block.Block ch = net.minecraftforge.fml.common.registry.ForgeRegistries.BLOCKS.getValue(new net.minecraft.util.ResourceLocation(chestId));
@@ -931,7 +934,33 @@ public final class BotTest {
                 () -> gcR == null ? "no recipe" : a.status() + "; " + a.lastProblem);
         check("the advanced solar panel (its quest was skipped) has a way now", () -> modWay("advancedsolars:advancedsolarpanel:0"), () -> modWhy("advancedsolars:advancedsolarpanel:0"));
         section("Thaumcraft (salis, the Thaumonomicon, arcane, crucible and infusion)");
-        step("Salis Mundus from a bowl, flint, redstone and three vis crystals (crafting grid)", () -> modGive("minecraft:bowl:0", "minecraft:flint:0", "minecraft:redstone:0", "thaumcraft:crystal_essence:0", "thaumcraft:crystal_essence:0", "thaumcraft:crystal_essence:0", "minecraft:crafting_table:0"),
+        check("vis crystals are told apart: salis takes air, earth and fire; an air crystal is mined from air clusters only", () -> {
+            com.mrmcclean.tekkitbots.plan.AssemblyRecipe sr = gcPick("crafting grid (salis mundus)", null);
+            if (sr == null) return false;
+            Set<String> tags = new HashSet<>();
+            for (net.minecraft.item.crafting.Ingredient g : sr.parts) if (g.getMatchingStacks().length > 0) { String t = com.mrmcclean.tekkitbots.plan.MachineRecipes.crystalTag(g.getMatchingStacks()[0]); if (t != null) tags.add(t); }
+            ItemStack air = tcCrystal("aer");
+            List<net.minecraft.block.state.IBlockState> src = Knowledge.sources(Want.of(air));
+            boolean onlyAir = !src.isEmpty();
+            for (net.minecraft.block.state.IBlockState st : src) if (!String.valueOf(st.getBlock().getRegistryName()).equals("thaumcraft:crystal_aer")) onlyAir = false;
+            return tags.size() == 3 && onlyAir;
+        }, () -> {
+            com.mrmcclean.tekkitbots.plan.AssemblyRecipe sr = gcPick("crafting grid (salis mundus)", null);
+            List<String> tags = new ArrayList<>();
+            if (sr != null) for (net.minecraft.item.crafting.Ingredient g : sr.parts) if (g.getMatchingStacks().length > 0) tags.add(String.valueOf(com.mrmcclean.tekkitbots.plan.MachineRecipes.crystalTag(g.getMatchingStacks()[0])));
+            Set<String> blocks = new TreeSet<>();
+            for (net.minecraft.block.state.IBlockState st : Knowledge.sources(Want.of(tcCrystal("aer")))) blocks.add(String.valueOf(st.getBlock().getRegistryName()));
+            return "salis crystals " + tags + "; air crystal from " + blocks;
+        });
+        check("the aspects no common item holds come from items that carry them", () -> com.mrmcclean.tekkitbots.plan.MachineRecipes.missingAspects.isEmpty(), () -> {
+            StringBuilder sb = new StringBuilder();
+            for (String t : new String[]{"auram", "desidia", "permutatio", "superbia", "tempus"}) {
+                Object[] src = com.mrmcclean.tekkitbots.plan.MachineRecipes.aspectSource.get(t);
+                sb.append(t).append(": ").append(src == null ? "none" : ((ItemStack) src[0]).getDisplayName() + " (" + src[1] + ")").append("; ");
+            }
+            return sb + "still without: " + com.mrmcclean.tekkitbots.plan.MachineRecipes.missingAspects;
+        });
+        step("Salis Mundus from a bowl, flint, redstone and three vis crystals (crafting grid)", () -> { modGive("minecraft:bowl:0", "minecraft:flint:0", "minecraft:redstone:0", "minecraft:crafting_table:0"); for (String t : new String[]{"aer", "terra", "ignis"}) a.body.add(tcCrystal(t)); },
                 () -> modHas("thaumcraft:salis_mundus"), 20 * 30, () -> a.status() + "; " + a.lastProblem + "; " + modWhy("thaumcraft:salis_mundus:0"));
         step("salis on a bookshelf: the Thaumonomicon, read once", () -> { a.body.add(new ItemStack(Blocks.BOOKSHELF)); modObtain("thaumcraft:thaumonomicon"); },
                 () -> modHas("thaumcraft:thaumonomicon"), 20 * 30, () -> a.status() + "; " + a.lastProblem + "; " + modWhy("thaumcraft:thaumonomicon:0"));
@@ -992,6 +1021,14 @@ public final class BotTest {
             if (!g.apply(ex)) return false;
         }
         return Knowledge.cost(r.output) != Double.POSITIVE_INFINITY;
+    }
+
+    /** A vis crystal of this aspect (Thaumcraft's own helper), or nothing. */
+    static ItemStack tcCrystal(String tag) {
+        try {
+            Class<?> asp = Class.forName("thaumcraft.api.aspects.Aspect");
+            return (ItemStack) Class.forName("thaumcraft.api.ThaumcraftApiHelper").getMethod("makeCrystal", asp).invoke(null, asp.getMethod("getAspect", String.class).invoke(null, tag));
+        } catch (Throwable t) { return ItemStack.EMPTY; }
     }
 
     static boolean modWay(String id) {
@@ -1068,6 +1105,22 @@ public final class BotTest {
             return !dungeonMade.isEmpty() && gcHasLoot();
         }, 20 * 60 * 4,
                 () -> dungeonMade + "; stages " + com.mrmcclean.tekkitbots.act.Dungeons.lastStages + "; " + a.status() + "; " + a.lastProblem);
+        // a real one: Galacticraft's own dungeon (underground, somewhere off): the test's dungeon taken away first so it isn't found again
+        step("a real Moon dungeon (generated): found where Galacticraft put it, dug into, the boss, the chest", () -> {
+            if (moonDim == Integer.MIN_VALUE || a.dim() != moonDim) return;
+            if (gcDungeonPos != null) for (int x = -1; x <= 4; x++) a.entity.world.setBlockToAir(gcDungeonPos.add(x, 0, 0));
+            lootBefore = 0;
+            for (ItemStack l : com.mrmcclean.tekkitbots.act.Dungeons.lootItems()) lootBefore += a.body.count(x -> x.isItemEqual(l));
+            bossWas = BotConfig.bossMode; BotConfig.bossMode = "solo";
+            gcGive("galacticraftcore:oxygen_tank_heavy_full:0", 2); gcGive("minecraft:cooked_beef:0", 16); gcGive("minecraft:diamond_pickaxe:0", 1);
+            a.setTask(new com.mrmcclean.tekkitbots.act.Dungeons.Raid(), 95);
+        }, () -> {
+            if (moonDim == Integer.MIN_VALUE) return true;
+            if (a.task == null || a.task.priority < 90 && !(a.task instanceof com.mrmcclean.tekkitbots.act.Dungeons.Raid)) a.setTask(new com.mrmcclean.tekkitbots.act.Dungeons.Raid(), 95);
+            int loot = 0;
+            for (ItemStack l : com.mrmcclean.tekkitbots.act.Dungeons.lootItems()) loot += a.body.count(x -> x.isItemEqual(l));
+            return loot > lootBefore;
+        }, 20 * 60 * 12, () -> "stages " + com.mrmcclean.tekkitbots.act.Dungeons.lastStages + "; at " + a.entity.getPosition() + "; " + a.status() + "; " + a.lastProblem);
         step("...and back to the Overworld with the same rocket (the flight acted out again)", () -> { BotConfig.bossMode = bossWas == null ? BotConfig.bossMode : bossWas; if (moonDim != Integer.MIN_VALUE) { gcGive("galacticraftcore:bucket_fuel:0", 2); a.setTask(new Travel(0, "test"), 95); } },
                 () -> moonDim == Integer.MIN_VALUE || a.entity != null && a.dim() == 0, 20 * 60 * 3, () -> "in " + Dimensions.displayName(a.dim()) + "; flight " + com.mrmcclean.tekkitbots.travel.RocketFlight.lastStages + "; " + a.status() + "; " + a.lastProblem);
         check("the Tier 2 and Tier 3 rockets have a way now (their schematics from the Moon's and Mars's dungeons)", () -> modWay("galacticraftplanets:rocket_t2:0") && modWay("galacticraftplanets:rocket_t3:0"),
