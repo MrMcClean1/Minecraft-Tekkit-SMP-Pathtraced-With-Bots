@@ -40,6 +40,7 @@ public final class Obtain extends Task {
             case TAP: return start(new Make.Tap(step.want, b.body.count(step.want) + step.count));
             case NEED_TABLE: return start(new Make.PlaceNear(Want.of(new ItemStack(Blocks.CRAFTING_TABLE)), "table"));
             case TRAVEL: return start(new Travel(step.dim, "for " + step.want.name()));
+            case RAID: return start(new Dungeons.Raid());
             case MACHINE: return start(new Process(step.machine, step.times));
             case NEED_FURNACE: return start(new Make.PlaceNear(Want.of(new ItemStack(Blocks.FURNACE)), "furnace"));
             default: return fail("I don't know how to get " + want.name() + " (" + step.why + ")");
