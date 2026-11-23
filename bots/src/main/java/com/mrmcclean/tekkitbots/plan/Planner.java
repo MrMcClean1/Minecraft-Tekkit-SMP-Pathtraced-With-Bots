@@ -281,20 +281,53 @@ public final class Planner {
         return s;
     }
 
-    /** The ingredient as something to go and get: the matching item the bot has most of, else the cheapest one. */
+    /**
+     * The ingredient as something to go and get: the matching item the bot has most of, else the cheapest one. Among
+     * ones that cost about the same (any planks, any logs), the one whose source it has seen nearby, else a vanilla
+     * one: "planks" shouldn't mean a kind of tree that doesn't grow round here (a pack's Balsa before oak).
+     */
     static Want cheapest(Bot b, Ingredient ing) {
         ItemStack most = null, cheap = null;
         int mostN = 0;
         double bc = Double.POSITIVE_INFINITY;
+        List<ItemStack> opts = new ArrayList<>();
+        List<Double> costs = new ArrayList<>();
         for (ItemStack m : ing.getMatchingStacks()) {
             ItemStack ex = m.getMetadata() == OreDictionary.WILDCARD_VALUE ? new ItemStack(m.getItem()) : m;
             int have = b.body.count(x -> x.getItem() == ex.getItem() && ing.apply(x));
             if (have > mostN) { mostN = have; most = ex; }
             double c = Knowledge.cost(ex) * (readyToMake(b, ex) ? 0.1 : 1);
+            opts.add(ex); costs.add(c);
             if (c < bc) { bc = c; cheap = ex; }
+        }
+        if (most == null && cheap != null && opts.size() > 1 && bc < Double.POSITIVE_INFINITY) {
+            ItemStack near = null, vanilla = null;
+            for (int i = 0; i < opts.size(); i++) {
+                if (costs.get(i) > bc * 1.5 + 1) continue; // about the same work
+                ItemStack ex = opts.get(i);
+                if (near == null && seenNear(b, ex, 1)) near = ex;
+                if (vanilla == null && ex.getItem().getRegistryName() != null && ex.getItem().getRegistryName().getNamespace().equals("minecraft")) vanilla = ex;
+            }
+            if (near != null) cheap = near; else if (vanilla != null) cheap = vanilla;
         }
         ItemStack example = most != null ? most : cheap != null ? cheap : ItemStack.EMPTY;
         return Want.of(ing, example);
+    }
+
+    /** Something it remembers seeing nearby gives this: its block (oak logs), or (one step on) what it's made from (oak planks). */
+    static boolean seenNear(Bot b, ItemStack ex, int depth) {
+        List<IBlockState> src = Knowledge.sources(Want.of(ex));
+        if (!src.isEmpty()) return b.memory.nearest(b.dim(), src::contains, b.body.feet(), 96) != null;
+        if (depth <= 0) return false;
+        List<IRecipe> rs = Knowledge.recipesFor.get(ex.getItem());
+        if (rs == null) return false;
+        for (IRecipe r : rs) {
+            if (!Knowledge.sameItem(r.getRecipeOutput(), ex) && ex.getHasSubtypes()) continue;
+            for (Ingredient g : r.getIngredients())
+                for (ItemStack m : g.getMatchingStacks()) if (seenNear(b, m.getMetadata() == OreDictionary.WILDCARD_VALUE ? new ItemStack(m.getItem()) : m, depth - 1)) return true;
+            break; // its first recipe only
+        }
+        return false;
     }
 
     /**

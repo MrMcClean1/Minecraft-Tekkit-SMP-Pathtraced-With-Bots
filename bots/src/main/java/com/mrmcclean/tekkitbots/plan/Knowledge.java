@@ -127,6 +127,7 @@ public final class Knowledge {
         long tc = System.nanoTime();
         try { findTapping(); } catch (Throwable e) { TekkitBots.LOG.warn("Looking for rubber trees failed", e); }
         try { priceEverything(); } catch (Throwable e) { TekkitBots.LOG.warn("Pricing items failed", e); }
+        try { if (MachineRecipes.afterPricing()) priceEverything(); } catch (Throwable e) { TekkitBots.LOG.warn("Thaumcraft's second look failed", e); } // aspects from any item now priced
         TekkitBots.LOG.info("Bots priced {} items in {} ms", costs.size(), (System.nanoTime() - tc) / 1_000_000);
         TekkitBots.LOG.info("Bots' knowledge: {} recipes for {} items, {} furnace recipes, {} natural block states dropping {} items, {} fuels, in {} ms",
                 recipeCount, recipesFor.size(), smeltFrom.size(), stateCount, droppedBy.size(), fuels.size(), (System.nanoTime() - t0) / 1_000_000);
@@ -456,11 +457,13 @@ public final class Knowledge {
         List<IBlockState> out = new ArrayList<>();
         // any of the items it could be: "logs" means oak, birch, rubber wood... whichever is near
         boolean oneVariant = w.items.size() == 1 && !w.example.isEmpty() && w.example.getHasSubtypes();
+        String crystal = MachineRecipes.crystalTag(w.example); // a vis crystal of one aspect: that aspect's cluster only
         for (Item it : w.items) {
             List<IBlockState> l = droppedBy.get(it);
             if (l == null) continue;
             for (IBlockState s : l) {
                 if (out.contains(s)) continue;
+                if (crystal != null && s.getBlock().getRegistryName() != null && !s.getBlock().getRegistryName().getPath().equals("crystal_" + crystal)) continue;
                 if (oneVariant) { // only blocks seen to drop this very variant (not just the same item id)
                     Set<Integer> m = dropMetas.get(Block.getStateId(s) + "|" + Item.getIdFromItem(it));
                     if (m != null && !m.contains(w.example.getMetadata())) continue;
