@@ -35,6 +35,8 @@ public final class Knowledge {
     public static final Set<IBlockState> natural = new HashSet<>();
     /** "stateId|itemId" -> share of breaks that drop it (from 16 tries). */
     public static final Map<String, Float> dropRate = new HashMap<>();
+    /** "stateId|itemId" -> the item variants (meta) that block state was seen to drop (uranium ore drops one IC2 resource, not every one). */
+    public static final Map<String, Set<Integer>> dropMetas = new HashMap<>();
     public static final List<ItemStack> fuels = new ArrayList<>();
     private static final Map<String, Double> costs = new HashMap<>();
     public static boolean ready;
@@ -45,11 +47,12 @@ public final class Knowledge {
     public static void build(World w) {
         long t0 = System.nanoTime();
         dropRate.clear();
-        recipesFor.clear(); smeltFrom.clear(); droppedBy.clear(); natural.clear(); costs.clear(); fuels.clear(); huntFor.clear();
+        recipesFor.clear(); smeltFrom.clear(); droppedBy.clear(); dropMetas.clear(); natural.clear(); costs.clear(); fuels.clear(); huntFor.clear();
         recipeCount = 0;
         for (IRecipe r : ForgeRegistries.RECIPES) {
             try {
                 if (r.isDynamic()) continue;
+                if (MachineRecipes.isArcane(r)) continue; // Thaumcraft's arcane recipes: at the Arcane Workbench, with vis crystals (MachineRecipes)
                 ItemStack out = r.getRecipeOutput();
                 if (out.isEmpty()) continue;
                 NonNullList<Ingredient> ing = ingredientsOf(r);
@@ -78,13 +81,14 @@ public final class Knowledge {
                 stateCount++;
                 // how often each item drops (grass dropping a modded dust now and then shouldn't make it a way to get dust)
                 Map<Item, Integer> hits = new HashMap<>();
+                Map<Item, Set<Integer>> metas = new HashMap<>();
                 final int samples = 16;
                 for (int k = 0; k < samples; k++) {
                     Set<Item> once = new HashSet<>();
                     try {
                         NonNullList<ItemStack> l = NonNullList.create();
                         b.getDrops(l, w, BlockPos.ORIGIN.up(250), s, 0);
-                        for (ItemStack st : l) if (!st.isEmpty()) once.add(st.getItem());
+                        for (ItemStack st : l) if (!st.isEmpty()) { once.add(st.getItem()); metas.computeIfAbsent(st.getItem(), x -> new HashSet<>()).add(st.getMetadata()); }
                     } catch (Throwable e) {
                         try { Item it = b.getItemDropped(s, rand, 0); if (it != null && it != Items.AIR) once.add(it); } catch (Throwable ignored) {}
                     }
@@ -93,6 +97,7 @@ public final class Knowledge {
                 for (Map.Entry<Item, Integer> e : hits.entrySet()) {
                     droppedBy.computeIfAbsent(e.getKey(), x -> new ArrayList<>()).add(s);
                     dropRate.put(Block.getStateId(s) + "|" + Item.getIdFromItem(e.getKey()), e.getValue() / (float) samples);
+                    if (metas.containsKey(e.getKey())) dropMetas.put(Block.getStateId(s) + "|" + Item.getIdFromItem(e.getKey()), metas.get(e.getKey()));
                 }
             }
         }
@@ -449,9 +454,18 @@ public final class Knowledge {
     public static List<IBlockState> sources(Want w) {
         List<IBlockState> out = new ArrayList<>();
         // any of the items it could be: "logs" means oak, birch, rubber wood... whichever is near
+        boolean oneVariant = w.items.size() == 1 && !w.example.isEmpty() && w.example.getHasSubtypes();
         for (Item it : w.items) {
             List<IBlockState> l = droppedBy.get(it);
-            if (l != null) for (IBlockState s : l) if (!out.contains(s)) out.add(s);
+            if (l == null) continue;
+            for (IBlockState s : l) {
+                if (out.contains(s)) continue;
+                if (oneVariant) { // only blocks seen to drop this very variant (not just the same item id)
+                    Set<Integer> m = dropMetas.get(Block.getStateId(s) + "|" + Item.getIdFromItem(it));
+                    if (m != null && !m.contains(w.example.getMetadata())) continue;
+                }
+                out.add(s);
+            }
         }
         return out;
     }
