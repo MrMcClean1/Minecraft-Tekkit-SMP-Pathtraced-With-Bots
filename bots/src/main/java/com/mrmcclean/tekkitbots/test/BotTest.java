@@ -938,8 +938,20 @@ public final class BotTest {
             saidBefore = a.stats.getOrDefault("said", 0);
             say(a, "what are you doing?");
         }, () -> curTicks > 100 && a.stats.getOrDefault("said", 0) == saidBefore, 20 * 10, () -> (a.stats.getOrDefault("said", 0) - saidBefore) + " lines said");
-        step("", () -> BotConfig.botChat = chatWas == null ? "all" : chatWas, () -> true, 1, null);
+        step("", () -> BotConfig.botChat = chatWas == null ? "replies" : chatWas, () -> true, 1, null);
+        // quiet by default (botChat=replies): a minute of the bots going about their day with nothing said unasked, then an answer
+        step("the default (replies): a minute of the bots at work, nothing said unasked", () -> {
+            for (Bot x : BotManager.INSTANCE.all()) x.replyUntil = 0;
+            quietBase = saidByAll(); quietTicks = 0;
+        }, () -> ++quietTicks > 20 * 60, 20 * 70, () -> (saidByAll() - quietBase) + " lines");
+        check("...nothing was said, and replies is the default", () -> "replies".equals(BotConfig.botChat) && saidByAll() == quietBase, () -> "botChat " + BotConfig.botChat + ", " + (saidByAll() - quietBase) + " lines said in the minute");
+        step("...then an answer when asked", () -> { saidBefore = a.stats.getOrDefault("said", 0); say(a, "what are you doing?"); },
+                () -> a.stats.getOrDefault("said", 0) > saidBefore, 20 * 25, () -> "last \"" + a.lastLine + "\"");
     }
+
+    private static int quietBase, quietTicks;
+
+    private static int saidByAll() { int n = 0; for (Bot x : BotManager.INSTANCE.all()) n += x.stats.getOrDefault("said", 0); return n; }
 
     private static boolean tagsWas;
     private static StringBuilder routineSeen;
@@ -956,15 +968,24 @@ public final class BotTest {
     /** The player's invulnerability (off by default): a 30-block fall, then lava at the feet, with the switch alone keeping the host alive. */
     private static void invulnerableSteps() {
         section("Player invulnerable (off by default)");
-        check("the switch is off by default and covers the host", () -> BotConfig.invulnerable && BotConfig.invulnerableFor(host), () -> "invulnerable " + BotConfig.invulnerable + ", host " + host.getName());
+        check("the switch is off by default", () -> !BotConfig.invulnerable, () -> "invulnerable " + BotConfig.invulnerable);
+        // the test's host plays in creative (nothing hurts there): survival for this section, creative again after
+        check("with it off (normal play, survival), a hit hurts; with it on it covers the host", () -> {
+            invWas = BotConfig.invulnerable; BotConfig.invulnerable = false; REAL = true;
+            host.setGameType(GameType.SURVIVAL); host.setHealth(host.getMaxHealth()); host.hurtResistantTime = 0;
+            host.attackEntityFrom(net.minecraft.util.DamageSource.GENERIC, 4);
+            invLanded = host.getHealth(); host.setHealth(host.getMaxHealth()); host.hurtResistantTime = 0;
+            BotConfig.invulnerable = true;
+            return invLanded < host.getMaxHealth() && BotConfig.invulnerableFor(host);
+        }, () -> "health after the hit " + invLanded + " of " + host.getMaxHealth() + ", game mode " + host.interactionManager.getGameType() + ", covers the host " + BotConfig.invulnerableFor(host) + " (" + host.getName() + ")");
         step("a 30-block fall: no harm", () -> {
-            invWas = BotConfig.invulnerable; BotConfig.invulnerable = true; REAL = true; invTicks = 0;
+            BotConfig.invulnerable = true; REAL = true; invTicks = 0;
             invLow = host.getHealth();
             host.connection.setPlayerLocation(host.posX, host.posY + 30, host.posZ, host.rotationYaw, 0);
         }, () -> { invLow = Math.min(invLow, host.getHealth()); return ++invTicks > 40 && host.onGround; }, 20 * 10,
                 () -> "health " + host.getHealth() + " (lowest " + invLow + "), on the ground " + host.onGround);
         step("then 5 s in lava: no harm", () -> {
-            invLanded = host.getHealth(); invTicks = 0;
+            invLanded = host.getHealth(); invTicks = 0; invLow = Math.min(invLow, host.getHealth());
             lavaAt = new BlockPos(host);
             host.world.setBlockState(lavaAt, Blocks.LAVA.getDefaultState());
         }, () -> { invLow = Math.min(invLow, host.getHealth()); return ++invTicks > 100; }, 20 * 10,
@@ -973,6 +994,7 @@ public final class BotTest {
             for (BlockPos q : BlockPos.getAllInBox(lavaAt.add(-3, -1, -3), lavaAt.add(3, 2, 3))) if (host.world.getBlockState(q).getMaterial() == net.minecraft.block.material.Material.LAVA) host.world.setBlockToAir(q);
             host.extinguish();
             REAL = false; BotConfig.invulnerable = invWas;
+            host.setGameType(GameType.CREATIVE); host.setHealth(host.getMaxHealth());
             return !host.isDead && invLanded > 0 && invLow > 0;
         }, () -> "landed with " + invLanded + ", lowest health " + invLow + ", dead " + host.isDead);
     }

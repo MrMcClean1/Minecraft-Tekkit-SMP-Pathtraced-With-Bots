@@ -47,8 +47,8 @@ public final class Chat {
         if (b.entity == null || msg == null || msg.isEmpty()) return;
         msg = LocalModel.tame(msg, b);
         if (msg == null) return;
-        // botChat: all (default), replies (only within 20 s of a player speaking to it), off
-        boolean reply = replyTo != null || b.entity.world.getTotalWorldTime() < b.replyUntil;
+        // botChat: replies (the default: within 20 s of a player speaking to it, or about an order it's carrying out), all, off
+        boolean reply = replyTo != null || b.entity.world.getTotalWorldTime() < b.replyUntil || b.task instanceof Bot.OrderTask;
         if (BotConfig.botChat.equals("off") || BotConfig.botChat.equals("replies") && !reply) {
             TekkitBots.LOG.info("(quiet) <{}> {}", b.name, msg);
             b.lastLine = msg;
