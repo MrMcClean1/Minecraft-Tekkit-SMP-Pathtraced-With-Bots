@@ -883,14 +883,68 @@ public final class BotTest {
                 () -> gcR != null && a.body.count(x -> x.isItemEqual(gcR.output)) > gcBefore, 20 * 60,
                 () -> gcR == null ? "no recipe" : a.status() + "; " + a.lastProblem);
         check("the advanced solar panel (its quest was skipped) has a way now", () -> modWay("advancedsolars:advancedsolarpanel:0"), () -> modWhy("advancedsolars:advancedsolarpanel:0"));
-        section("Thaumcraft (where the planner stands)");
-        for (String id : new String[]{"thaumcraft:salis_mundus:0", "thaumcraft:thaumonomicon:0", "thaumcraft:thaumometer:0", "thaumcraft:goggles:0", "thaumcraft:arcane_workbench:0", "thaumcraft:crystal_essence:0"})
-            check("why not " + id, () -> true, () -> modWhy(id));
+        section("Thaumcraft (salis, the Thaumonomicon, arcane, crucible and infusion)");
+        step("Salis Mundus from a bowl, flint, redstone and three vis crystals (crafting grid)", () -> modGive("minecraft:bowl:0", "minecraft:flint:0", "minecraft:redstone:0", "thaumcraft:crystal_essence:0", "thaumcraft:crystal_essence:0", "thaumcraft:crystal_essence:0", "minecraft:crafting_table:0"),
+                () -> modHas("thaumcraft:salis_mundus"), 20 * 30, () -> a.status() + "; " + a.lastProblem + "; " + modWhy("thaumcraft:salis_mundus:0"));
+        step("salis on a bookshelf: the Thaumonomicon, read once", () -> { a.body.add(new ItemStack(Blocks.BOOKSHELF)); modObtain("thaumcraft:thaumonomicon"); },
+                () -> modHas("thaumcraft:thaumonomicon"), 20 * 30, () -> a.status() + "; " + a.lastProblem + "; " + modWhy("thaumcraft:thaumonomicon:0"));
+        for (String[] st : new String[][]{
+                {"the Arcane Workbench makes a Thaumometer (vis crystals, its research)", "Arcane Workbench", "thaumcraft:thaumometer:0"},
+                {"the Crucible makes Alchemical Brass (iron and an aspect's items)", "Crucible", "thaumcraft:ingot:2"},
+                {"the Arcane Workbench makes the Goggles of Revealing", "Arcane Workbench", "thaumcraft:goggles:0"}}) {
+            step(st[0], () -> { gcR = gcPick(st[1], st[2]); gcMake(gcR); },
+                    () -> gcR != null && a.body.count(x -> x.isItemEqual(gcR.output)) > gcBefore, 20 * 60,
+                    () -> gcR == null ? "no recipe; " + modWhy(st[2]) : a.status() + "; " + a.lastProblem);
+        }
+        step("an infusion at the altar (the pack's smallest recipe)", () -> {
+            gcR = null;
+            for (com.mrmcclean.tekkitbots.plan.AssemblyRecipe r : com.mrmcclean.tekkitbots.plan.MachineRecipes.all)
+                if (r.machine.equals("Infusion altar") && plainParts(r) && (gcR == null || r.parts.size() < gcR.parts.size())) gcR = r;
+            gcMake(gcR);
+            if (gcR != null) a.setTask(new com.mrmcclean.tekkitbots.act.Make.Craft(gcR, 1), 95); // this recipe itself (its item may have a cheaper way)
+        },
+                () -> gcR != null && a.body.count(x -> x.isItemEqual(gcR.output)) > gcBefore, 20 * 60,
+                () -> gcR == null ? "no infusion recipe read" : gcR.output.getDisplayName() + ": " + a.status() + "; " + a.lastProblem);
+        check("what the planner reads from Thaumcraft, and the research unlocked through its API", () -> true, () -> {
+            Map<String, Integer> n = new TreeMap<>();
+            for (com.mrmcclean.tekkitbots.plan.AssemblyRecipe r : com.mrmcclean.tekkitbots.plan.MachineRecipes.all) if (r.machine.contains("Arcane") || r.machine.contains("Crucible") || r.machine.contains("Infusion") || r.machine.contains("salis")) n.merge(r.machine, 1, Integer::sum);
+            return n + "; research by API: " + com.mrmcclean.tekkitbots.plan.MachineRecipes.researchByApi + "; aspects with no common source: " + com.mrmcclean.tekkitbots.plan.MachineRecipes.missingAspects;
+        });
         check("the progression run skips none of these now", () -> {
             Map<String, String> imp = com.mrmcclean.tekkitbots.progress.ProgressRun.impossible();
-            for (String q : new String[]{"apiary", "linking_book", "adv_solar"}) if (imp.containsKey(q)) return false;
+            for (String q : new String[]{"apiary", "linking_book", "adv_solar", "salis", "thaumonomicon", "thaumometer", "goggles"}) if (imp.containsKey(q)) return false;
             return true;
         }, () -> com.mrmcclean.tekkitbots.progress.ProgressRun.impossible().toString());
+    }
+
+    /** The test bot's hands emptied, these given (id:meta each), and a coal stack for any machine. */
+    static void modGive(String... ids) {
+        clear(a);
+        a.body.add(new ItemStack(Items.COAL, 16));
+        for (String id : ids) {
+            String[] q = id.split(":");
+            net.minecraft.item.Item it = net.minecraftforge.fml.common.registry.ForgeRegistries.ITEMS.getValue(new net.minecraft.util.ResourceLocation(q[0], q[1]));
+            if (it != null) a.body.add(new ItemStack(it, 1, Integer.parseInt(q[2])));
+        }
+        if (ids.length > 0) modObtain("thaumcraft:salis_mundus");
+    }
+
+    static void modObtain(String id) {
+        net.minecraft.item.Item it = net.minecraftforge.fml.common.registry.ForgeRegistries.ITEMS.getValue(new net.minecraft.util.ResourceLocation(id));
+        if (it != null) a.setTask(new Obtain(Want.of(it), a.body.count(Want.of(it)) + 1), 95);
+    }
+
+    static boolean modHas(String id) { return a.body.count(x -> x.getItem().getRegistryName() != null && x.getItem().getRegistryName().toString().equals(id)) > 0; }
+
+    /** Every part's first example really is that part (no NBT it needs): the test can hand them over as they are. */
+    static boolean plainParts(com.mrmcclean.tekkitbots.plan.AssemblyRecipe r) {
+        for (net.minecraft.item.crafting.Ingredient g : r.parts) {
+            if (g.getMatchingStacks().length == 0) return false;
+            ItemStack ex = g.getMatchingStacks()[0].copy();
+            if (ex.getMetadata() == net.minecraftforge.oredict.OreDictionary.WILDCARD_VALUE) ex.setItemDamage(0);
+            if (!g.apply(ex)) return false;
+        }
+        return Knowledge.cost(r.output) != Double.POSITIVE_INFINITY;
     }
 
     static boolean modWay(String id) {

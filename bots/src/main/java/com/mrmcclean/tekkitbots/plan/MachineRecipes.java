@@ -48,6 +48,7 @@ public final class MachineRecipes {
         try { mystcraft(); } catch (Throwable t) { TekkitBots.LOG.warn("Mystcraft linking book steps not read", t); }
         try { uuMatter(); } catch (Throwable t) { TekkitBots.LOG.warn("IC2 UU-matter steps not read", t); }
         try { enricher(); } catch (Throwable t) { TekkitBots.LOG.warn("IC2 uranium enricher recipes not read", t); }
+        try { thaumcraft(); } catch (Throwable t) { TekkitBots.LOG.warn("Thaumcraft steps not read", t); }
         Map<String, Integer> n = new TreeMap<>();
         for (AssemblyRecipe r : all) n.merge(r.machine, 1, Integer::sum);
         TekkitBots.LOG.info("Other mods' machines: {}", n);
@@ -200,5 +201,200 @@ public final class MachineRecipes {
             for (int k = 0; k < Math.max(1, (cost + points - 1) / points); k++) parts.add(Ingredient.fromStacks(w));
             add(new AssemblyRecipe("Uranium Enricher", out.copy(), station, parts));
         }
+    }
+    // ------------------------------------------------------------------ Thaumcraft 6
+
+    static Class<?> arcane;
+    static boolean noThaumcraft;
+
+    /** One of Thaumcraft's arcane recipes (made at the Arcane Workbench with vis crystals, not in a crafting grid). */
+    public static boolean isArcane(Object r) {
+        if (noThaumcraft) return false;
+        try {
+            if (arcane == null) arcane = Class.forName("thaumcraft.api.crafting.IArcaneRecipe");
+            return arcane.isInstance(r);
+        } catch (Throwable t) { noThaumcraft = true; return false; }
+    }
+
+    /** Research the bots had Thaumcraft unlock through its own API (the research table's card game isn't played): key, what for. */
+    public static final Map<String, String> researchByApi = new TreeMap<>();
+
+    /** Thaumcraft's research for this recipe, unlocked as a player who did it would have it (Thaumcraft's own API). */
+    static void research(net.minecraft.entity.player.EntityPlayer p, String key, String what) {
+        if (key == null || key.isEmpty()) return;
+        try {
+            Object im = Class.forName("thaumcraft.api.ThaumcraftApi").getField("internalMethods").get(null);
+            Object know = Class.forName("thaumcraft.api.capabilities.ThaumcraftCapabilities").getMethod("getKnowledge", net.minecraft.entity.player.EntityPlayer.class).invoke(null, p);
+            for (String k : key.split("[,;&|]")) {
+                k = k.trim();
+                int at = k.indexOf('@');
+                if (at >= 0) k = k.substring(0, at);
+                if (k.isEmpty()) continue;
+                boolean done = know != null && (Boolean) Class.forName("thaumcraft.api.capabilities.IPlayerKnowledge").getMethod("isResearchComplete", String.class).invoke(know, k);
+                if (done) continue;
+                Class.forName("thaumcraft.api.internal.IInternalMethodHandler").getMethod("completeResearch", net.minecraft.entity.player.EntityPlayer.class, String.class).invoke(im, p, k); // through the interface: the classes behind it aren't public
+                researchByApi.putIfAbsent(k, what);
+                TekkitBots.LOG.info("{} has the Thaumcraft research {} (through Thaumcraft's API: the research table isn't played) for {}", p.getName(), k, what);
+            }
+        } catch (Throwable t) { TekkitBots.LOG.warn("Thaumcraft research " + key + " not unlocked", t); }
+    }
+
+    /** For each aspect, a common item that holds most of it: what a bot throws in the crucible (or smelts to essentia) for it. */
+    public static final Map<String, Object[]> aspectSource = new HashMap<>();
+
+    static void aspectSources() throws Exception {
+        aspectSource.clear();
+        java.lang.reflect.Method tags = Class.forName("thaumcraft.common.lib.crafting.ThaumcraftCraftingManager").getMethod("getObjectTags", ItemStack.class);
+        String[] common = {"minecraft:cobblestone", "minecraft:dirt", "minecraft:sand", "minecraft:gravel", "minecraft:log", "minecraft:planks", "minecraft:stick", "minecraft:sapling",
+                "minecraft:leaves", "minecraft:coal", "minecraft:iron_ingot", "minecraft:gold_ingot", "minecraft:redstone", "minecraft:glowstone_dust", "minecraft:string",
+                "minecraft:leather", "minecraft:feather", "minecraft:bone", "minecraft:rotten_flesh", "minecraft:gunpowder", "minecraft:glass", "minecraft:clay_ball",
+                "minecraft:wheat_seeds", "minecraft:wheat", "minecraft:reeds", "minecraft:flint", "minecraft:obsidian", "minecraft:dye", "minecraft:diamond", "minecraft:emerald",
+                "minecraft:ender_pearl", "minecraft:blaze_powder", "minecraft:slime_ball", "minecraft:apple", "minecraft:egg", "minecraft:wool", "minecraft:cactus",
+                "minecraft:vine", "minecraft:spider_eye", "minecraft:paper", "minecraft:book", "minecraft:sugar", "minecraft:beef", "minecraft:porkchop", "minecraft:fish",
+                "minecraft:netherrack", "minecraft:soul_sand", "minecraft:nether_wart", "minecraft:ice", "minecraft:snowball", "minecraft:water_bucket", "minecraft:lava_bucket",
+                "minecraft:quartz", "minecraft:prismarine_shard", "minecraft:ghast_tear", "minecraft:magma_cream", "minecraft:brown_mushroom", "minecraft:red_mushroom",
+                "minecraft:pumpkin", "minecraft:melon", "minecraft:carrot", "minecraft:potato", "minecraft:arrow", "minecraft:compass", "minecraft:clock", "minecraft:torch",
+                "minecraft:tnt", "minecraft:mossy_cobblestone", "minecraft:stone", "minecraft:clay", "minecraft:brick", "minecraft:iron_bars", "minecraft:rail", "minecraft:lever",
+                "minecraft:skull", "minecraft:golden_apple", "minecraft:spider_eye", "minecraft:fermented_spider_eye", "minecraft:poisonous_potato", "minecraft:name_tag",
+                "minecraft:saddle", "minecraft:lead", "minecraft:mycelium", "minecraft:end_stone", "minecraft:chorus_fruit", "minecraft:shulker_shell", "minecraft:rabbit_foot"};
+        for (String id : common) {
+            ItemStack st = item(id, 0);
+            if (st.isEmpty()) continue;
+            Object list = tags.invoke(null, st);
+            if (list == null) continue;
+            Object[] as = (Object[]) list.getClass().getMethod("getAspects").invoke(list);
+            if (as == null) continue;
+            for (Object a : as) {
+                if (a == null) continue;
+                String tag = (String) a.getClass().getMethod("getTag").invoke(a);
+                int n = (Integer) list.getClass().getMethod("getAmount", a.getClass()).invoke(list, a);
+                Object[] best = aspectSource.get(tag);
+                if (n > 0 && (best == null || n > (Integer) best[1])) aspectSource.put(tag, new Object[]{st, n});
+            }
+        }
+    }
+
+    /** An aspect list as the items that hold it (thrown in, or smelted to essentia); false if an aspect has no common source. */
+    static boolean aspectParts(NonNullList<Ingredient> parts, Object list) throws Exception {
+        if (list == null) return true;
+        Object[] as = (Object[]) list.getClass().getMethod("getAspects").invoke(list);
+        if (as == null) return true;
+        for (Object a : as) {
+            if (a == null) continue;
+            String tag = (String) a.getClass().getMethod("getTag").invoke(a);
+            int n = (Integer) list.getClass().getMethod("getAmount", a.getClass()).invoke(list, a);
+            Object[] src = aspectSource.get(tag);
+            if (src == null) { missingAspects.add(tag); return false; }
+            for (int k = 0; k < (n + (Integer) src[1] - 1) / (Integer) src[1]; k++) parts.add(Ingredient.fromStacks((ItemStack) src[0]));
+        }
+        return true;
+    }
+
+    /** Aspects no common item holds (recipes needing them aren't planned). */
+    public static final Set<String> missingAspects = new TreeSet<>();
+
+    /** Vis crystals for an arcane recipe: so many crystals of any aspect (the planner doesn't tell one crystal's aspect from another's). */
+    static void crystalParts(NonNullList<Ingredient> parts, Object list, ItemStack crystal) throws Exception {
+        if (list == null || crystal.isEmpty()) return;
+        Object[] as = (Object[]) list.getClass().getMethod("getAspects").invoke(list);
+        if (as == null) return;
+        for (Object a : as) {
+            if (a == null) continue;
+            int n = (Integer) list.getClass().getMethod("getAmount", a.getClass()).invoke(list, a);
+            for (int k = 0; k < n; k++) parts.add(Ingredient.fromStacks(crystal));
+        }
+    }
+
+    static void thaumcraft() throws Exception {
+        if (item("thaumcraft:salis_mundus", 0).isEmpty()) return;
+        researchByApi.clear(); missingAspects.clear();
+        aspectSources();
+        ItemStack table = new ItemStack(net.minecraft.init.Blocks.CRAFTING_TABLE), salis = item("thaumcraft:salis_mundus", 0), crystal = item("thaumcraft:crystal_essence", 0);
+        ItemStack workbench = item("thaumcraft:arcane_workbench", 0), crucible = item("thaumcraft:crucible", 0), matrix = item("thaumcraft:infusion_matrix", 0);
+        // vis crystals: mined from the crystal clusters in caves (the planner's own reading of drops misses them)
+        Item ce = crystal.getItem();
+        for (net.minecraft.block.Block b : ForgeRegistries.BLOCKS) {
+            ResourceLocation n = b.getRegistryName();
+            if (n == null || !n.getNamespace().equals("thaumcraft") || !n.getPath().startsWith("crystal_")) continue;
+            for (net.minecraft.block.state.IBlockState st : b.getBlockState().getValidStates()) {
+                Knowledge.natural.add(st);
+                Knowledge.droppedBy.computeIfAbsent(ce, x -> new ArrayList<>()).add(st);
+                Knowledge.dropRate.put(net.minecraft.block.Block.getStateId(st) + "|" + Item.getIdFromItem(ce), 1f);
+            }
+        }
+        // Salis Mundus: a bowl, flint, redstone and three vis crystals of different aspects, in the crafting grid
+        NonNullList<Ingredient> sp = NonNullList.create();
+        sp.add(Ingredient.fromStacks(new ItemStack(Items.BOWL))); sp.add(Ingredient.fromStacks(new ItemStack(Items.FLINT))); sp.add(Ingredient.fromStacks(new ItemStack(Items.REDSTONE)));
+        for (int k = 0; k < 3; k++) sp.add(Ingredient.fromStacks(crystal));
+        AssemblyRecipe sr = new AssemblyRecipe("crafting grid (salis mundus)", salis.copy(), table, sp);
+        sr.power = false;
+        add(sr);
+        // salis on a bookshelf: the Thaumonomicon (read once: its first research); on a crafting table: the Arcane Workbench; on a cauldron: the Crucible
+        dust("salis on a bookshelf", new ItemStack(net.minecraft.init.Blocks.BOOKSHELF), item("thaumcraft:thaumonomicon", 0), salis, table, true);
+        dust("salis on a crafting table", table.copy(), workbench, salis, table, false);
+        dust("salis on a cauldron", new ItemStack(Items.CAULDRON), crucible, salis, table, false);
+        // arcane recipes at the Arcane Workbench (vis from the aura around it), crucible and infusion recipes
+        List<Object> all = new ArrayList<>();
+        for (net.minecraft.item.crafting.IRecipe r : ForgeRegistries.RECIPES) if (isArcane(r)) all.add(r);
+        Map<?, ?> tc = (Map<?, ?>) Class.forName("thaumcraft.api.ThaumcraftApi").getMethod("getCraftingRecipes").invoke(null);
+        for (Object r : tc.values()) if (!all.contains(r)) all.add(r);
+        for (Object r : all) {
+            try {
+                String cls = r.getClass().getSimpleName();
+                if (isArcane(r) && !workbench.isEmpty()) {
+                    net.minecraft.item.crafting.IRecipe ir = (net.minecraft.item.crafting.IRecipe) r;
+                    ItemStack out = ir.getRecipeOutput();
+                    if (out == null || out.isEmpty()) continue;
+                    NonNullList<Ingredient> parts = NonNullList.create();
+                    for (Ingredient g : ir.getIngredients()) if (g != Ingredient.EMPTY && g.getMatchingStacks().length > 0) parts.add(g);
+                    crystalParts(parts, r.getClass().getMethod("getCrystals").invoke(r), crystal);
+                    researched(new AssemblyRecipe("Arcane Workbench", out.copy(), workbench, parts), (String) r.getClass().getMethod("getResearch").invoke(r), false);
+                } else if (cls.equals("CrucibleRecipe") && !crucible.isEmpty()) {
+                    ItemStack out = (ItemStack) r.getClass().getMethod("getRecipeOutput").invoke(r);
+                    Ingredient cat = (Ingredient) r.getClass().getMethod("getCatalyst").invoke(r);
+                    if (out == null || out.isEmpty() || cat == null || cat.getMatchingStacks().length == 0) continue;
+                    NonNullList<Ingredient> parts = NonNullList.create();
+                    parts.add(cat);
+                    if (!aspectParts(parts, r.getClass().getMethod("getAspects").invoke(r))) continue;
+                    researched(new AssemblyRecipe("Crucible", out.copy(), crucible, parts), (String) r.getClass().getMethod("getResearch").invoke(r), true);
+                } else if (cls.equals("InfusionRecipe") && !matrix.isEmpty()) {
+                    Object o = r.getClass().getMethod("getRecipeOutput").invoke(r);
+                    Ingredient in = (Ingredient) r.getClass().getMethod("getRecipeInput").invoke(r);
+                    if (!(o instanceof ItemStack) || ((ItemStack) o).isEmpty() || in == null || in.getMatchingStacks().length == 0) continue;
+                    NonNullList<Ingredient> parts = NonNullList.create();
+                    parts.add(in);
+                    @SuppressWarnings("unchecked") NonNullList<Ingredient> comps = (NonNullList<Ingredient>) r.getClass().getMethod("getComponents").invoke(r);
+                    for (Ingredient g : comps) if (g != Ingredient.EMPTY && g.getMatchingStacks().length > 0) parts.add(g);
+                    if (!aspectParts(parts, r.getClass().getMethod("getAspects").invoke(r))) continue;
+                    researched(new AssemblyRecipe("Infusion altar", ((ItemStack) o).copy(), matrix, parts), (String) r.getClass().getMethod("getResearch").invoke(r), true);
+                }
+            } catch (Throwable t) { TekkitBots.LOG.debug("a Thaumcraft recipe not read", t); }
+        }
+    }
+
+    /** A Thaumcraft recipe the bot can make once it has the research (Thaumcraft's API unlocks it, as a player who did it). */
+    static void researched(AssemblyRecipe a, String research, boolean power) {
+        a.power = power;
+        ItemStack out = a.output.copy();
+        a.finish = (p, first) -> { research(p, research, out.getDisplayName()); return out.copy(); };
+        add(a);
+    }
+
+    /** Salis Mundus used on a block: the block (and a pinch of salis) become the thing; read once if it's a book. */
+    static void dust(String what, ItemStack block, ItemStack out, ItemStack salis, ItemStack table, boolean readIt) {
+        if (block.isEmpty() || out.isEmpty()) return;
+        NonNullList<Ingredient> p = NonNullList.create();
+        p.add(Ingredient.fromStacks(block));
+        p.add(Ingredient.fromStacks(salis));
+        AssemblyRecipe a = new AssemblyRecipe(what, out.copy(), table, p);
+        a.power = false;
+        if (readIt) a.finish = (pl, first) -> {
+            ItemStack book = out.copy(), held = pl.getHeldItemMainhand();
+            pl.setHeldItem(net.minecraft.util.EnumHand.MAIN_HAND, book);
+            try { book = book.getItem().onItemRightClick(pl.world, pl, net.minecraft.util.EnumHand.MAIN_HAND).getResult(); } catch (Throwable t) { TekkitBots.LOG.warn("reading the book failed", t); }
+            pl.setHeldItem(net.minecraft.util.EnumHand.MAIN_HAND, held);
+            return book == null || book.isEmpty() ? out.copy() : book;
+        };
+        add(a);
     }
 }
