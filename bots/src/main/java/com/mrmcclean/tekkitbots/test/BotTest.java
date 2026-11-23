@@ -851,6 +851,53 @@ public final class BotTest {
     }
 
     private static com.mrmcclean.tekkitbots.plan.AssemblyRecipe gcR;
+    private static String bossWas, dungeonMade = "";
+    private static int gcDim;
+
+    /** Down on the ground after the flight (out of the lander), or the flight fell back to the plain trip. */
+    static boolean gcLanded() {
+        if (com.mrmcclean.tekkitbots.travel.RocketFlight.lastFallback != null) return true;
+        for (String st : com.mrmcclean.tekkitbots.travel.RocketFlight.lastStages) if (st.startsWith("landed")) return a.entity != null && !a.entity.isRiding();
+        return false;
+    }
+
+    static void gcGive(String id, int n) {
+        String[] q = id.split(":");
+        net.minecraft.item.Item it = net.minecraftforge.fml.common.registry.ForgeRegistries.ITEMS.getValue(new net.minecraft.util.ResourceLocation(q[0], q[1]));
+        if (it != null) for (int k = 0; k < n; k++) a.body.add(new ItemStack(it, 1, Integer.parseInt(q[2])));
+    }
+
+    /** Any of the dungeon schematics in the test bot's bag. */
+    static boolean gcHasLoot() {
+        for (ItemStack l : com.mrmcclean.tekkitbots.act.Dungeons.lootItems()) if (a.body.count(x -> x.isItemEqual(l)) > 0) return true;
+        return false;
+    }
+
+    /** A small dungeon 12 blocks off on flat ground: a stone room, the boss spawner (its room set as the dungeon's would be) and the locked treasure chest. */
+    static String gcDungeon(Bot bot, String spawnerId, String chestId) {
+        try {
+            net.minecraft.world.World w = bot.entity.world;
+            BlockPos c = w.getTopSolidOrLiquidBlock(bot.body.feet().add(12, 0, 0));
+            for (int x = -6; x <= 6; x++) for (int z = -6; z <= 6; z++) for (int y = 0; y <= 6; y++) w.setBlockToAir(c.add(x, y, z));
+            net.minecraft.block.Block sp = net.minecraftforge.fml.common.registry.ForgeRegistries.BLOCKS.getValue(new net.minecraft.util.ResourceLocation(spawnerId));
+            net.minecraft.block.Block ch = net.minecraftforge.fml.common.registry.ForgeRegistries.BLOCKS.getValue(new net.minecraft.util.ResourceLocation(chestId));
+            if (sp == null || ch == null) return "";
+            w.setBlockState(c, sp.getDefaultState());
+            w.setBlockState(c.add(3, 0, 0), ch.getDefaultState());
+            net.minecraft.tileentity.TileEntity ts = w.getTileEntity(c), tc = w.getTileEntity(c.add(3, 0, 0));
+            Class<?> v3 = Class.forName("micdoodle8.mods.galacticraft.api.vector.Vector3");
+            Object from = v3.getConstructor(double.class, double.class, double.class).newInstance((double) c.getX() - 6, (double) c.getY(), (double) c.getZ() - 6);
+            Object size = v3.getConstructor(double.class, double.class, double.class).newInstance(13.0, 7.0, 13.0);
+            if (ts != null) ts.getClass().getMethod("setRoom", v3, v3).invoke(ts, from, size);
+            if (tc != null) {
+                try { tc.getClass().getField("locked").setBoolean(tc, true); } catch (Throwable ignored) {}
+                // its loot, as the dungeon's generator sets it (Galacticraft's own table for the tier)
+                String table = chestId.contains("planets") ? "galacticraftcore:dungeon_tier_2" : "galacticraftcore:dungeon_tier_1";
+                try { tc.getClass().getMethod("setLootTable", net.minecraft.util.ResourceLocation.class, long.class).invoke(tc, new net.minecraft.util.ResourceLocation(table), 1L); } catch (Throwable ignored) {}
+            }
+            return "dungeon at " + c.getX() + " " + c.getY() + " " + c.getZ() + " (spawner " + (ts == null ? "none" : ts.getClass().getSimpleName()) + ", chest " + (tc == null ? "none" : tc.getClass().getSimpleName()) + ")";
+        } catch (Throwable t) { TekkitBots.LOG.warn("test dungeon", t); return ""; }
+    }
 
     /** Other mods' machines the planner reads (MachineRecipes): each makes what the quest book needs, and those quests have a way now. */
     private static void modMachineSteps() {
@@ -998,30 +1045,53 @@ public final class BotTest {
                 net.minecraft.item.Item it = net.minecraftforge.fml.common.registry.ForgeRegistries.ITEMS.getValue(new net.minecraft.util.ResourceLocation(p[0], p[1]));
                 if (it != null) a.body.add(new ItemStack(it, 1, Integer.parseInt(p[2])));
             }
+            gcGive("galacticraftcore:landing_pad:0", 18); // a launch pad there, and one to come back from
+            gcGive("galacticraftcore:oxygen_tank_heavy_full:0", 2); // air for a dungeon
             a.setTask(new Travel(moonDim, "test"), 95);
-        }, () -> moonDim == Integer.MIN_VALUE || a.entity != null && a.dim() == moonDim, 20 * 60,
+        }, () -> moonDim == Integer.MIN_VALUE || a.entity != null && a.dim() == moonDim && gcLanded(), 20 * 60 * 3,
                 () -> moonDim == Integer.MIN_VALUE ? "no Moon in this pack" : "in " + Dimensions.displayName(a.dim()) + "; " + a.status() + "; " + a.lastProblem);
-        step("...and back to the Overworld with the same rocket", () -> { if (moonDim != Integer.MIN_VALUE) a.setTask(new Travel(0, "test"), 95); },
-                () -> moonDim == Integer.MIN_VALUE || a.entity != null && a.dim() == 0, 20 * 60, () -> "in " + Dimensions.displayName(a.dim()) + "; " + a.status() + "; " + a.lastProblem);
-        check("the Tier 2 rocket: every part has a way but the schematic (dungeon loot on the Moon)", () -> {
-            com.mrmcclean.tekkitbots.plan.AssemblyRecipe t2 = gcPick("NASA Workbench", "galacticraftplanets:rocket_t2:0");
-            if (t2 == null) return net.minecraftforge.fml.common.registry.ForgeRegistries.ITEMS.getValue(new net.minecraft.util.ResourceLocation("galacticraftplanets", "rocket_t2")) == null;
-            for (int i = 0; i < t2.parts.size(); i++) {
-                ItemStack part = t2.parts.get(i).getMatchingStacks()[0];
-                boolean known = Knowledge.cost(part) < Double.POSITIVE_INFINITY;
-                if (t2.keep.contains(i) ? known : !known) return false;
-            }
-            return true;
+        check("the flight was acted out: pad, rocket on it, fuel, aboard, ignition, up, the lander", () -> moonDim == Integer.MIN_VALUE || com.mrmcclean.tekkitbots.travel.RocketFlight.lastFallback == null && com.mrmcclean.tekkitbots.travel.RocketFlight.lastStages.size() >= 6 && gcLanded(),
+                () -> com.mrmcclean.tekkitbots.travel.RocketFlight.lastStages + (com.mrmcclean.tekkitbots.travel.RocketFlight.lastFallback == null ? "" : "; fell back: " + com.mrmcclean.tekkitbots.travel.RocketFlight.lastFallback));
+        // a Moon dungeon of the test's own (a real one is somewhere underground): the boss spawner with its room, the locked tier 1 chest
+        step("the Moon dungeon: the boss fought, its key, the chest unlocked, the schematics taken", () -> {
+            if (moonDim == Integer.MIN_VALUE || a.dim() != moonDim) return;
+            bossWas = BotConfig.bossMode; BotConfig.bossMode = "solo";
+            gcGive("minecraft:diamond_sword:0", 1); gcGive("minecraft:diamond_helmet:0", 1); gcGive("minecraft:diamond_chestplate:0", 1); gcGive("minecraft:diamond_leggings:0", 1); gcGive("minecraft:diamond_boots:0", 1); gcGive("minecraft:cooked_beef:0", 16);
+            for (net.minecraft.inventory.EntityEquipmentSlot sl : new net.minecraft.inventory.EntityEquipmentSlot[]{net.minecraft.inventory.EntityEquipmentSlot.HEAD, net.minecraft.inventory.EntityEquipmentSlot.CHEST, net.minecraft.inventory.EntityEquipmentSlot.LEGS, net.minecraft.inventory.EntityEquipmentSlot.FEET})
+                for (ItemStack st : a.entity.inventory.mainInventory) if (st.getItem() instanceof net.minecraft.item.ItemArmor && ((net.minecraft.item.ItemArmor) st.getItem()).armorType == sl) { a.entity.setItemStackToSlot(sl, st.copy()); st.setCount(0); break; }
+            dungeonMade = gcDungeon(a, "galacticraftcore:boss_spawner", "galacticraftcore:treasure_chest");
+            a.setTask(new com.mrmcclean.tekkitbots.act.Dungeons.Raid(), 95);
         }, () -> {
-            com.mrmcclean.tekkitbots.plan.AssemblyRecipe t2 = gcPick("NASA Workbench", "galacticraftplanets:rocket_t2:0");
-            if (t2 == null) return "no Tier 2 rocket recipe read";
-            StringBuilder sb = new StringBuilder();
-            for (int i = 0; i < t2.parts.size(); i++) {
-                ItemStack part = t2.parts.get(i).getMatchingStacks()[0];
-                if (Knowledge.cost(part) == Double.POSITIVE_INFINITY) sb.append(sb.length() == 0 ? "no way yet: " : "; ").append(part.getDisplayName()).append(t2.keep.contains(i) ? " (the schematic)" : " (" + Knowledge.whyNot(part) + ")");
-            }
-            return sb.length() == 0 ? "every part has a way, the schematic too" : sb.toString();
-        });
+            if (moonDim == Integer.MIN_VALUE) return true;
+            // the raid is what the bot is doing (when stuck it gets itself unstuck first; then back to the raid, as the planner would)
+            if (!dungeonMade.isEmpty() && !gcHasLoot() && a.task == null || a.task != null && a.task.priority < 90 && !(a.task instanceof com.mrmcclean.tekkitbots.act.Dungeons.Raid)) a.setTask(new com.mrmcclean.tekkitbots.act.Dungeons.Raid(), 95);
+            return !dungeonMade.isEmpty() && gcHasLoot();
+        }, 20 * 60 * 4,
+                () -> dungeonMade + "; stages " + com.mrmcclean.tekkitbots.act.Dungeons.lastStages + "; " + a.status() + "; " + a.lastProblem);
+        step("...and back to the Overworld with the same rocket (the flight acted out again)", () -> { BotConfig.bossMode = bossWas == null ? BotConfig.bossMode : bossWas; if (moonDim != Integer.MIN_VALUE) { gcGive("galacticraftcore:bucket_fuel:0", 2); a.setTask(new Travel(0, "test"), 95); } },
+                () -> moonDim == Integer.MIN_VALUE || a.entity != null && a.dim() == 0, 20 * 60 * 3, () -> "in " + Dimensions.displayName(a.dim()) + "; flight " + com.mrmcclean.tekkitbots.travel.RocketFlight.lastStages + "; " + a.status() + "; " + a.lastProblem);
+        check("the Tier 2 and Tier 3 rockets have a way now (their schematics from the Moon's and Mars's dungeons)", () -> modWay("galacticraftplanets:rocket_t2:0") && modWay("galacticraftplanets:rocket_t3:0"),
+                () -> "Tier 2: " + modWhy("galacticraftplanets:rocket_t2:0") + "; Tier 3: " + modWhy("galacticraftplanets:rocket_t3:0"));
+        for (int tier = 2; tier <= 3; tier++) {
+            final int t = tier;
+            step((t == 2 ? "Mars by Tier 2 rocket" : "the asteroids by Tier 3 rocket, in thermal padding") + ", acted out", () -> {
+                clear(a);
+                gcDim = Integer.MIN_VALUE;
+                for (int id : net.minecraftforge.common.DimensionManager.getStaticDimensionIDs())
+                    if (com.mrmcclean.tekkitbots.travel.Rockets.tier(id) == t && (t != 3 || Dimensions.name(id).contains("asteroid"))) gcDim = id; // Tier 3: the asteroids (Venus is too hot for padding alone)
+                if (gcDim == Integer.MIN_VALUE) return;
+                gcGive(t == 2 ? "galacticraftplanets:rocket_t2:0" : "galacticraftplanets:rocket_t3:0", 1);
+                gcGive("galacticraftcore:bucket_fuel:0", 3);
+                gcGive("galacticraftcore:oxygen_mask:0", 1); gcGive("galacticraftcore:oxygen_gear:0", 1); gcGive("galacticraftcore:oxygen_tank_heavy_full:0", 2);
+                gcGive("galacticraftcore:landing_pad:0", 9);
+                if (t == 3) for (int k = 0; k < 4; k++) gcGive("galacticraftplanets:thermal_padding:" + k, 1);
+                a.setTask(new Travel(gcDim, "test"), 95);
+            }, () -> gcDim == Integer.MIN_VALUE || a.entity != null && a.dim() == gcDim && gcLanded(), 20 * 60 * 4,
+                    () -> gcDim == Integer.MIN_VALUE ? "no such place in this pack" : "in " + Dimensions.displayName(a.dim()) + "; flight " + com.mrmcclean.tekkitbots.travel.RocketFlight.lastStages
+                            + (com.mrmcclean.tekkitbots.travel.RocketFlight.lastFallback == null ? "" : " (fell back: " + com.mrmcclean.tekkitbots.travel.RocketFlight.lastFallback + ")") + "; " + a.status() + "; " + a.lastProblem);
+            step("...and home again", () -> { if (gcDim != Integer.MIN_VALUE) { gcGive("galacticraftcore:landing_pad:0", 9); gcGive("galacticraftcore:bucket_fuel:0", 2); a.setTask(new Travel(0, "test"), 95); } },
+                    () -> gcDim == Integer.MIN_VALUE || a.entity != null && a.dim() == 0, 20 * 60 * 4, () -> "in " + Dimensions.displayName(a.dim()) + "; " + a.status() + "; " + a.lastProblem);
+        }
         step("", () -> clear(a), () -> true, 1, null);
     }
 

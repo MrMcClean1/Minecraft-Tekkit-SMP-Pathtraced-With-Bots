@@ -42,14 +42,14 @@ public final class Rockets {
         return i == null ? ItemStack.EMPTY : new ItemStack(i, 1, meta);
     }
 
-    static ItemStack rocket(int tier) {
+    public static ItemStack rocket(int tier) {
         return tier <= 1 ? item("galacticraftcore:rocket_t1", 0) : tier == 2 ? item("galacticraftplanets:rocket_t2", 0) : item("galacticraftplanets:rocket_t3", 0);
     }
 
-    static Predicate<ItemStack> isItem(String id) { return s -> s.getItem().getRegistryName() != null && s.getItem().getRegistryName().toString().equals(id); }
+    public static Predicate<ItemStack> isItem(String id) { return s -> s.getItem().getRegistryName() != null && s.getItem().getRegistryName().toString().equals(id); }
 
     /** A rocket of at least this tier (any of its kinds: with or without storage). */
-    static Predicate<ItemStack> rocketAtLeast(int tier) {
+    public static Predicate<ItemStack> rocketAtLeast(int tier) {
         return s -> { if (s.getItem().getRegistryName() == null) return false; String n = s.getItem().getRegistryName().toString();
             return n.equals("galacticraftplanets:rocket_t3") || tier <= 2 && n.equals("galacticraftplanets:rocket_t2") && s.getMetadata() < 10 || tier <= 1 && n.equals("galacticraftcore:rocket_t1"); };
     }
@@ -62,15 +62,35 @@ public final class Rockets {
         List<Want> out = new ArrayList<>();
         if (b.body.count(rocketAtLeast(t)) == 0) out.add(Want.of(rocket(t)));
         if (b.body.count(isItem("galacticraftcore:bucket_fuel")) == 0) out.add(Want.of(item("galacticraftcore:bucket_fuel", 0)));
+        // a launch pad to set the rocket on (nine pads in a square): one for each way, the last one stays where it was put down
+        if (b.body.count(isItem("galacticraftcore:landing_pad")) < 9 && !item("galacticraftcore:landing_pad", 0).isEmpty()) out.add(Want.of(item("galacticraftcore:landing_pad", 0)));
         if (dim != 0) {
             if (b.body.count(isItem("galacticraftcore:oxygen_mask")) == 0 && !wearing(b, 0)) out.add(Want.of(item("galacticraftcore:oxygen_mask", 0)));
             if (b.body.count(isItem("galacticraftcore:oxygen_gear")) == 0 && !wearing(b, 1)) out.add(Want.of(item("galacticraftcore:oxygen_gear", 0)));
-            if (b.body.count(FULL_TANK) == 0 && !wearing(b, 2)) out.add(Want.of(item("galacticraftcore:oxygen_tank_light_full", 0)));
+            // two full tanks: one worn, one spare (a light tank runs out in a few minutes, too soon for a dungeon)
+            int tanks = b.body.count(FULL_TANK) + (wearing(b, 2) ? 1 : 0) + (wearing(b, 3) ? 1 : 0);
+            if (tanks < 2) out.add(Want.of(item("galacticraftcore:oxygen_tank_light_full", 0)));
+            // the asteroids are cold: thermal padding, all four pieces (worn in Galacticraft's slots 6 to 9)
+            if (tier(dim) >= 3) for (int k = 0; k < 4; k++) {
+                ItemStack pad = item("galacticraftplanets:thermal_padding", k);
+                if (pad.isEmpty()) break;
+                final int meta = k;
+                if (b.body.count(s -> isItem("galacticraftplanets:thermal_padding").test(s) && s.getMetadata() == meta) == 0 && !wearing(b, 6 + k)) out.add(Want.of(pad));
+            }
         }
         return out;
     }
 
-    /** Galacticraft's own gear inventory for a player (0 mask, 1 gear, 2 and 3 tanks), or null. */
+    /** How many of this the trip needs (nine launch pads, else one). */
+    public static int amount(Want w) { return w.example.getItem().getRegistryName() != null && w.example.getItem().getRegistryName().toString().equals("galacticraftcore:landing_pad") ? 9 : 1; }
+
+    /** Galacticraft's stats for the bot (GCPlayerStats), or null. */
+    public static Object stats(Bot b) {
+        try { return Class.forName("micdoodle8.mods.galacticraft.core.entities.player.GCPlayerStats").getMethod("get", Entity.class).invoke(null, b.entity); }
+        catch (Throwable t) { return null; }
+    }
+
+    /** Galacticraft's own gear inventory for a player (0 mask, 1 gear, 2 and 3 tanks, 6 to 9 thermal padding), or null. */
     static IInventory gear(Bot b) {
         try {
             Object stats = Class.forName("micdoodle8.mods.galacticraft.core.entities.player.GCPlayerStats").getMethod("get", Entity.class).invoke(null, b.entity);
@@ -81,10 +101,12 @@ public final class Rockets {
     static boolean wearing(Bot b, int slot) { IInventory g = gear(b); return g != null && !g.getStackInSlot(slot).isEmpty(); }
 
     /** Puts on the mask, gear and a tank from its bag (what isn't worn yet). */
-    static void suitUp(Bot b) {
+    public static void suitUp(Bot b) {
         IInventory g = gear(b);
         if (g == null) return;
-        Object[][] wear = {{0, isItem("galacticraftcore:oxygen_mask")}, {1, isItem("galacticraftcore:oxygen_gear")}, {2, FULL_TANK}};
+        Predicate<ItemStack> thermal = isItem("galacticraftplanets:thermal_padding");
+        Object[][] wear = {{0, isItem("galacticraftcore:oxygen_mask")}, {1, isItem("galacticraftcore:oxygen_gear")}, {2, FULL_TANK}, {3, FULL_TANK},
+                {6, thermal.and(s -> s.getMetadata() == 0)}, {7, thermal.and(s -> s.getMetadata() == 1)}, {8, thermal.and(s -> s.getMetadata() == 2)}, {9, thermal.and(s -> s.getMetadata() == 3)}};
         for (Object[] w : wear) {
             int slot = (Integer) w[0];
             if (!g.getStackInSlot(slot).isEmpty()) continue;
@@ -95,7 +117,7 @@ public final class Rockets {
 
     /** The launch: suited up, a bucket of fuel used, off to dim's surface. Null when it went, else why not. */
     public static String launch(Bot b, int dim) {
-        if (!missing(b, dim).isEmpty()) return "not ready to launch";
+        for (Want w : missing(b, dim)) if (amount(w) == 1) return "not ready to launch: no " + w.name(); // (the plain trip needs no launch pad)
         WorldServer to = b.entity.server.getWorld(dim);
         if (to == null) return "no such place";
         if (dim != 0) suitUp(b);

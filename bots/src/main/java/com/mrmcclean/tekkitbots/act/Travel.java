@@ -34,11 +34,9 @@ public final class Travel extends Task {
         // Galacticraft: by rocket, there and back (travel.Rockets)
         if (com.mrmcclean.tekkitbots.travel.Rockets.isRocketDim(dim) || com.mrmcclean.tekkitbots.travel.Rockets.isRocketDim(here)) {
             java.util.List<com.mrmcclean.tekkitbots.plan.Want> need = com.mrmcclean.tekkitbots.travel.Rockets.missing(b, dim);
-            if (!need.isEmpty()) { phase = "getting " + need.get(0).name() + " for the rocket"; return start(new Obtain(need.get(0), 1)); }
+            if (!need.isEmpty()) { phase = "getting " + need.get(0).name() + " for the rocket"; return start(new Obtain(need.get(0), com.mrmcclean.tekkitbots.travel.Rockets.amount(need.get(0)))); }
             phase = "launching";
-            String why = com.mrmcclean.tekkitbots.travel.Rockets.launch(b, dim);
-            if (why != null) return fail(why);
-            return Status.RUNNING;
+            return start(new com.mrmcclean.tekkitbots.travel.RocketFlight(dim)); // the pad, the rocket on it, fuel, aboard, the flight, the lander
         }
         if (portal == null || leadsTo(b, portal) == null) {
             if (portal == null && lookedAt >= 0 && age - lookedAt < 40 && built) return Status.RUNNING; // a proper look every two seconds, not every tick

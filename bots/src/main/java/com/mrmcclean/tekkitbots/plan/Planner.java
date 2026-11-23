@@ -21,7 +21,7 @@ import java.util.*;
 public final class Planner {
     private Planner() {}
 
-    public enum Kind { CRAFT, SMELT, GATHER, HUNT, FILL_BUCKET, TAP, NEED_TABLE, NEED_FURNACE, TRAVEL, MACHINE, UNKNOWN }
+    public enum Kind { CRAFT, SMELT, GATHER, HUNT, FILL_BUCKET, TAP, NEED_TABLE, NEED_FURNACE, TRAVEL, MACHINE, RAID, UNKNOWN }
 
     public static final class Step {
         public final Kind kind;
@@ -58,6 +58,7 @@ public final class Planner {
                 case GATHER: return "gather " + count + " " + want.name();
                 case HUNT: return "hunt for " + want.name();
                 case FILL_BUCKET: return "fill a bucket";
+                case RAID: return "raid the dungeon on " + com.mrmcclean.tekkitbots.travel.Dimensions.displayName(dim) + " for " + want.name();
                 case TAP: return "tap rubber trees for " + count + " " + want.name();
                 case MACHINE: return "put " + want.name() + " through the " + machine.kind.name;
                 case TRAVEL: return "go to " + com.mrmcclean.tekkitbots.travel.Dimensions.displayName(dim) + " for " + want.name();
@@ -109,6 +110,19 @@ public final class Planner {
                     Step pre = next(b, Want.of(Items.BUCKET), 1, v, d + 1);
                     if (pre != null) return pre;
                     return new Step(Kind.FILL_BUCKET, w, need);
+                }
+            });
+        }
+        // a Galacticraft schematic no recipe makes: the treasure chest at the end of a dungeon on the Moon or Mars
+        int raidAt = com.mrmcclean.tekkitbots.act.Dungeons.placeFor(ex);
+        if (raidAt != Integer.MIN_VALUE) {
+            out.add(new Option() {
+                public double cost() { return com.mrmcclean.tekkitbots.act.Dungeons.COST; }
+                public String method() { return "raid:" + want.key; }
+                public Step step(Bot b, Want w, int need, Set<String> v, int d) {
+                    Step s = new Step(b.dim() == raidAt ? Kind.RAID : Kind.TRAVEL, w, need);
+                    s.dim = raidAt;
+                    return s;
                 }
             });
         }

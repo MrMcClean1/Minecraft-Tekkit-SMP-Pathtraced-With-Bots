@@ -354,6 +354,7 @@ public final class Knowledge {
             }
         }
         for (Item it : huntFor.keySet()) setCost(new ItemStack(it), 60);
+        for (ItemStack s : com.mrmcclean.tekkitbots.act.Dungeons.lootItems()) setCost(s, com.mrmcclean.tekkitbots.act.Dungeons.COST); // dungeon loot: a raid
         for (int round = 0; round < 16; round++) {
             changed = false;
             for (Map.Entry<Item, List<ItemStack>> e : smeltFrom.entrySet())
