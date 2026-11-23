@@ -44,13 +44,23 @@ MOVES = {
     "Bot order wheel (hold)": (47, 0),         # an early build had its own key: now it's holding H
 }
 
+# keys whose pack default has a modifier (code:MODIFIER as options.txt writes it) -> new value. In 1.12 a key with no
+# modifier still fires while Shift is held, so Shift+E opened the inventory and the AE2 terminal together.
+MOVES_FULL = {
+    "key.open_wireless_crafting_terminal.desc": ("18:SHIFT", "49"),   # Shift+E -> N
+    "key.open_wireless_terminal.desc": ("20:SHIFT", "52"),            # Shift+T -> .
+    "key.open_wireless_pattern_terminal.desc": ("19:SHIFT", "0"),     # Shift+R -> none (right-click the terminal)
+    "key.open_wireless_fluid_terminal.desc": ("33:SHIFT", "0"),       # Shift+F -> none
+    "key.open_wireless_interface_terminal.desc": ("23:SHIFT", "0"),   # Shift+I -> none (Aether's accessories keep I)
+}
+
 # keys that share on purpose: one only works in menus or when riding/flying, the other in the world
 SHARED_ON_PURPOSE = [
     {"key.forward", "key.modernbetaforge.leftNav", "key.carpet_forward"},
     {"key.back", "key.modernbetaforge.rightNav", "key.carpet_backward"},
     {"key.left", "key.jei.bookmark"},
     {"key.sprint", "Boost Key", "key.control"},
-    {"key.playerlist", "binniecore.key.hold.for.help.tooltips"},
+    {"key.playerlist", "binniecore.key.hold.for.help.tooltips", "key.toggle_focus.desc"},  # AE2's TAB is in its terminal only
     {"pe.key.fire_projectile", "key.jei.showRecipe"},
     {"pe.key.mode", "key.jei.toggleOverlay"},
     {"key.loadToolbarActivator", "pe.key.armor_toggle"},
@@ -73,6 +83,8 @@ if "--check" not in sys.argv:
     for i, l in enumerate(lines):
         if not l.startswith("key_"): continue
         name, val = l[4:].split(":", 1)
+        if name in MOVES_FULL and val == MOVES_FULL[name][0]:
+            lines[i] = "key_" + name + ":" + MOVES_FULL[name][1]; moved.append(name); continue
         parts = val.split(":")
         old = MOVES.get(name, (None,))[0]
         if name in MOVES and parts[0].lstrip("-").isdigit() and int(parts[0]) in (old if isinstance(old, tuple) else (old,)):

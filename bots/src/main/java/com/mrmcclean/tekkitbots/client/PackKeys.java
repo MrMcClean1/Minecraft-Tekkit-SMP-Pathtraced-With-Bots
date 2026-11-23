@@ -27,13 +27,17 @@ public final class PackKeys {
         m("keybind.railcraft.loco.faster", 52, 200); m("keybind.railcraft.loco.slower", 51, 208); m("keybind.railcraft.loco.reverse", 53, 203);
         m("keybind.railcraft.loco.whistle", 49, 205); m("keybind.railcraft.loco.mode", 50, 54); m("keybind.railcraft.cart.bed", 208, 83);
         m("key.music_player_previous", 79, 72); m("key.music_player_toggle", 80, 76); m("key.music_player_next", 81, 73); m("key.music_player_gui", 82, 71);
+        // AE2's wireless terminals default to Shift+E/T/R/F/I, and a plain key still fires with Shift held: no Shift
+        n("key.open_wireless_crafting_terminal.desc", 18, 49); n("key.open_wireless_terminal.desc", 20, 52);
+        n("key.open_wireless_pattern_terminal.desc", 19, 0); n("key.open_wireless_fluid_terminal.desc", 33, 0); n("key.open_wireless_interface_terminal.desc", 23, 0);
     }
     private static void m(String name, int from, int to) { MOVES.put(name, new int[]{from, to}); }
+    private static void n(String name, int from, int to) { MOVES.put(name, new int[]{from, to, 1}); } // and no modifier
 
     /** Keys that share on purpose: one works in menus or on a mount, the other in the world. */
     static final String[][] SHARED = {
             {"key.forward", "key.modernbetaforge.leftNav", "key.carpet_forward"}, {"key.back", "key.modernbetaforge.rightNav", "key.carpet_backward"},
-            {"key.left", "key.jei.bookmark"}, {"key.sprint", "Boost Key", "key.control"}, {"key.playerlist", "binniecore.key.hold.for.help.tooltips"},
+            {"key.left", "key.jei.bookmark"}, {"key.sprint", "Boost Key", "key.control"}, {"key.playerlist", "binniecore.key.hold.for.help.tooltips", "key.toggle_focus.desc"},
             {"pe.key.fire_projectile", "key.jei.showRecipe"}, {"pe.key.mode", "key.jei.toggleOverlay"}, {"key.pickItem", "schematica.key.pickBlock"},
             {"key.loadToolbarActivator", "pe.key.armor_toggle"}, {"key.saveToolbarActivator", "pe.key.extra_function"}};
 
@@ -70,7 +74,7 @@ public final class PackKeys {
         for (KeyBinding k : mc.gameSettings.keyBindings) {
             int[] mv = MOVES.get(k.getKeyDescription());
             if (mv == null || k.getKeyCode() != mv[0] || k.getKeyCode() != k.getKeyCodeDefault()) continue;
-            k.setKeyModifierAndCode(k.getKeyModifierDefault(), mv[1]);
+            k.setKeyModifierAndCode(mv.length > 2 ? net.minecraftforge.client.settings.KeyModifier.NONE : k.getKeyModifierDefault(), mv[1]);
             moved++;
         }
         // anything still clashing (mods whose defaults differ from the table): the mod's key moves to the next free key
