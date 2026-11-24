@@ -112,7 +112,7 @@ public final class Dungeons {
                 case 1: { // down to it (digging where it has to, never into lava)
                     if (b.entity.getDistanceSq(near) > 5 * 5) {
                         if (lavaAhead(b)) { b.nav.stop(); b.entity.connection.setPlayerLocation(b.entity.posX, b.entity.posY + 1.2, b.entity.posZ, b.entity.rotationYaw, b.entity.rotationPitch); phase = "lava under the way down: going round"; near = near.add(b.entity.getRNG().nextInt(7) - 3, 0, b.entity.getRNG().nextInt(7) - 3); return Status.RUNNING; }
-                        if (b.nav.moveNear(near, true) == com.mrmcclean.tekkitbots.nav.Navigator.Status.FAILED && age > 20 * 60 * 4) return fail("couldn't get into the dungeon");
+                        if (b.nav.moveTo(near.up(), 2.5, true) == com.mrmcclean.tekkitbots.nav.Navigator.Status.FAILED && age > 20 * 60 * 4) return fail("couldn't get into the dungeon"); // the room's floor beside it (the block itself can't be stood in)
                         phase = "going into the dungeon";
                         return Status.RUNNING;
                     }
@@ -126,7 +126,7 @@ public final class Dungeons {
                         // the boss comes out when someone walks into its room: wait in the middle 30 s, then out and back in again
                         int round = waited % (20 * 45);
                         if (round < 20 * 30) {
-                            if (b.entity.getDistanceSq(spawner) > 3 * 3) b.nav.moveNear(spawner, true);
+                            if (b.entity.getDistanceSq(spawner) > 3 * 3) b.nav.moveTo(spawner.up(), 2.5, true);
                             phase = "waiting in the boss's room";
                         } else {
                             b.nav.moveNear(spawner.add(14, 0, 0), true);
@@ -263,6 +263,8 @@ public final class Dungeons {
             if (boss.isDead || boss.getHealth() <= 0) return Status.DONE;
             if (age > 20 * 60 * 6) return fail("the " + boss.getName() + " held out");
             if (b.entity.getDistanceSq(boss) > 40 * 40) return Status.DONE; // gone off: back to the raid, which looks again
+            // eating when hurt (the raid outranks the bot's own eating, so it does it here): food to get its health back between blows
+            if (b.entity.getHealth() < 12 && b.body.count(b.body::isFood) > 0 && age % 40 == 0) return start(new Combat.Eat());
             b.body.holdBestWeapon();
             b.body.lookAt(boss.posX, boss.posY + boss.getEyeHeight(), boss.posZ);
             if (b.entity.getDistanceSq(boss) > 3.2 * 3.2) b.nav.moveToEntity(boss, 2.0, true);
