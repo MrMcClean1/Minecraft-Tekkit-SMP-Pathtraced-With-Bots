@@ -53,6 +53,9 @@ public abstract class Task {
     /** Keeps going after the bot changes dimension (it's part of a trip). */
     public boolean crossesDimensions() { return sub != null && sub.crossesDimensions(); }
 
+    /** This task, or one it is running (all the way down), is of this kind. */
+    public boolean has(Class<?> kind) { return kind.isInstance(this) || sub != null && sub.has(kind); }
+
     /** The deepest task running, for status lines. */
     public Task leaf() { return sub == null ? this : sub.leaf(); }
 }

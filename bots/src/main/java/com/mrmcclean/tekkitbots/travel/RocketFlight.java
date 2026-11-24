@@ -30,6 +30,8 @@ public final class RocketFlight extends Task {
     /** For the bot test: what the last flight did (each stage reached) and why it fell back, if it did. */
     public static final java.util.List<String> lastStages = new java.util.ArrayList<>();
     public static String lastFallback;
+    /** Where the last flight set down (for the test: a bot with nothing to do may fly home again before it looks). */
+    public static int lastArrived = Integer.MIN_VALUE;
 
     public RocketFlight(int dim) { this.dim = dim; }
 
@@ -121,14 +123,17 @@ public final class RocketFlight extends Task {
                     phase = "coming down";
                     Entity lander = p.getRidingEntity();
                     if (lander != null) {
-                        if (!lander.onGround) {
-                            // flying it down as a player would: falling fast while high up, slowing near the ground so it lands softly
-                            int ground = w.getTopSolidOrLiquidBlock(new BlockPos(lander.posX, 0, lander.posZ)).getY();
-                            if (lander.posY > ground + 24) lander.motionY = Math.min(lander.motionY, -2.0);
-                            else lander.motionY = Math.max(lander.motionY, -0.35);
-                            lander.velocityChanged = true;
+                        // flying it down as a player would (the lander follows its rider's own client, which a bot hasn't got: so moved here):
+                        // fast while high up, slow near the ground, and down when it's on it
+                        int ground = w.getTopSolidOrLiquidBlock(new BlockPos(lander.posX, 0, lander.posZ)).getY();
+                        boolean down = lander.onGround || lander.posY <= ground + 0.6;
+                        if (!down) {
+                            double step = lander.posY > ground + 24 ? 3.0 : 0.35;
+                            lander.setPosition(lander.posX, Math.max(ground + 0.5, lander.posY - step), lander.posZ);
+                            lander.motionY = 0;
+                            if (wait % 20 == 0) phase = "coming down in the lander, " + (int) lander.posY + " high";
+                            if (wait < 20 * 60 * 5) return Status.RUNNING;
                         }
-                        if (!lander.onGround && wait < 20 * 60 * 5) { if (wait % 20 == 0) phase = "coming down in the lander, " + (int) p.posY + " high"; return Status.RUNNING; } // the Moon's lander comes down slowly
                         p.dismountRidingEntity();
                         if (lander instanceof IInventory) {
                             IInventory inv = (IInventory) lander;
@@ -140,6 +145,7 @@ public final class RocketFlight extends Task {
                         }
                         stage("landed in the lander, rocket taken back");
                     } else stage("landed");
+                    lastArrived = dim;
                     b.travelling = null;
                     return Status.DONE;
                 }

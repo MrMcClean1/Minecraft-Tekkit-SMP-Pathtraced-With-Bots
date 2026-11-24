@@ -246,7 +246,7 @@ public final class Bot {
 
         // 92-95: a boss close by: fight it if the server allows and there are enough of us, else keep away
         EntityLivingBase boss = Boss.near(this, 24);
-        if (boss != null) {
+        if (boss != null && !(task != null && task.has(com.mrmcclean.tekkitbots.act.Dungeons.Raid.class))) { // a dungeon raid fights its own boss (it throws you about: no running off, no giving up)
             Task leaf = task == null ? null : task.leaf();
             if (Boss.mayFight(this)) {
                 if (!(leaf instanceof Boss.Fight) && !(leaf != null && task.priority >= 92)) {
