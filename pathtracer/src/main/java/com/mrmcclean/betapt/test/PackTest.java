@@ -1324,7 +1324,12 @@ public final class PackTest {
             double[] a = average(van, c[0], c[1], r), b = average(tr, c[0], c[1], r);
             String problem;
             if (skyish(a) || !stoneAt(van, cam, wx + 1, y + 0.01, wz)) { notDrawn++; problem = checker(tr, c[0], c[1], r) ? "purple/black in the traced picture (no texture)" : null; }
-            else {
+            else if (checker(van, c[0], c[1], r)) {
+                // Minecraft draws it with its missing texture (BuildCraft's pipe holder with no pipe in it): nothing to compare
+                // against. Its purple and black checker averages too dark for colourProblem's own test for it
+                notDrawn++;
+                problem = checker(tr, c[0], c[1], r) ? "purple/black in the traced picture (no texture)" : null;
+            } else {
                 checked++;
                 problem = colourProblem(a, b);
                 if (problem != null && problem.startsWith("purple") && !checker(tr, c[0], c[1], r)) problem = null;
