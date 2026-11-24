@@ -72,12 +72,13 @@ public final class Dungeons {
         return n != null && (n.toString().equals("galacticraftcore:treasure_chest") || n.toString().startsWith("galacticraftplanets:treasure"));
     }
 
-    /** For the bot test: what the last raid did, stage by stage. */
+    /** For the bot test: what the raids did, stage by stage (the test clears it). */
     public static final List<String> lastStages = new ArrayList<>();
 
     /** The raid: find the dungeon here, the boss, the key, the chest. */
     public static final class Raid extends Task {
         int step, looks, waited;
+        boolean fighting;
         BlockPos chest, near, spawner;
         String phase = "looking for the dungeon";
 
@@ -88,7 +89,6 @@ public final class Dungeons {
         @Override protected Status run(Bot b) {
             switch (step) {
                 case 0: { // where is it? the boss spawner or the chest in the loaded ground around; else look further afield
-                    if (looks == 0) lastStages.clear();
                     chest = tileNear(b, "TreasureChest", 6);   // the dungeon's tile entities in the loaded chunks around (any depth)
                     spawner = tileNear(b, "DungeonSpawner", 6);
                     near = spawner != null ? spawner : chest;
@@ -128,8 +128,8 @@ public final class Dungeons {
                     }
                     if (boss != null) {
                         if (!Boss.mayFight(b) && !Boss.solo()) { phase = "the boss is too strong alone: getting ready"; Task g = Boss.gearUp(b); return g != null ? start(g) : Status.RUNNING; }
-                        stage("fighting the " + boss.getName());
-                        return start(new Boss.Fight(boss));
+                        if (!fighting) { stage("fighting the " + boss.getName()); fighting = true; }
+                        return start(new Melee(boss)); // close in and strike, however it jumps about (a dungeon boss isn't given up on)
                     }
                     if (chest == null) chest = tileNear(b, "TreasureChest", 4);
                     if (chest == null) return fail("no treasure chest in this dungeon");
@@ -188,7 +188,7 @@ public final class Dungeons {
 
         @Override protected Status subFinished(Bot b, Task s, Status st) {
             if (s instanceof Explore || s instanceof Basic.GoTo) return null; // looked about, or a leg nearer: look again
-            if (s instanceof Boss.Fight) return null;      // the boss down (or away): carry on
+            if (s instanceof Boss.Fight || s instanceof Melee) return null; // the boss down (or away): carry on
             return super.subFinished(b, s, st);
         }
     }
@@ -239,6 +239,29 @@ public final class Dungeons {
     static boolean bossDefeated(Bot b, BlockPos at) {
         TileEntity te = b.entity.world.getTileEntity(at);
         try { return te != null && te.getClass().getField("isBossDefeated").getBoolean(te); } catch (Throwable t) { return false; }
+    }
+
+    /**
+     * A dungeon boss fought up close: the best weapon in hand, after it (digging if it has to) and a blow whenever the
+     * swing is ready and it's in reach. It doesn't give up when the boss jumps out of a path's reach: it keeps closing in.
+     */
+    static final class Melee extends Task {
+        final EntityLivingBase boss;
+        Melee(EntityLivingBase boss) { this.boss = boss; }
+
+        @Override public String describe() { return "fighting the " + boss.getName() + " (" + (int) boss.getHealth() + " health left)"; }
+
+        @Override protected Status run(Bot b) {
+            if (boss.isDead || boss.getHealth() <= 0) return Status.DONE;
+            if (age > 20 * 60 * 6) return fail("the " + boss.getName() + " held out");
+            if (b.entity.getDistanceSq(boss) > 40 * 40) return Status.DONE; // gone off: back to the raid, which looks again
+            b.body.holdBestWeapon();
+            b.body.lookAt(boss.posX, boss.posY + boss.getEyeHeight(), boss.posZ);
+            if (b.entity.getDistanceSq(boss) > 3.2 * 3.2) b.nav.moveToEntity(boss, 2.0, true);
+            else b.nav.stop();
+            if (b.entity.getDistanceSq(boss) <= 4.5 * 4.5 && b.body.attackReady()) b.body.attack(boss);
+            return Status.RUNNING;
+        }
     }
 
     static int tierOf(TileEntity te) {
