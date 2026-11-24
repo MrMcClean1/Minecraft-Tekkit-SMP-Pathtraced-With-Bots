@@ -109,8 +109,9 @@ public final class Dungeons {
                     step = 1;
                     return Status.RUNNING;
                 }
-                case 1: { // down to it (digging where it has to)
+                case 1: { // down to it (digging where it has to, never into lava)
                     if (b.entity.getDistanceSq(near) > 5 * 5) {
+                        if (lavaAhead(b)) { b.nav.stop(); b.entity.connection.setPlayerLocation(b.entity.posX, b.entity.posY + 1.2, b.entity.posZ, b.entity.rotationYaw, b.entity.rotationPitch); phase = "lava under the way down: going round"; near = near.add(b.entity.getRNG().nextInt(7) - 3, 0, b.entity.getRNG().nextInt(7) - 3); return Status.RUNNING; }
                         if (b.nav.moveNear(near, true) == com.mrmcclean.tekkitbots.nav.Navigator.Status.FAILED && age > 20 * 60 * 4) return fail("couldn't get into the dungeon");
                         phase = "going into the dungeon";
                         return Status.RUNNING;
@@ -121,9 +122,16 @@ public final class Dungeons {
                 }
                 case 2: { // the boss: it comes out when a player is in its room; fight it until it's down (gear and helpers as for any boss)
                     EntityLivingBase boss = Boss.near(b, 40);
-                    if (boss == null && spawner != null && !bossDefeated(b, spawner) && waited++ < 20 * 90) {
-                        if (b.entity.getDistanceSq(spawner) > 3 * 3) b.nav.moveNear(spawner, true); // the middle of the room
-                        phase = "waiting in the boss's room";
+                    if (boss == null && spawner != null && !bossDefeated(b, spawner) && waited++ < 20 * 60 * 3) {
+                        // the boss comes out when someone walks into its room: wait in the middle 30 s, then out and back in again
+                        int round = waited % (20 * 45);
+                        if (round < 20 * 30) {
+                            if (b.entity.getDistanceSq(spawner) > 3 * 3) b.nav.moveNear(spawner, true);
+                            phase = "waiting in the boss's room";
+                        } else {
+                            b.nav.moveNear(spawner.add(14, 0, 0), true);
+                            phase = "stepping out of the boss's room to come back in";
+                        }
                         return Status.RUNNING;
                     }
                     if (boss != null) {
@@ -262,6 +270,14 @@ public final class Dungeons {
             if (b.entity.getDistanceSq(boss) <= 4.5 * 4.5 && b.body.attackReady()) b.body.attack(boss);
             return Status.RUNNING;
         }
+    }
+
+    /** Lava where the bot stands or right below or beside it (it was digging down into it). */
+    static boolean lavaAhead(Bot b) {
+        BlockPos f = b.body.feet();
+        for (BlockPos q : new BlockPos[]{f, f.down(), f.down(2), f.north(), f.south(), f.east(), f.west(), f.down().north(), f.down().south(), f.down().east(), f.down().west()})
+            if (b.entity.world.getBlockState(q).getMaterial() == net.minecraft.block.material.Material.LAVA) return true;
+        return false;
     }
 
     static int tierOf(TileEntity te) {

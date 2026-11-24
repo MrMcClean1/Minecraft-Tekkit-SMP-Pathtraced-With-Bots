@@ -1105,7 +1105,7 @@ public final class BotTest {
         }, () -> {
             if (moonDim == Integer.MIN_VALUE) return true;
             // the raid is what the bot is doing (when stuck it gets itself unstuck first; then back to the raid, as the planner would)
-            if (!dungeonMade.isEmpty() && !gcHasLoot() && (a.task == null || a.task.priority < 96 && !(a.task instanceof com.mrmcclean.tekkitbots.act.Dungeons.Raid))) a.setTask(new com.mrmcclean.tekkitbots.act.Dungeons.Raid(), 95);
+            if (a.dim() == moonDim && !dungeonMade.isEmpty() && !gcHasLoot() && (a.task == null || a.task.priority < 96 && !(a.task instanceof com.mrmcclean.tekkitbots.act.Dungeons.Raid))) a.setTask(new com.mrmcclean.tekkitbots.act.Dungeons.Raid(), 95); // (not once it's off the Moon)
             return !dungeonMade.isEmpty() && gcHasLoot();
         }, 20 * 60 * 8,
                 () -> dungeonMade + "; boss " + (com.mrmcclean.tekkitbots.act.Boss.near(a, 48) == null ? "none near" : (int) com.mrmcclean.tekkitbots.act.Boss.near(a, 48).getHealth() + " health") + "; stages " + new java.util.LinkedHashSet<>(com.mrmcclean.tekkitbots.act.Dungeons.lastStages) + "; " + a.status() + "; " + a.lastProblem);
@@ -1121,7 +1121,7 @@ public final class BotTest {
             a.setTask(new com.mrmcclean.tekkitbots.act.Dungeons.Raid(), 95);
         }, () -> {
             if (moonDim == Integer.MIN_VALUE) return true;
-            if (a.task == null || a.task.priority < 96 && !(a.task instanceof com.mrmcclean.tekkitbots.act.Dungeons.Raid)) a.setTask(new com.mrmcclean.tekkitbots.act.Dungeons.Raid(), 95);
+            if (a.dim() == moonDim && (a.task == null || a.task.priority < 96 && !(a.task instanceof com.mrmcclean.tekkitbots.act.Dungeons.Raid))) a.setTask(new com.mrmcclean.tekkitbots.act.Dungeons.Raid(), 95); // (not once it's off the Moon)
             int loot = 0;
             for (ItemStack l : com.mrmcclean.tekkitbots.act.Dungeons.lootItems()) loot += a.body.count(x -> x.isItemEqual(l));
             return loot > lootBefore;
