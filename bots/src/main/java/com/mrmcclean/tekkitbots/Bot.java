@@ -231,7 +231,7 @@ public final class Bot {
             return;
         }
         // 96: trying to get somewhere and not moving for a minute: get unstuck
-        if (BotConfig.autoUnstuck && task != null && !(task instanceof com.mrmcclean.tekkitbots.act.Unstuck)) {
+        if (BotConfig.autoUnstuck && task != null && !(task instanceof com.mrmcclean.tekkitbots.act.Unstuck) && !task.has(com.mrmcclean.tekkitbots.act.Dungeons.Raid.class)) { // a raid: a boss throwing it about isn't being stuck
             if (nav.target() == null || watchPos == null) { watchPos = body.feet(); watchAt = now; }
             else if (body.feet().distanceSq(watchPos) > 2 * 2) { watchPos = body.feet(); watchAt = now; }
             else if (now - watchAt > 20 * 60) {
