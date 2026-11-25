@@ -222,6 +222,8 @@ public final class BotTest {
             return s != null && (s.kind == Planner.Kind.GATHER || s.kind == Planner.Kind.CRAFT) && i != null && i.kind != Planner.Kind.UNKNOWN;
         }, () -> plannerDetail);
 
+        if (Arrays.asList(only().split(",")).contains("companion")) companionSteps();
+
         section("Getting about and working");
         step("walk 20 blocks", () -> { com.mrmcclean.tekkitbots.nav.Region.resetStats(); goal = surface(a.entity.world, a.entity.getPosition().add(20, 0, 6)); a.setTask(new Basic.GoTo(goal, 2.5), 95); },
                 () -> { keep(a, () -> new Basic.GoTo(goal, 2.5)); return a.body.feet().distanceSq(goal) < 16; }, 20 * 90, () -> a.status() + "; " + com.mrmcclean.tekkitbots.nav.Region.stats());
@@ -1508,6 +1510,41 @@ public final class BotTest {
     }
 
     /** A test step's task goes again if something ended it (a mob, a death): bots defend themselves first. */
+    // A raised flat lane in the disposable test world. The host faces away from the approaching bot.
+    private static BlockPos lane;
+    private static net.minecraft.entity.monster.EntityCreeper target;
+    private static double firstZ;
+    private static long firstAway;
+    private static long startedThreat;
+    private static void companionSteps() {
+        section("Companion");
+        step("follow the host", () -> {
+            clear(a);
+            lane = host.getPosition().up(16);
+            for (int x = -6; x <= 6; x++) for (int z = -12; z <= 20; z++)
+                host.world.setBlockState(lane.add(x, -1, z), Blocks.STONE.getDefaultState());
+            a.entity.connection.setPlayerLocation(lane.getX()+0.5, lane.getY(), lane.getZ()+0.5, 0, 0);
+            host.connection.setPlayerLocation(lane.getX()+0.5, lane.getY(), lane.getZ()+14.5, 0, 0);
+            say(a, "follow me");
+        }, () -> a.task != null && a.task.has(Basic.Follow.class) && a.entity.getDistance(host) < 5.5,
+                240, () -> a.status());
+        step("move away from visible creeper", () -> {
+            target = new net.minecraft.entity.monster.EntityCreeper(host.world);
+            target.setNoAI(true);
+            target.setPosition(a.entity.posX, a.entity.posY, a.entity.posZ+3);
+            host.world.spawnEntity(target);
+            firstZ = a.entity.posZ;
+            firstAway = -1;
+            startedThreat = System.nanoTime();
+        }, () -> {
+            if (a.entity.posZ < firstZ-0.1 && firstAway < 0) firstAway = System.nanoTime();
+            return firstAway >= 0;
+        }, 40, () -> a.status() + ", first retreat ms " + (firstAway < 0 ? -1 : (firstAway-startedThreat)/1000000));
+        step("return to host after creeper disappears", () -> target.setDead(),
+                () -> a.task != null && a.task.has(Basic.Follow.class) && a.entity.getDistance(host) < 5.5,
+                240, () -> a.status() + ", distance " + a.entity.getDistance(host));
+    }
+
     private static void keep(Bot x, Supplier<Task> t) {
         if (x.entity == null || !x.entity.isEntityAlive()) return;
         if (x.task == null || x.task.priority < 90 && !(x.task instanceof Combat.Fight) && !(x.task instanceof Combat.Flee)) x.setTask(t.get(), 95);
