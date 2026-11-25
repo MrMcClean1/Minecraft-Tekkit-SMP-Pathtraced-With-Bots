@@ -1,0 +1,7 @@
+bot-eye-raster-clear.png 351 ms {'player': 'absent', 'creeper': 'unknown', 'direction': 'unknown'}
+bot-eye-raster-visible.png 288 ms {'player': 'visible', 'creeper': 'visible', 'direction': 'right'}
+bot-eye-raster-wall.png 301 ms {'player': 'visible', 'creeper': 'absent', 'direction': 'unknown'}
+bot-eye-raster-dark.png 286 ms {'player': 'visible', 'creeper': 'visible', 'direction': 'right'}
+bot-eye-raster-behind.png 295 ms {'player': 'visible', 'creeper': 'absent', 'direction': 'unknown'}
+bot-eye-raster-lost.png 309 ms {'player': 'absent', 'creeper': 'absent', 'direction': 'unknown'}
+qwen3.5:4b: misses 0/2, false alarms 0/4, player 5/6, creeper direction 2/2, median 298 ms

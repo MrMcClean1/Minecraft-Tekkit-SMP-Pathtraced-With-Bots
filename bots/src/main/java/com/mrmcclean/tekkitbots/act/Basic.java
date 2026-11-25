@@ -2,6 +2,8 @@ package com.mrmcclean.tekkitbots.act;
 
 import com.mrmcclean.tekkitbots.Body;
 import com.mrmcclean.tekkitbots.Bot;
+import com.mrmcclean.tekkitbots.BotConfig;
+import com.mrmcclean.tekkitbots.CompanionSenses;
 import com.mrmcclean.tekkitbots.nav.Navigator;
 import com.mrmcclean.tekkitbots.nav.Terrain;
 import net.minecraft.entity.Entity;
@@ -39,11 +41,28 @@ public final class Basic {
     /** Stay near someone (a player or another bot) until told otherwise. */
     public static final class Follow extends Task {
         public final UUID who; final double dist; final int forTicks; int stuck;
+        private BlockPos lastSeen;
+        private int seenAge;
         public Follow(UUID who, double dist, int forTicks) { this.who = who; this.dist = dist; this.forTicks = forTicks; }
         @Override public String describe() { return "following " + b2name(who); }
         @Override protected Status run(Bot b) {
             if (forTicks > 0 && age > forTicks) return Status.DONE;
             EntityPlayer t = b.entity.world.getPlayerEntityByUUID(who);
+            if (forTicks == 0) {
+                if (!CompanionSenses.visible(b,t,32)) {
+                    if (lastSeen != null && age - seenAge <= BotConfig.sightMemoryTicks &&
+                            b.body.feet().distanceSq(lastSeen) > 4) b.nav.moveTo(lastSeen, 1.5, false);
+                    else {
+                        b.nav.stop();
+                        b.entity.rotationYaw = net.minecraft.util.math.MathHelper.wrapDegrees(b.entity.rotationYaw + 8);
+                        b.entity.rotationYawHead = b.entity.rotationYaw;
+                        b.entity.rotationPitch = 0;
+                    }
+                    return Status.RUNNING;
+                }
+                lastSeen = t.getPosition();
+                seenAge = age;
+            }
             if (t == null) { b.keys.clear(); return age > 200 ? fail("lost them") : Status.RUNNING; }
             double d = b.entity.getDistance(t);
             double dist = this.dist + (Math.abs(b.uuid.hashCode()) % 3) * 0.9; // several followers spread out instead of piling onto you

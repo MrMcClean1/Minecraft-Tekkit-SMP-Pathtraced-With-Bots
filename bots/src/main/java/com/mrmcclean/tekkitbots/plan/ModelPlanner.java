@@ -92,9 +92,10 @@ public final class ModelPlanner {
         s.append("In ").append(com.mrmcclean.tekkitbots.travel.Dimensions.displayName(b.dim())).append(". ");
         BlockPos home = b.home();
         if (home != null) s.append((int) Math.sqrt(home.distanceSq(b.body.feet()))).append(" blocks from home. ");
+        if (b.visualUntil >= b.entity.world.getTotalWorldTime()) s.append("Recent bot-eye image: ").append(b.visualObservation).append(". ");
         int mobs = 0;
-        for (EntityLivingBase e : b.entity.world.getEntitiesWithinAABB(EntityLivingBase.class, b.entity.getEntityBoundingBox().grow(16), x -> x instanceof IMob)) mobs++;
-        if (mobs > 0) s.append(mobs).append(" hostile mobs within 16 blocks. ");
+        for (EntityLivingBase e : b.entity.world.getEntitiesWithinAABB(EntityLivingBase.class, b.entity.getEntityBoundingBox().grow(16), x -> x instanceof IMob && com.mrmcclean.tekkitbots.CompanionSenses.visible(b, x, 16))) mobs++;
+        if (mobs > 0) s.append(mobs).append(" visible hostile mobs within 16 blocks. ");
         s.append("\nDoing: ").append(b.task == null ? "nothing" : b.task.describe()).append(".");
         if (!b.lastProblem.isEmpty()) s.append(" Last problem: ").append(b.lastProblem).append(".");
         if (!b.outcomes.isEmpty()) s.append("\nRecently: ").append(String.join("; ", b.outcomes.subList(0, Math.min(4, b.outcomes.size())))).append(".");

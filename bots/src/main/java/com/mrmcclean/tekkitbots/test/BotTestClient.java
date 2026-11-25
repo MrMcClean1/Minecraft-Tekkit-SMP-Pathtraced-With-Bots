@@ -38,6 +38,7 @@ public final class BotTestClient {
                 System.setProperty("tekkitsmp.test.botsDone", "true");
             });
         };
+        BotTest.companionFps = Minecraft::getDebugFPS;
         Minecraft mc = Minecraft.getMinecraft();
         BotTest.clientOpenBook = json -> mc.addScheduledTask(() -> { if (mc.currentScreen != null) mc.displayGuiScreen(null); com.mrmcclean.tekkitbots.client.GuiQuestBook.show(json); });
         BotTest.clientBookOpen = () -> mc.currentScreen instanceof com.mrmcclean.tekkitbots.client.GuiQuestBook;

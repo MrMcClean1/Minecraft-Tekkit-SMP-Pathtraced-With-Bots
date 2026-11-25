@@ -62,6 +62,11 @@ public final class Bot {
     public final Map<String, Boolean> perms = new HashMap<>();
     public final Map<UUID, Integer> opinion = new HashMap<>(); // -100..100 per player
     private final Map<UUID, Long> hitBy = new HashMap<>();
+    public static java.util.function.BiConsumer<Bot, java.io.File> eyeCapture;
+    public String visualObservation = "";
+    public long visualUntil = -1;
+    private long lastCapture;
+    public final CompanionSenses senses = new CompanionSenses();
     public UUID leader;           // who it's teamed up with / following
     public String lastProblem = "";
     public final Map<String, Integer> stats = new HashMap<>();
@@ -132,7 +137,7 @@ public final class Bot {
         }
     }
 
-    public void attach(EntityPlayerMP p) { entity = p; if (lastDim == 0) lastDim = p.dimension; }
+    public void attach(EntityPlayerMP p) { entity = p; senses.lastDirection = null; visualUntil = -1; if (lastDim == 0) lastDim = p.dimension; }
     public int dim() { return entity.world.provider.getDimension(); }
     public boolean perm(String what) { return perms.getOrDefault(what, true) && !(what.equals("pvp") && !BotConfig.pvp); }
 
@@ -218,6 +223,11 @@ public final class Bot {
         lastThink = now;
         if (entity.isPlayerSleeping()) { if (entity.world.isDaytime()) entity.wakeUpPlayer(false, true, true); return; }
         if (now - lastScan >= BotConfig.scanInterval) { lastScan = now; look(); }
+        if (eyeCapture != null && BotConfig.visionBots.contains(name) && now - lastCapture >= 60 &&
+                com.mrmcclean.tekkitbots.social.LocalModel.ready() && "ollama".equalsIgnoreCase(BotConfig.llmApi)) {
+            lastCapture = now;
+            eyeCapture.accept(this, null);
+        }
         body.wearBestArmour();
         voice.tick(now);
         if (arrivalCheck >= 0 && arrivalCheck-- % 10 == 0) noteArrivalPortal();
@@ -266,6 +276,12 @@ public final class Bot {
         }
 
         // 90: fights
+        boolean following = orders.peek() != null && orders.peek().kind == Order.Kind.FOLLOW;
+        if (following && senses.observe(this, now) && (task == null || task.priority <= 91)) {
+            if (!(task instanceof CompanionSenses.Retreat)) setTask(new CompanionSenses.Retreat(this, senses.lastDirection), 91);
+            return;
+        }
+        if (task instanceof CompanionSenses.Retreat) return;
         Entity threat = threat();
         if (threat != null) {
             boolean weak = entity.getHealth() < 6 + (1 - personality.bravery) * 6;
@@ -595,6 +611,7 @@ public final class Bot {
         double bd = Double.MAX_VALUE;
         List<EntityLivingBase> near = w.getEntitiesWithinAABB(EntityLivingBase.class, entity.getEntityBoundingBox().grow(12, 6, 12), e -> e != null && e != entity && e.isEntityAlive());
         for (EntityLivingBase e : near) {
+            if (e instanceof EntityCreeper && orders.peek() != null && orders.peek().kind == Order.Kind.FOLLOW) continue;
             if (Boss.isBoss(e)) continue; // handled on their own
             double d = e.getDistanceSq(entity);
             boolean hostile = false;
