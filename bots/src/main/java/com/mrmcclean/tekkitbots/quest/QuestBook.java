@@ -114,7 +114,7 @@ public final class QuestBook {
                             }
                             if (id != null) t.dim = id;
                         }
-                        if (t.type.equals("visit") && net.minecraftforge.common.DimensionManager.getProviderType(t.dim) == null) q.usable = false;
+                        if (t.type.equals("visit") && !net.minecraftforge.common.DimensionManager.isDimensionRegistered(t.dim)) q.usable = false;
                     }
                     byId.put(q.id, q);
                 }
