@@ -343,11 +343,49 @@ public final class LocalModel {
         } catch (Throwable e) { return null; }
     }
 
+    /** Called only from the client vision worker. Only the supported observation fields enter the planner. */
+    public static String describeImage(String png) {
+        JsonObject request = new JsonObject(), message = new JsonObject(), options = new JsonObject();
+        request.addProperty("model", BotConfig.llmModel);
+        request.addProperty("stream", false);
+        request.addProperty("think", false);
+        request.addProperty("format", "json");
+        options.addProperty("temperature", 0);
+        options.addProperty("num_predict", 90);
+        request.add("options", options);
+        message.addProperty("role", "user");
+        message.addProperty("content", "Inspect this first person Minecraft view. Return JSON only. player and creeper each must be visible, absent, or unknown. direction is the creeper's left, center, right, or unknown. Use unknown when unsure.");
+        JsonArray images = new JsonArray(), messages = new JsonArray();
+        images.add(png);
+        message.add("images", images);
+        messages.add(message);
+        request.add("messages", messages);
+        String endpoint = BotConfig.llmUrl;
+        try {
+            String host = new URL(endpoint).getHost();
+            if (!("localhost".equalsIgnoreCase(host) || "127.0.0.1".equals(host) || "[::1]".equals(host))) return null;
+        } catch (java.net.MalformedURLException e) { return null; }
+        String reply = post(endpoint + "/api/chat", request.toString(), BotConfig.llmTimeoutMs, false);
+        if (reply == null) return null;
+        try {
+            JsonObject outer = new JsonParser().parse(reply).getAsJsonObject();
+            JsonObject obs = new JsonParser().parse(outer.getAsJsonObject("message").get("content").getAsString()).getAsJsonObject();
+            String p = obs.get("player").getAsString(), c = obs.get("creeper").getAsString(), d = obs.get("direction").getAsString();
+            if (!p.matches("visible|absent|unknown") || !c.matches("visible|absent|unknown") || !d.matches("left|center|right|unknown")) return null;
+            return "player=" + p + ", creeper=" + c + ", direction=" + (c.equals("visible") ? d : "unknown");
+        } catch (RuntimeException ignored) { return null; }
+    }
+
     private static String post(String url, String body, int timeout) {
+        return post(url, body, timeout, true);
+    }
+
+    private static String post(String url, String body, int timeout, boolean followRedirects) {
         try {
             HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
             c.setConnectTimeout(2000);
             c.setReadTimeout(timeout);
+            c.setInstanceFollowRedirects(followRedirects);
             c.setDoOutput(true);
             c.setRequestMethod("POST");
             c.setRequestProperty("Content-Type", "application/json");

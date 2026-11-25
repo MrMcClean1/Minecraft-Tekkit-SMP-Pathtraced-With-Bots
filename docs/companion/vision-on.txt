@@ -1,0 +1,30 @@
+Tekkit Bots test (quick), 2026-11-24_19.32.09
+Host: CompanionTester. Local model: using qwen3.5:4b through Ollama
+
+
+== Joining
+Area at 234 65 273, 8 trees planted. Bots: Ash, Bea, Cody (Cody is left to itself).
+PASS setup
+PASS bots are players: 3 bots on the player list, in survival (0 s)
+PASS knowledge of the pack: 9508 recipes, 2905 natural block states (0 s)
+PASS planner: wooden pickaxe: gather 1 Spruce Wood; iron: gather 1 Spruce Wood from minecraft:log, minecraft:log, minecraft:log, minecraft:log (0 s)
+
+== Companion
+PASS follow the host: follow: following CompanionTester (2 s)
+PASS move away from visible creeper: backing away from creeper, first retreat ms 283 (1 s)
+PASS return to host after creeper disappears: follow: following CompanionTester, distance 5.4164205 (2 s)
+PASS reacquire a player initially behind the bot: follow: following CompanionTester (3 s)
+PASS bot eye clear: player=true creeper=false, client FPS=38, mean tick ms=22.91 (1 s)
+PASS bot eye visible: player=true creeper=true, client FPS=45, mean tick ms=21.52 (1 s)
+PASS bot eye wall: player=true creeper=false, client FPS=56, mean tick ms=17.72 (1 s)
+PASS bot eye dark: player=true creeper=true, client FPS=74, mean tick ms=15.28 (1 s)
+PASS bot eye behind: player=true creeper=false, client FPS=78, mean tick ms=16.97 (1 s)
+PASS bot eye lost: player=false creeper=false, client FPS=79, mean tick ms=18.75 (1 s)
+PASS restore encounter area
+
+== Forestry (the Carpenter)
+PASS the planner reads the Carpenter's recipes (their liquid from the Squeezer or water): {Arcane Workbench=214, Carpenter=238, Crucible=180, Infusion altar=193, Ink Mixer=1, Mass Fabricator=1, Recycler=1, Uranium Enricher=5, crafting grid (linking book)=1, crafting grid (salis mundus)=1, linking book (used once)=1, salis on a bookshelf=1, salis on a cauldron=1, salis on a crafting table=1} (0 s)
+PASS the Carpenter makes an Impregnated Casing (logs and seed oil from seeds): Impregnated Casing x1 (34 parts); getting 1 Impregnated Casing: crafting Impregnated Casing;  (0 s)
+PASS the apiary (its quest was skipped) has a way now: 1 recipes, all parts known (ShapedRecipeCustom) (0 s)
+
+Done in 17 s: 18 passed, 0 failed

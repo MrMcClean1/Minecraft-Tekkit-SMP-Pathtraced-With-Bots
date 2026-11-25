@@ -30,6 +30,8 @@ public final class BotConfig {
     public static boolean idleWhenAlone = false; // bots with no real player in their dimension wait (servers)
 
     // behaviour
+    public static java.util.List<String> visionBots = java.util.Collections.emptyList();
+    public static int sightMemoryTicks = 20;
     public static boolean fairVision = true;    // bots only "see" ores that touch air (no x-ray)
     public static boolean allowBreak = true;
     public static boolean allowPlace = true;
@@ -193,6 +195,8 @@ public final class BotConfig {
         chunkRadius = cfg.getInt("chunkRadius", s, chunkRadius, 0, 8, "Chunks loaded around each bot; 0 = like a real player (the whole view distance).");
         idleWhenAlone = cfg.getBoolean("idleWhenAlone", s, idleWhenAlone, "Bots wait while no real player is in their dimension.");
 
+        visionBots = java.util.Arrays.asList(cfg.getStringList("visionBots", b, new String[0], "Bot names for optional integrated-client Ollama image observations."));
+        sightMemoryTicks = cfg.getInt("sightMemoryTicks", b, 20, 0, 60, "Ticks to remember a last-seen creeper direction or follow target location.");
         fairVision = cfg.getBoolean("fairVision", b, fairVision, "Bots only notice ores and blocks that touch air.");
         allowBreak = cfg.getBoolean("allowBreak", b, allowBreak, "Bots may break blocks.");
         allowPlace = cfg.getBoolean("allowPlace", b, allowPlace, "Bots may place blocks.");

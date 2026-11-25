@@ -4,6 +4,7 @@ package com.mrmcclean.tekkitbots;
 final class ClientOnly {
     private ClientOnly() {}
     static void install() {
+        Bot.eyeCapture = com.mrmcclean.tekkitbots.client.CompanionVision::request;
         com.mrmcclean.tekkitbots.test.BotTestClient.install();
         com.mrmcclean.tekkitbots.client.QuestClient.install();
         com.mrmcclean.tekkitbots.client.BotNametags.install(); // names over bots (on by default)

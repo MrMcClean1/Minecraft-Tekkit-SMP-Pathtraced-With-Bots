@@ -76,12 +76,15 @@ public final class BotTest {
 
     // ------------------------------------------------------------------ starting
 
+    private static boolean companionOnly;
+
     public static void armIfAsked(MinecraftServer s) {
         String mode = System.getProperty("tekkitbots.test", "");
         String world = System.getProperty("tekkitbots.test.world", "");
         if (mode.isEmpty() || mode.equals("false") || !world.equals(s.getFolderName())) return;
         armed = true;
         exitAfter = !Boolean.getBoolean("tekkitbots.test.stay");
+        companionOnly = mode.equalsIgnoreCase("companion");
         quick = !mode.equalsIgnoreCase("full");
         server = s;
         waitForPlayer = 0;
@@ -89,6 +92,7 @@ public final class BotTest {
 
     public static void start(MinecraftServer s, ICommandSender who, String mode) {
         if (running) { who.sendMessage(new TextComponentString("The bot test is already running.")); return; }
+        companionOnly = mode.equalsIgnoreCase("companion");
         server = s; asker = who; armed = true; exitAfter = false; quick = !"full".equalsIgnoreCase(mode);
         who.sendMessage(new TextComponentString("Bot test starting (about 15-30 minutes). It uses the bots and the area around you."));
     }
@@ -167,7 +171,7 @@ public final class BotTest {
     // ------------------------------------------------------------------ the steps
 
     /** -Dtekkitbots.test.only=dimensions,machines (or "quick only=dimensions,machines" in the run file): just those sections (and the setup). */
-    private static String only() { return System.getProperty("tekkitbots.test.only", "").toLowerCase(Locale.ROOT); }
+    private static String only() { return companionOnly ? "companion" : System.getProperty("tekkitbots.test.only", "").toLowerCase(Locale.ROOT); }
     private static String curSection = "";
     private static String craftDetail = "";
     private static boolean wanted() { String ONLY = only(); if (ONLY.isEmpty() || curSection.equals("joining")) return true; for (String o : ONLY.split(",")) if (!o.isEmpty() && curSection.contains(o.trim())) return true; return false; }
@@ -1509,13 +1513,13 @@ public final class BotTest {
         step(name, () -> { a.lastLine = ""; if (a.personality.chatty < 0.3f) a.personality.chatty = 0.5f; a.voice.event(key, what); }, () -> !a.lastLine.isEmpty() && ok.test(a.lastLine), 20 * (LocalModel.ready() ? 60 : 10), () -> "\"" + a.lastLine + "\"");
     }
 
-    /** A test step's task goes again if something ended it (a mob, a death): bots defend themselves first. */
-    // A raised flat lane in the disposable test world. The host faces away from the approaching bot.
+    // A raised flat lane in the disposable test world. The host and the approaching bot face opposite directions.
     private static BlockPos lane;
     private static net.minecraft.entity.monster.EntityCreeper target;
     private static double firstZ;
     private static long firstAway;
     private static long startedThreat;
+    public static java.util.function.IntSupplier companionFps = () -> 0;
     private static void companionSteps() {
         section("Companion");
         step("follow the host", () -> {
@@ -1524,7 +1528,7 @@ public final class BotTest {
             for (int x = -6; x <= 6; x++) for (int z = -12; z <= 20; z++)
                 host.world.setBlockState(lane.add(x, -1, z), Blocks.STONE.getDefaultState());
             a.entity.connection.setPlayerLocation(lane.getX()+0.5, lane.getY(), lane.getZ()+0.5, 0, 0);
-            host.connection.setPlayerLocation(lane.getX()+0.5, lane.getY(), lane.getZ()+14.5, 0, 0);
+            host.connection.setPlayerLocation(lane.getX()+0.5, lane.getY(), lane.getZ()+14.5, 180, 0);
             say(a, "follow me");
         }, () -> a.task != null && a.task.has(Basic.Follow.class) && a.entity.getDistance(host) < 5.5,
                 240, () -> a.status());
@@ -1533,18 +1537,79 @@ public final class BotTest {
             target.setNoAI(true);
             target.setPosition(a.entity.posX, a.entity.posY, a.entity.posZ+3);
             host.world.spawnEntity(target);
+            if (CompanionSenses.visible(a,target,2)) throw new IllegalStateException("creeper inside two-block range");
+            if (!CompanionSenses.visible(a,target,10)) throw new IllegalStateException("creeper outside starting view");
             firstZ = a.entity.posZ;
             firstAway = -1;
             startedThreat = System.nanoTime();
         }, () -> {
             if (a.entity.posZ < firstZ-0.1 && firstAway < 0) firstAway = System.nanoTime();
-            return firstAway >= 0;
+            return firstAway >= 0 && a.entity.posZ < firstZ-2 && a.task instanceof CompanionSenses.Retreat;
         }, 40, () -> a.status() + ", first retreat ms " + (firstAway < 0 ? -1 : (firstAway-startedThreat)/1000000));
         step("return to host after creeper disappears", () -> target.setDead(),
                 () -> a.task != null && a.task.has(Basic.Follow.class) && a.entity.getDistance(host) < 5.5,
                 240, () -> a.status() + ", distance " + a.entity.getDistance(host));
+        step("reacquire a player initially behind the bot", () -> {
+            a.body.lookAt(host);
+            host.connection.setPlayerLocation(a.entity.posX,a.entity.posY,a.entity.posZ-8,0,0);
+            if (CompanionSenses.visible(a,host,32)) throw new IllegalStateException("host still visible");
+        }, () -> a.task != null && a.task.has(Basic.Follow.class) && CompanionSenses.visible(a,host,32) &&
+                a.entity.getDistance(host) < 5.5, 240, () -> a.status());
+        step("complete a spoken come-here order", () -> {
+            clear(a);
+            host.connection.setPlayerLocation(lane.getX()+0.5,lane.getY(),lane.getZ()+15.5,180,0);
+            say(a,"come here");
+            if (a.orders.isEmpty() || a.orders.peek().kind != Bot.Order.Kind.COME)
+                throw new IllegalStateException("come order missing");
+        }, () -> a.orders.isEmpty() && a.entity.getDistance(host) < 3.5, 240, () -> a.status());
+        for (String scene : new String[]{"clear","visible","wall","dark","behind","lost"}) frameStep(scene);
+        step("restore encounter area", () -> {
+            target.setDead();
+            setWall(false);
+            host.world.setWorldTime(1000);
+            clear(a);
+        }, () -> true, 1, null);
     }
 
+    private static void setWall(boolean on) {
+        for (int x = -3; x <= 0; x++) for (int y = 0; y < 3; y++)
+            host.world.setBlockState(lane.add(x,y,3), (on ? Blocks.STONE : Blocks.AIR).getDefaultState());
+    }
+
+    private static void frameStep(String scene) {
+        File png = new File(dir,"bot-eye-raster-" + scene + ".png");
+        boolean playerVisible = !scene.equals("lost");
+        boolean hasMob = playerVisible && !scene.equals("clear");
+        boolean visible = scene.equals("visible") || scene.equals("dark");
+        boolean[] sensed = new boolean[2];
+        step("bot eye " + scene, () -> {
+            clear(a);
+            a.setTask(new Basic.Wait(200,"holding camera pose"),95);
+            a.entity.connection.setPlayerLocation(lane.getX()+0.5,lane.getY(),lane.getZ()+0.5,0,0);
+            a.entity.rotationYawHead = 0;
+            host.connection.setPlayerLocation(lane.getX()+2.5,lane.getY(),lane.getZ()+(playerVisible ? 6.5 : -6.5),180,0);
+            setWall(scene.equals("wall"));
+            host.world.setWorldTime(scene.equals("dark") ? 18000 : 1000);
+            if (target != null) target.setDead();
+            if (hasMob) {
+                target = new net.minecraft.entity.monster.EntityCreeper(host.world);
+                target.setNoAI(true);
+                target.setPosition(lane.getX()-1.5,lane.getY(),lane.getZ()+(scene.equals("behind") ? -6.5 : 6.5));
+                host.world.spawnEntity(target);
+            }
+        }, () -> {
+            if (curTicks >= 30 && curTicks % 30 == 0 && !png.exists()) {
+                a.entity.rotationYaw = a.entity.rotationYawHead = a.entity.rotationPitch = 0;
+                sensed[0] = CompanionSenses.visible(a,host,32);
+                sensed[1] = a.senses.observe(a,a.entity.world.getTotalWorldTime());
+                if (Bot.eyeCapture != null) Bot.eyeCapture.accept(a,png);
+            }
+            return curTicks >= 30 && (server.isDedicatedServer() || png.length() > 0) && sensed[0] == playerVisible && sensed[1] == visible;
+        }, 120, () -> "player=" + sensed[0] + " creeper=" + sensed[1] + ", client FPS=" + companionFps.getAsInt() +
+                ", mean tick ms=" + String.format(Locale.ROOT,"%.2f", Arrays.stream(server.tickTimeArray).average().orElse(0)/1e6));
+    }
+
+    /** A test step's task goes again if something ended it (a mob, a death): bots defend themselves first. */
     private static void keep(Bot x, Supplier<Task> t) {
         if (x.entity == null || !x.entity.isEntityAlive()) return;
         if (x.task == null || x.task.priority < 90 && !(x.task instanceof Combat.Fight) && !(x.task instanceof Combat.Flee)) x.setTask(t.get(), 95);
