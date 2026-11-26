@@ -178,7 +178,8 @@ public final class VkLive extends VkBase {
             scratchAlignment = Math.max(1, props.minAccelerationStructureScratchOffsetAlignment());
         }
         serOn &= wantSer;
-        ommOn &= wantOmm;
+        boolean combinedDeviceLoss = serOn && wantOmm && String.valueOf(out.get("device")).contains("RTX 5070 Ti");
+        ommOn &= wantOmm && !combinedDeviceLoss;
         System.out.println("[BetaPT] Vulkan tracer on " + out.get("device") + ", " + out.get("vram") + " video memory; extra ray tracing hardware: " + out.get("rtExtras"));
         out.put("glRenderer", GL11C.glGetString(GL11C.GL_RENDERER));
         nv = new NvFeatures();
@@ -193,7 +194,7 @@ public final class VkLive extends VkBase {
         }
         if (nvPending && !nv.dlssReady() && !nv.dvcReady()) { NvFeatures.markStarted(); nvPending = false; } // DLSS or DVC clears it after its first frame
         serStatus = !wantSer ? "off" : serOn ? "starting" : "not on this GPU/driver (needs VK_NV_ray_tracing_invocation_reorder)";
-        ommStatus = !wantOmm ? "off" : ommOn ? "on" : "not on this GPU/driver (needs VK_EXT_opacity_micromap)";
+        ommStatus = combinedDeviceLoss ? "disabled with SER on RTX 5070 Ti" : !wantOmm ? "off" : ommOn ? "on" : "not on this GPU/driver (needs VK_EXT_opacity_micromap)";
         out.put("nvidia", nvStatus());
         if (glSem && optionalEnabled.contains(semExt)) {
             try { createSemaphores(); }
