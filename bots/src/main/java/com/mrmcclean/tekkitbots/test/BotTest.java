@@ -1628,6 +1628,7 @@ public final class BotTest {
     }
 
     private static void clear(Bot x) {
+        x.lastDeath = null;
         x.orders.clear();
         x.stayAt = null;
         if (x.task != null) x.task.stop(x);

@@ -502,15 +502,18 @@ public final class PackTest {
             line("The tracer didn't start, so the parts after start-up are skipped. Look for \"Shader\" or \"Path tracer\" errors in latest.log.");
             steps.clear();
         }
-        step(() -> { wait(30); });
+        step(() -> {
+            tracer(true);
+            waitUntil(() -> com.mrmcclean.betapt.render.Atlas.gridTexture != 0, 200);
+        });
         step(() -> {
             // the tracer the presets and dimensions below ran on: Vulkan (ray tracing hardware) or OpenGL
             PathTracer p2 = PathTracer.INSTANCE;
+            check(com.mrmcclean.betapt.render.Atlas.gridTexture != 0, "texture grid", com.mrmcclean.betapt.render.Atlas.gridRows * com.mrmcclean.betapt.render.Atlas.COLS + " tiles");
             if (p2.vkActive) pass("Vulkan ray tracing", com.mrmcclean.betapt.render.VkBridge.liveInfo.length() > 160 ? com.mrmcclean.betapt.render.VkBridge.liveInfo.substring(0, 160) + "..." : com.mrmcclean.betapt.render.VkBridge.liveInfo);
             else if (!p2.hardwareRt) warn("Vulkan ray tracing", "switched off in the settings (Path tracer: OpenGL)");
             else warn("Vulkan ray tracing", "not running, OpenGL tracer used: " + com.mrmcclean.betapt.render.VkBridge.liveError);
         });
-        check(com.mrmcclean.betapt.render.Atlas.gridTexture != 0, "texture grid", com.mrmcclean.betapt.render.Atlas.gridRows * com.mrmcclean.betapt.render.Atlas.COLS + " tiles");
         check(net.minecraft.client.model.ModelBox.class.getInterfaces().length > 0 || com.mrmcclean.betapt.api.PtModelBox.class.isAssignableFrom(net.minecraft.client.model.ModelBox.class),
                 "model hooks (mixins)", "");
         net.minecraft.client.renderer.texture.TextureMap tm = mc.getTextureMapBlocks();
@@ -945,6 +948,25 @@ public final class PackTest {
             tracer(true);
             wait(60);
         });
+        final int[] hurtParts = {0};
+        step(() -> waitUntil(() -> {
+            // Keep the fixture hurt until a traced frame has actually been uploaded.
+            // World ticks can advance several times between draws during chunk loading.
+            for (Entity e : mc.world.loadedEntityList)
+                if (e instanceof net.minecraft.entity.EntityLiving && e.posY >= FLOOR_Y + 70)
+                    ((net.minecraft.entity.EntityLiving) e).hurtTime = 10;
+            float[] boxes = EntityCapture.lastBoxes();
+            for (int i = 0; i < EntityCapture.lastUploadedCount(); i++) {
+                int o = i * 24;
+                if (boxes[o + 19] == -2 && boxes[o + 16] == 1 && boxes[o + 17] == 0
+                        && boxes[o + 18] == 0 && boxes[o + 15] > 0) hurtParts[0]++;
+            }
+            return hurtParts[0] > 0;
+        }, 100));
+        step(() -> {
+            check(hurtParts[0] > 0, "hurt mob red overlay", hurtParts[0] + " tinted model parts");
+            wait(15);
+        });
         step(() -> shot("mobs-traced", img -> {
             Minecraft m = Minecraft.getMinecraft();
             int mobs = 0, traced = 0;
@@ -962,6 +984,8 @@ public final class PackTest {
                 if (te == null) continue;
                 tes++;
                 if (EntityCapture.boxesFor(te) > 0) tTraced++;
+                else if ("thaumicaugmentation:rift_barrier".equals(String.valueOf(m.world.getBlockState(p).getBlock().getRegistryName())))
+                    line("Rift barrier uses the mod's screen effect and has no model geometry.");
                 else warn("tile entity " + m.world.getBlockState(p).getBlock().getRegistryName(), "not traced");
             }
             check(tes == 0 || tTraced >= tes / 2, "tile entities traced", tTraced + " of " + tes);

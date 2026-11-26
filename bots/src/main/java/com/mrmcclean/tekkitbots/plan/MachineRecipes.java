@@ -446,22 +446,33 @@ public final class MachineRecipes {
             java.lang.reflect.Method tags = Class.forName("thaumcraft.common.lib.crafting.ThaumcraftCraftingManager").getMethod("getObjectTags", ItemStack.class);
             Map<String, Double> per = new HashMap<>(); // cost per point of the aspect
             for (Item it : ForgeRegistries.ITEMS) {
-                ItemStack st = new ItemStack(it);
-                double c = Knowledge.cost(st);
-                if (c == Double.POSITIVE_INFINITY || c > 3000) continue;
-                Object list;
-                try { list = tags.invoke(null, st); } catch (Throwable t) { continue; }
-                if (list == null) continue;
-                Object[] as = (Object[]) list.getClass().getMethod("getAspects").invoke(list);
-                if (as == null) continue;
-                for (Object a : as) {
-                    if (a == null) continue;
-                    String tag = (String) a.getClass().getMethod("getTag").invoke(a);
-                    if (!missingAspects.contains(tag)) continue;
-                    int n = (Integer) list.getClass().getMethod("getAmount", a.getClass()).invoke(list, a);
-                    if (n <= 0) continue;
-                    double unit = Math.max(1, c) / n;
-                    if (!per.containsKey(tag) || unit < per.get(tag)) { per.put(tag, unit); aspectSource.put(tag, new Object[]{st, n}); }
+                NonNullList<ItemStack> variants = NonNullList.create();
+                variants.add(new ItemStack(it));
+                if (it.getHasSubtypes()) {
+                    Set<Integer> seenMeta = new HashSet<>();
+                    seenMeta.add(0);
+                    for (net.minecraft.item.crafting.IRecipe recipe : Knowledge.recipesFor.getOrDefault(it, Collections.emptyList())) {
+                        ItemStack output = recipe.getRecipeOutput();
+                        if (!output.isEmpty() && seenMeta.add(output.getMetadata())) variants.add(output);
+                    }
+                }
+                for (ItemStack st : variants) {
+                    double c = Knowledge.cost(st);
+                    if (c == Double.POSITIVE_INFINITY || c > 3000) continue;
+                    Object list;
+                    try { list = tags.invoke(null, st); } catch (Throwable t) { continue; }
+                    if (list == null) continue;
+                    Object[] as = (Object[]) list.getClass().getMethod("getAspects").invoke(list);
+                    if (as == null) continue;
+                    for (Object a : as) {
+                        if (a == null) continue;
+                        String tag = (String) a.getClass().getMethod("getTag").invoke(a);
+                        if (!missingAspects.contains(tag)) continue;
+                        int n = (Integer) list.getClass().getMethod("getAmount", a.getClass()).invoke(list, a);
+                        if (n <= 0) continue;
+                        double unit = Math.max(1, c) / n;
+                        if (!per.containsKey(tag) || unit < per.get(tag)) { per.put(tag, unit); aspectSource.put(tag, new Object[]{st, n}); }
+                    }
                 }
             }
             List<Object> again = new ArrayList<>(pending);

@@ -32,6 +32,8 @@ public final class Boss {
     public static boolean isBoss(Entity e) {
         if (e == null || e instanceof EntityPlayer) return false;
         if (KNOWN.contains(String.valueOf(EntityList.getKey(e)))) return true;
+        for (Class<?> type = e.getClass(); type != null; type = type.getSuperclass())
+            if (type.getName().equals("micdoodle8.mods.galacticraft.core.entities.EntityBossBase")) return true;
         try { if (!e.isNonBoss()) return true; } catch (Throwable ignored) {}
         return false;
     }
