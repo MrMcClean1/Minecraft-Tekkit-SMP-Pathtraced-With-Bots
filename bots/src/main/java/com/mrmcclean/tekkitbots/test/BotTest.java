@@ -1565,7 +1565,14 @@ public final class BotTest {
             host.world.setWorldTime(1000);
             clear(a);
         }, () -> true, 1, null);
-        modelPlanStep();
+        if (Arrays.asList(only().split(",")).contains("stalled")) {
+            step("planning releases its request when inference stalls", () -> {
+                planAnswers = a.planAnswers;
+                a.lastPlanAsk = -100000;
+                com.mrmcclean.tekkitbots.plan.ModelPlanner.maybeAsk(a, a.entity.world.getTotalWorldTime(), false);
+                if (!a.planAsked) throw new IllegalStateException("no outstanding planning request");
+            }, () -> !a.planAsked && a.planAnswers == planAnswers, 20 * 60, null);
+        } else modelPlanStep();
     }
 
     private static void modelPlanStep() {

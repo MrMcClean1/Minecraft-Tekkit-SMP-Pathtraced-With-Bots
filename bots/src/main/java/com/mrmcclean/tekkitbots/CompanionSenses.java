@@ -4,6 +4,8 @@ import com.mrmcclean.tekkitbots.act.Task;
 import com.mrmcclean.tekkitbots.nav.Navigator;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.monster.EntityCreeper;
+import net.minecraft.scoreboard.ScorePlayerTeam;
+import net.minecraft.scoreboard.Team;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Vec3d;
 
@@ -13,7 +15,13 @@ public final class CompanionSenses {
     public long lastSeen;
 
     public static boolean visible(Bot b, EntityLivingBase target, double range) {
-        if (target == null || !target.isEntityAlive() || target.isInvisibleToPlayer(b.entity)) return false;
+        if (target == null || !target.isEntityAlive()) return false;
+        if (target.isInvisible() && !b.entity.isSpectator()) {
+            Team team = target.getTeam();
+            // The abstract Team accessor is stripped on a dedicated server.
+            if (!(team instanceof ScorePlayerTeam) || team != b.entity.getTeam()
+                    || !((ScorePlayerTeam) team).getSeeFriendlyInvisiblesEnabled()) return false;
+        }
         Vec3d eye = b.entity.getPositionEyes(1);
         Vec3d point = target.getPositionEyes(1);
         Vec3d delta = point.subtract(eye);

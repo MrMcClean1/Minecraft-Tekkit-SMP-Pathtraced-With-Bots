@@ -1,4 +1,4 @@
-param([ValidateSet("on","off")][string]$Tracer="off", [switch]$CachedLaunch, [switch]$Vision)
+param([ValidateSet("on","off")][string]$Tracer="off", [switch]$CachedLaunch, [switch]$Vision, [switch]$StalledModel)
 $ErrorActionPreference='Stop'
 $multi = "$env:USERPROFILE\Desktop\MultiMC"
 $game = "$multi\instances\CompanionLab\.minecraft"
@@ -20,7 +20,8 @@ $text.Replace('B:autoPull=true','B:autoPull=false') | Set-Content $botConfig
 $cfg="$game\config\betapt.properties"
 (Get-Content $cfg) -replace '^enabled=.*',('enabled='+($Tracer -eq 'on').ToString().ToLowerInvariant()) | Set-Content $cfg
 New-Item -Type Directory -Force "$game\tekkitbots-test","$game\tekkitsmp-test" | Out-Null
-Set-Content "$game\tekkitbots-test\run" 'quick only=companion,forestry'
+$sections = if ($StalledModel) { 'companion,forestry,stalled' } else { 'companion,forestry' }
+Set-Content "$game\tekkitbots-test\run" "quick only=$sections"
 Set-Content "$game\tekkitsmp-test\run" 'quick'
 $started=Get-Date
 $helpers=Join-Path $PSScriptRoot '..\..\tools'
