@@ -238,6 +238,7 @@ public final class EntityCapture {
     /** 1 + the first-person hand's index among the mobs handed to the tracer (upload), or 0 when it isn't traced. */
     public static int handEntity() { return readyHand; }
 
+    private static boolean hurtFlash;
     private static float entityBrightness = 1f;
     private static final FloatBuffer colorBuf = BufferUtils.createFloatBuffer(16);
 
@@ -250,10 +251,15 @@ public final class EntityCapture {
         nextKey = entity == null ? 0 : System.identityHashCode(entity);
         pendingItem = entity instanceof net.minecraft.entity.item.EntityItem || entity instanceof net.minecraft.entity.item.EntityItemFrame;
         beginEntity(x, y, z);
+        if (entity instanceof net.minecraft.entity.EntityLivingBase) {
+            net.minecraft.entity.EntityLivingBase living = (net.minecraft.entity.EntityLivingBase) entity;
+            hurtFlash = living.hurtTime > 0 || living.deathTime > 0;
+        }
     }
 
     public static void beginEntity(double x, double y, double z) {
         inEntity = false;
+        hurtFlash = false;
         itemEntity = pendingItem; pendingItem = false; // tile entities come straight here: not items
         boolean ber = nextBer;
         nextBer = false;
@@ -382,6 +388,13 @@ public final class EntityCapture {
                 Math.abs(x1 - x0) * 0.5, Math.abs(y1 - y0) * 0.5, Math.abs(z1 - z0) * 0.5, cr, cg, cb,
                 layer, texU, texV, mirror ? -vScale : vScale, sx + sy * 256 + sz * 65536, alpha};
         entCount[entityCount]++;
+        if (hurtFlash && layer != -2 && boxCount < MAX_BOXES) {
+            double[] flash = boxes[boxCount - 1].clone();
+            flash[15] = 1; flash[16] = 0; flash[17] = 0;
+            flash[18] = -2; flash[23] = 0.3;
+            boxes[boxCount++] = flash;
+            entCount[entityCount]++;
+        }
     }
 
     /**
@@ -465,18 +478,33 @@ public final class EntityCapture {
     public static int skinVersion() { return skinVersion; }
     private static int skinVersion;
 
-    /** Every skin copied in so far, ARGB, 64 x 64 per layer, layers one after the other (for the Vulkan tracer). */
+    private static final java.util.BitSet dirtySkins = new java.util.BitSet();
+    private static int[] cachedSkins = new int[0];
+    private static java.nio.ByteBuffer skinReadback;
+
+    /** Keep the CPU mirror across Vulkan restarts. Only changed GL layers need a readback. */
     public static int[] skinPixels() {
-        if (skinArray == 0 || (skinCount == 0 && !heldLayerUsed)) return new int[0];
         int layers = heldLayerUsed ? skinCap : skinCount;
-        // only the layers in use (the array has room for up to 1024: reading all of it would be 16 MB each time)
-        java.nio.ByteBuffer px = BufferUtils.createByteBuffer(SKIN_W * SKIN_H * 4 * layers);
-        GlSafe.pack(1);
-        org.lwjgl.opengl.GL45.glGetTextureSubImage(skinArray, 0, 0, 0, 0, SKIN_W, SKIN_H, layers, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, px);
-        int[] out = new int[SKIN_W * SKIN_H * layers];
-        for (int i = 0; i < out.length; i++)
-            out[i] = (px.get(i * 4 + 3) & 255) << 24 | (px.get(i * 4) & 255) << 16 | (px.get(i * 4 + 1) & 255) << 8 | (px.get(i * 4 + 2) & 255);
-        return out;
+        int pixels = SKIN_W * SKIN_H;
+        if (cachedSkins.length < layers * pixels)
+            cachedSkins = java.util.Arrays.copyOf(cachedSkins, layers * pixels);
+        for (int first = dirtySkins.nextSetBit(0); first >= 0; first = dirtySkins.nextSetBit(first)) {
+            int end = dirtySkins.nextClearBit(first);
+            int bytes = (end - first) * pixels * 4;
+            if (skinReadback == null || skinReadback.capacity() < bytes)
+                skinReadback = BufferUtils.createByteBuffer(bytes);
+            skinReadback.clear();
+            skinReadback.limit(bytes);
+            GlSafe.pack(1);
+            org.lwjgl.opengl.GL45.glGetTextureSubImage(skinArray, 0, 0, 0, first, SKIN_W, SKIN_H,
+                    end - first, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, skinReadback);
+            for (int i = 0; i < bytes; i += 4)
+                cachedSkins[first * pixels + i / 4] = (skinReadback.get(i + 3) & 255) << 24
+                        | (skinReadback.get(i) & 255) << 16 | (skinReadback.get(i + 1) & 255) << 8
+                        | (skinReadback.get(i + 2) & 255);
+            dirtySkins.clear(first, end);
+        }
+        return cachedSkins;
     }
     public static int skinArray() { return skinArray; }
 
@@ -550,6 +578,7 @@ public final class EntityCapture {
             skinVersion++;
             skinRows[layer] = Math.max(1, Math.min(SKIN_H, Math.round(SKIN_W * (float) h / w)));
             copySkin(tex, layer, skinRows[layer]);
+            dirtySkins.set(layer);
         }
         skinLayers.put(tex, layer);
         return layer;

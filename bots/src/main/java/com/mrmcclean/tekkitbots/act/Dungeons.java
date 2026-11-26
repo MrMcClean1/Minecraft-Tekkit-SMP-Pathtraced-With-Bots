@@ -269,6 +269,8 @@ public final class Dungeons {
             b.body.lookAt(boss.posX, boss.posY + boss.getEyeHeight(), boss.posZ);
             if (b.entity.getDistanceSq(boss) > 3.2 * 3.2) b.nav.moveToEntity(boss, 2.0, true);
             else b.nav.stop();
+            if (boss instanceof net.minecraft.entity.IRangedAttackMob && b.entity.getDistanceSq(boss) < 64)
+                b.keys.strafe = (age / 20) % 2 == 0 ? 0.5f : -0.5f;
             if (b.entity.getDistanceSq(boss) <= 4.5 * 4.5 && b.body.attackReady()) b.body.attack(boss);
             return Status.RUNNING;
         }

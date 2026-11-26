@@ -250,6 +250,7 @@ public final class LocalModel {
         }
         // Qwen 3.x: answer straight away. Models that always think (gpt-oss, DeepSeek-R1) ignore that and spend the
         // whole budget thinking, so their answer comes back empty: those get asked again with room to think (below)
+        if (system.contains("JSON only")) req.addProperty("format", "json");
         boolean thinks = THINKERS.contains(model());
         if (thinks && model().contains("gpt-oss")) req.addProperty("think", "low"); else req.addProperty("think", thinks);
         if (server) req.addProperty("keep_alive", -1); // Ollama accepts a number or a duration with units.

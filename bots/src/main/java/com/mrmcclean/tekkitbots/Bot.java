@@ -251,6 +251,8 @@ public final class Bot {
             else if (body.feet().distanceSq(watchPos) > 2 * 2) { watchPos = body.feet(); watchAt = now; }
             else if (now - watchAt > 20 * 60) {
                 TekkitBots.LOG.info("{} looks stuck at {} while {}", name, body.feet(), task.describe());
+                lastProblem = "No progress for a minute at " + body.feet() + " while " + task.describe();
+                com.mrmcclean.tekkitbots.plan.ModelPlanner.maybeAsk(this, now, true);
                 watchPos = null;
                 setTask(new com.mrmcclean.tekkitbots.act.Unstuck(), 96);
                 return;

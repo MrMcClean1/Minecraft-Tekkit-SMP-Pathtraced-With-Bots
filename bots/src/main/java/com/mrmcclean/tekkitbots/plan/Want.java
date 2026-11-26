@@ -34,6 +34,9 @@ public final class Want implements Predicate<ItemStack> {
     public static Want of(ItemStack s) {
         final Item item = s.getItem();
         final int meta = s.getMetadata();
+        String crystal = MachineRecipes.crystalTag(s);
+        if (crystal != null)
+            return new Want(x -> crystal.equals(MachineRecipes.crystalTag(x)), s.copy(), item.getRegistryName() + ":" + crystal);
         if (s.getHasSubtypes() && meta != OreDictionary.WILDCARD_VALUE)
             return new Want(x -> x.getItem() == item && x.getMetadata() == meta, s.copy(), item.getRegistryName() + ":" + meta);
         return new Want(x -> x.getItem() == item, new ItemStack(item, 1, meta == OreDictionary.WILDCARD_VALUE ? 0 : meta), String.valueOf(item.getRegistryName()));
@@ -62,6 +65,7 @@ public final class Want implements Predicate<ItemStack> {
         ItemStack[] m = ing.getMatchingStacks();
         ItemStack ex = m.length == 0 ? ItemStack.EMPTY : m[0].copy();
         if (!ex.isEmpty() && ex.getMetadata() == OreDictionary.WILDCARD_VALUE) ex = new ItemStack(ex.getItem(), 1, 0);
+        if (m.length == 1 && MachineRecipes.crystalTag(ex) != null) return of(ex);
         StringBuilder k = new StringBuilder("ing:");
         for (ItemStack x : m) k.append(x.getItem().getRegistryName()).append(':').append(x.getMetadata()).append(',');
         return new Want(ing::apply, ex, k.toString()).with(java.util.Arrays.asList(m));
