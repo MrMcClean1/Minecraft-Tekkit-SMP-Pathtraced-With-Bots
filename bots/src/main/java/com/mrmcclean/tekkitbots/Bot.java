@@ -290,7 +290,10 @@ public final class Bot {
         }
         if (task instanceof CompanionSenses.Retreat) return;
         Entity threat = threat();
-        if (threat != null) {
+        // The raid owns its boss fight, including healing and the transition to the dropped key.
+        boolean raidBoss = threat != null && task != null && task.has(com.mrmcclean.tekkitbots.act.Dungeons.Raid.class)
+                && Boss.isBoss(threat);
+        if (threat != null && !raidBoss) {
             boolean weak = entity.getHealth() < 6 + (1 - personality.bravery) * 6;
             if (weak || threat instanceof EntityCreeper && entity.getHealth() < 12) {
                 if (!(task instanceof Combat.Flee)) { setTask(new Combat.Flee(threat), 90); voice.event("flee", threat.getName()); }

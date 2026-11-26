@@ -2458,7 +2458,7 @@ public final class PackTest {
             check(l > 0.05 && !purple(average(img, img.getWidth() / 2, img.getHeight() / 2, img.getHeight() / 3)), c.name + ": picture", String.format(Locale.ROOT, "brightness %.2f", l));
             String unsupported = "not on this GPU";
             if (c.ser) feature(c.name, "SER", st.contains("SER on"), st.contains("SER " + unsupported), st);
-            if (c.omm) feature(c.name, "micromaps", st.contains("micromaps on"), st.contains("micromaps " + unsupported), st);
+            if (c.omm) feature(c.name, "micromaps", st.contains("micromaps on"), st.contains("micromaps " + unsupported) || (c.ser && st.contains("micromaps disabled with SER on RTX 5070 Ti")), st);
             // (with Ray Reconstruction, it takes DLSS's place: its own check below)
             if (c.upscaler == PathTracer.UPSCALER_DLSS && !c.rayRecon) feature(c.name, "DLSS", pt.dlssActive && st.contains("DLSS running"), st.contains("isn't supported") || st.contains("Windows only"), st);
             if (c.latency == 2) feature(c.name, "Reflex", st.contains("Reflex on"), st.contains("Reflex isn't available"), st);

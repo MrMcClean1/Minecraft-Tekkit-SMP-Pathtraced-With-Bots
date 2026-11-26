@@ -285,7 +285,7 @@ public final class MachineRecipes {
             int n = (Integer) list.getClass().getMethod("getAmount", a.getClass()).invoke(list, a);
             Object[] src = aspectSource.get(tag);
             if (src == null) { missingAspects.add(tag); return false; }
-            for (int k = 0; k < (n + (Integer) src[1] - 1) / (Integer) src[1]; k++) parts.add(Ingredient.fromStacks((ItemStack) src[0]));
+            for (int k = 0; k < (n + (Integer) src[1] - 1) / (Integer) src[1]; k++) parts.add(crystalTag((ItemStack) src[0]) == null ? Ingredient.fromStacks((ItemStack) src[0]) : crystalOf(tag));
         }
         return true;
     }
@@ -474,6 +474,18 @@ public final class MachineRecipes {
                         if (!per.containsKey(tag) || unit < per.get(tag)) { per.put(tag, unit); aspectSource.put(tag, new Object[]{st, n}); }
                     }
                 }
+            }
+            // A stored vis crystal can supply an aspect even when no priced bulk item contains it.
+            for (String tag : missingAspects) {
+                if (aspectSource.containsKey(tag)) continue;
+                Ingredient crystal = crystalOf(tag);
+                if (crystal == null) continue;
+                ItemStack st = crystal.getMatchingStacks()[0];
+                Object aspect = Class.forName("thaumcraft.api.aspects.Aspect").getMethod("getAspect", String.class).invoke(null, tag);
+                Object list = tags.invoke(null, st);
+                if (list == null || aspect == null) continue;
+                int amount = (Integer) list.getClass().getMethod("getAmount", aspect.getClass()).invoke(list, aspect);
+                if (amount > 0) aspectSource.put(tag, new Object[]{st, amount});
             }
             List<Object> again = new ArrayList<>(pending);
             pending.clear(); missingAspects.clear();
