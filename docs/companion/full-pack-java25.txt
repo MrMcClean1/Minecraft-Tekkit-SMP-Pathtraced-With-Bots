@@ -1,0 +1,27 @@
+Tekkit Bots test (quick), 2026-11-25_20.20.10
+Host: CompanionTester. Local model: using qwen3.5:4b through Ollama (server profile)
+
+
+== Joining
+Area at -12 64 307, 8 trees planted. Bots: Ash, Bea, Cody (Cody is left to itself).
+PASS setup
+PASS bots are players: 3 bots on the player list, in survival (0 s)
+PASS knowledge of the pack: 9508 recipes, 2905 natural block states (0 s)
+PASS planner: wooden pickaxe: gather 1 Spruce Wood; iron: gather 1 Spruce Wood from minecraft:log, minecraft:log, minecraft:log, minecraft:log (0 s)
+
+== Companion
+PASS follow the host: follow: following CompanionTester (2 s)
+PASS move away from visible creeper: backing away from creeper, first retreat ms 538 (1 s)
+PASS return to host after creeper disappears: follow: following CompanionTester, distance 5.4249516 (2 s)
+PASS reacquire a player initially behind the bot: follow: following CompanionTester (3 s)
+PASS complete a spoken come-here order: nothing much (2 s)
+PASS bot eye clear: player=true creeper=false, client FPS=0, mean tick ms=22.84 (1 s)
+PASS bot eye visible: player=true creeper=true, client FPS=0, mean tick ms=20.42 (1 s)
+PASS bot eye wall: player=true creeper=false, client FPS=0, mean tick ms=17.68 (1 s)
+PASS bot eye dark: player=true creeper=true, client FPS=0, mean tick ms=16.93 (1 s)
+PASS bot eye behind: player=true creeper=false, client FPS=0, mean tick ms=18.85 (1 s)
+PASS bot eye lost: player=false creeper=false, client FPS=0, mean tick ms=20.65 (1 s)
+PASS restore encounter area
+PASS the model picks a sensible next step: get some food (no food) (3 s)
+
+Done in 47 s: 17 passed, 0 failed
