@@ -252,7 +252,8 @@ public final class LocalModel {
         // whole budget thinking, so their answer comes back empty: those get asked again with room to think (below)
         boolean thinks = THINKERS.contains(model());
         if (thinks && model().contains("gpt-oss")) req.addProperty("think", "low"); else req.addProperty("think", thinks);
-        req.addProperty("keep_alive", server ? "-1" : "30m"); // a server keeps it loaded for good
+        if (server) req.addProperty("keep_alive", -1); // Ollama accepts a number or a duration with units.
+        else req.addProperty("keep_alive", "30m");
         JsonObject opt = new JsonObject();
         opt.addProperty("num_predict", thinks ? maxTokens * 10 : maxTokens);
         opt.addProperty("temperature", 0.8);

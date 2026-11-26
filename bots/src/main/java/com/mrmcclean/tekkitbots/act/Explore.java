@@ -57,7 +57,8 @@ public final class Explore extends Task {
             if (score > bestScore) { bestScore = score; best = new BlockPos(x, 0, z); }
         }
         if (best == null) return null;
-        b.memory.seeBiome(b.entity.world.getBiome(at).getBiomeName());
+        net.minecraft.util.ResourceLocation biome = b.entity.world.getBiome(at).getRegistryName();
+        if (biome != null) b.memory.seeBiome(biome.getPath());
         int y = b.surfaceY(best.getX(), best.getZ());
         return new BlockPos(best.getX(), y, best.getZ());
     }

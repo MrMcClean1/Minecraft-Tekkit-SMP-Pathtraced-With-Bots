@@ -783,11 +783,7 @@ public final class BotTest {
         section("Other");
         step("chat it doesn't understand gets an answer", () -> { said = a.voice.queued(); saidLines = a.stats.getOrDefault("said", 0); say(a, "what's the meaning of life"); },
                 () -> a.voice.queued() > said || a.stats.getOrDefault("said", 0) > saidLines, 20 * 40, () -> LocalModel.ready() ? "answered by the local model" : "scripted answer (no local model: " + LocalModel.status + ")");
-        if (com.mrmcclean.tekkitbots.plan.ModelPlanner.enabled()) {
-            step("the model picks a sensible next step", () -> { planAnswers = a.planAnswers; a.planAsked = false; a.lastPlanAsk = -100000;
-                    com.mrmcclean.tekkitbots.plan.ModelPlanner.maybeAsk(a, a.entity.world.getTotalWorldTime(), false); },
-                    () -> a.planAnswers > planAnswers, 20 * 120, () -> a.plan == null ? "carry on" : a.plan.label + " (" + a.plan.why + ")");
-        } else step("", () -> line("SKIP the model picks a next step: no local model running (" + LocalModel.status + ")"), () -> true, 1, null);
+        modelPlanStep();
         check("the AI model switches off and on again (/bot model off|on)", () -> {
             boolean was = LocalModel.wanted();
             LocalModel.setOn(false);
@@ -1569,6 +1565,15 @@ public final class BotTest {
             host.world.setWorldTime(1000);
             clear(a);
         }, () -> true, 1, null);
+        modelPlanStep();
+    }
+
+    private static void modelPlanStep() {
+        if (com.mrmcclean.tekkitbots.plan.ModelPlanner.enabled()) {
+            step("the model picks a sensible next step", () -> { planAnswers = a.planAnswers; a.lastPlanAsk = -100000;
+                    com.mrmcclean.tekkitbots.plan.ModelPlanner.maybeAsk(a, a.entity.world.getTotalWorldTime(), false); },
+                    () -> a.planAnswers > planAnswers, 20 * 120, () -> a.plan == null ? "carry on" : a.plan.label + " (" + a.plan.why + ")");
+        } else step("", () -> line("SKIP the model picks a next step: no local model running (" + LocalModel.status + ")"), () -> true, 1, null);
     }
 
     private static void setWall(boolean on) {
