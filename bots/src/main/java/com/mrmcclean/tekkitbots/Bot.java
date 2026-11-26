@@ -87,6 +87,8 @@ public final class Bot {
     public int routineStep; public long routineRest;
     /** When it last took a share of a group order ("2 of you farm wood"). */
     public long lastGroupOrder = -100000;
+    private Task townTask;
+    private long retryTownAt;
     private long lastRoleJob = -100000, lastLowHealth;
     public BlockPos stayAt;
     public String focusQuest;
@@ -146,14 +148,15 @@ public final class Bot {
     public void control() {
         keys.clear();
         if (entity.isPlayerSleeping()) { applyKeys(); return; }
-        if (task != null) {
+        Task active = task;
+        if (active != null) {
             Task.Status s;
             long t0 = System.nanoTime();
-            try { s = task.tick(this); }
-            catch (Throwable e) { error("task " + task.describe(), e); s = Task.Status.FAILED; task.failure = e.toString(); }
+            try { s = active.tick(this); }
+            catch (Throwable e) { error("task " + active.describe(), e); s = Task.Status.FAILED; active.failure = e.toString(); }
             Task leaf = task == null ? null : task.leaf();
             if (leaf != null) BotManager.INSTANCE.timeSpent.merge(leaf.getClass().getSimpleName(), System.nanoTime() - t0, Long::sum);
-            if (s != Task.Status.RUNNING) taskEnded(task, s);
+            if (s != Task.Status.RUNNING && (task == active || task == null)) taskEnded(active, s);
         }
         applyKeys();
     }
@@ -172,9 +175,10 @@ public final class Bot {
         while (outcomes.size() > 6) outcomes.removeLast();
         stats.merge(s == Task.Status.FAILED ? "failed" : "done", 1, Integer::sum);
         if (s == Task.Status.FAILED && !lastDenied.isEmpty() && entity.world.getTotalWorldTime() - lastDeniedSaid > 20 * 60 * 5) { lastDeniedSaid = entity.world.getTotalWorldTime(); say("I left something alone: " + lastDenied + "."); lastDenied = ""; }
-        if (s == Task.Status.FAILED && t.priority >= 50) com.mrmcclean.tekkitbots.plan.ModelPlanner.maybeAsk(this, entity.world.getTotalWorldTime(), true);
         if (s == Task.Status.FAILED) {
             lastProblem = t.failure;
+            if (t == townTask) retryTownAt = entity.world.getTotalWorldTime() + 20 * 60;
+            if (t.priority >= 50) com.mrmcclean.tekkitbots.plan.ModelPlanner.maybeAsk(this, entity.world.getTotalWorldTime(), true);
             if (t instanceof Explore) lastExploreFail = entity.world.getTotalWorldTime();
             if (!(t instanceof Explore) || entity.world.getTotalWorldTime() - lastExploreLog > 1200) {
                 if (t instanceof Explore) lastExploreLog = entity.world.getTotalWorldTime();
@@ -214,6 +218,7 @@ public final class Bot {
         lastDenied = ""; // only what stopped this task gets explained
         t.priority = priority;
         task = t;
+        townTask = null;
     }
 
     // ------------------------------------------------------------------ every few ticks: decide
@@ -347,10 +352,13 @@ public final class Bot {
         if (task == null || task.priority < 54) { Task c = choreTask(now); if (c != null) { setTask(c, 54); return; } }
 
         // 55: its job in a bot town (town.Town, off unless BotConfig.towns)
-        if (task == null) { Task tj = com.mrmcclean.tekkitbots.town.TownJobs.next(this, now); if (tj != null) { setTask(tj, 55); return; } }
+        if (task == null && entity.world.getTotalWorldTime() >= retryTownAt) {
+            Task job = com.mrmcclean.tekkitbots.town.TownJobs.next(this, now);
+            if (job != null) { setTask(job, 55); townTask = job; return; }
+        }
 
         // 52: what the model picked (plan.ModelPlanner); asked in the background when there's time
-        if (task == null || task.priority < 50) com.mrmcclean.tekkitbots.plan.ModelPlanner.maybeAsk(this, now, task == null);
+        if (task == null || task.priority < 50) com.mrmcclean.tekkitbots.plan.ModelPlanner.maybeAsk(this, entity.world.getTotalWorldTime(), task == null);
         if (plan != null) {
             if (entity.world.getTotalWorldTime() > plan.until) plan = null;
             else if (task == null || task.priority < 52) {

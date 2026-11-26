@@ -30,7 +30,7 @@ public final class ModelPlanner {
     static final String SYSTEM = "You decide what a Minecraft bot does next. You get its situation and a numbered list of options. "
             // staying alive spelled out: without it Gemma 4 12B kept exploring at 5 health at night (tools/bot-model-eval.ps1)
             + "Staying alive comes first: with low health, at night far from home, near hostile mobs or with no food, pick the option that fixes that "
-            + "(heal, go home, get food). Then a teammate in trouble, then its quest or job, then carrying on with useful work. "
+            + "(heal, go home, get food). Then help a teammate, then advance its quest or job. If a job just failed, choose useful work that avoids the same obstacle. "
             + "Answer with JSON only: {\"pick\": <option number>, \"why\": <a few words>, \"move\": \"careful\"|\"normal\"|\"fast\", \"say\": <one short line in the bot's voice, or empty>}.";
 
     /** What the model picked, kept until it's done or a few minutes pass. */
@@ -50,16 +50,21 @@ public final class ModelPlanner {
     public static void maybeAsk(Bot b, long now, boolean event) {
         if (!enabled() || b.entity == null || b.planAsked) return;
         long gap = 20L * (LocalModel.onServer() ? Math.max(BotConfig.planSeconds, 60) : BotConfig.planSeconds);
-        if (!event && now - b.lastPlanAsk < gap) return;
-        if (event && now - b.lastPlanAsk < 20 * 5) return;
+        if (now - b.lastPlanAsk < (event && !LocalModel.onServer() ? 20 * 5 : gap)) return;
         b.lastPlanAsk = now;
         List<Option> opts = options(b);
         if (opts.size() < 2) return;
         StringBuilder u = new StringBuilder();
         u.append(situation(b)).append("\nOptions:\n");
         for (int i = 0; i < opts.size(); i++) u.append(i + 1).append(". ").append(opts.get(i).label).append('\n');
+        EntityPlayer requester = b.entity;
+        int dimension = b.dim();
         b.planAsked = true;
-        LocalModel.ask(SYSTEM, u.toString(), 90, 0, null, a -> { b.planAsked = false; take(b, opts, a); }, () -> b.planAsked = false);
+        LocalModel.ask(SYSTEM, u.toString(), 90, 0, null, a -> {
+            b.planAsked = false;
+            if (b.entity == requester && requester.isEntityAlive() && b.dim() == dimension && b.orders.isEmpty())
+                take(b, opts, a);
+        }, () -> b.planAsked = false);
     }
 
     static void take(Bot b, List<Option> opts, String answer) {
