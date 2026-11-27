@@ -1,0 +1,67 @@
+# Training the bots' model on the game
+
+The bots ask a local model (Ollama, `qwen3.5:4b`) what to do next (`plan/ModelPlanner.java`). These scripts teach
+it this pack's situations and the right picks: a LoRA adapter on Qwen3.5-4B, loaded in Ollama on top of the same
+`qwen3.5:4b` (`FROM qwen3.5:4b` + `ADAPTER`), so the base model, its vision (bot-eye pictures) and its 4-bit size stay
+as they are. It runs anywhere `qwen3.5:4b` runs, the GTX 1060 6 GB server included.
+
+Everything big lives outside the repo in `C:\MinecraftBetaRaytracing\training` (venv, base weights, llama.cpp, data, runs).
+
+## Once: setup (about 15 GB)
+
+`training\setup.sh` (Git Bash): a venv with PyTorch for CUDA 12.8, Unsloth (transformers, peft, trl, datasets),
+the `Qwen/Qwen3.5-4B` weights from Hugging Face, and `git clone --depth 1 https://github.com/ggml-org/llama.cpp`
+for its LoRA-to-GGUF converter.
+
+## Data
+
+- `planner_gen.py`: situations written exactly as the game writes them (keep `SYSTEM`, the situation lines and the
+  option labels in step with `ModelPlanner`), labelled by `judge()`: staying alive first (hurt, out in the night,
+  mobs, no food; well underground counts as sheltered), then a teammate in trouble, then useful work (carry on, the
+  quest, the job, a raid when it has a good sword and food), else a home or exploring. The judge only uses what the
+  prompt shows. Real task names come from `training\corpus\doing.txt` (from the game logs), quests from the quest book.
+  `--test` writes a held-out set with every acceptable answer, for scoring.
+- `from_log.py`: real planner calls from a game. Turn on `B:logPrompts=true` in `tekkitbots.cfg`, play or let the
+  bots run, then convert `logs\tekkitbots-prompts.log`: each situation is read back out of the prompt and labelled by
+  the same judge (round trip checked: the test set written as a log and read back gives the same labels).
+
+```
+python planner_gen.py --n 6000 --seed 1 --out ..\..\..\training\data\planner-train-v2.jsonl
+python planner_gen.py --n 400 --seed 99 --test --out ..\..\..\training\data\planner-test-v2.jsonl
+python from_log.py <instance>\.minecraft\logs\tekkitbots-prompts.log --out ..\..\..\training\data\planner-real.jsonl
+```
+
+## Train, package, score
+
+Nothing else on the graphics card (`ollama stop qwen3.5:4b`):
+
+```
+cd C:\MinecraftBetaRaytracing\training
+venv\Scripts\python ..\Tekkit-AI-Companions\tools\model-training\train.py --data data\planner-train-v2.jsonl --out runs\planner-v2
+venv\Scripts\python ..\Tekkit-AI-Companions\tools\model-training\export.py --run runs\planner-v2 --name tekkit-qwen:4b
+python ..\Tekkit-AI-Companions\tools\model-training\eval_planner.py --models qwen3.5:4b,tekkit-qwen:4b --data data\planner-test-v2.jsonl
+```
+
+In game: `/bot model use tekkit-qwen:4b`, or `S:model=tekkit-qwen:4b` in `tekkitbots.cfg` (both `localmodel` and
+`servermodel`). On another PC (the server), copy `runs\<name>\adapter.gguf` and `Modelfile` over and run
+`ollama create tekkit-qwen:4b -f Modelfile` there; it needs `qwen3.5:4b` pulled on that PC.
+
+## Results
+
+| Model | Planner test (400) | Notes |
+|---|---|---|
+| qwen3.5:4b | 256/400 (64.0%) | worst: going home at night 5/37, to bed 1/6, raids 3/10 (eval-base.md) |
+| tekkit-qwen:4b-planner (planner-v2: 6000 examples, 2 epochs, rank 16, loss 0.050, 37 min on an RTX 5070 Ti) | 396/400 (99.0%) | home 36/37, bed 6/6, rest 62/62, food 55/55, raid 10/10; 263 ms median against 283 |
+
+On the GTX 1060 6 GB server (Ollama 0.40.18, first 100 test cases, through an SSH tunnel): qwen3.5:4b 65/100 in
+1,820 ms median, tekkit-qwen:4b-planner 99/100 in 1,694 ms, 100% on the GPU, 3.2 GB (4,267 of 6,144 MiB used on the
+card in all). Same files, same Ollama version as here: copy `model-q4_k_m.gguf`, `mmproj-f16.gguf` and
+`Modelfile.gguf`, then `ollama create` there.
+
+The planner test comes from the same generator as the training data (other seed), so it shows the rules were
+learned; real games (`from_log.py` on logged calls, and the bot test) show how far that carries.
+
+Ollama no longer loads LoRA adapters (`ADAPTER` gives "LoRA adapters are no longer supported") and only quantizes
+safetensors imports to int4/int8/nvfp4/mxfp4/mxfp8, so `export.py` merges, converts with llama.cpp and quantizes to
+Q4_K_M with `llama-quantize` (llama.cpp's Windows CPU build in `training\llama-bin`): 2.6 GB model + 0.67 GB vision
+projector, the same 3.3 GB and layout as `qwen3.5:4b`.
