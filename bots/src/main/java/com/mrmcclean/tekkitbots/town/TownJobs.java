@@ -358,7 +358,13 @@ public final class TownJobs {
             if (b.entity.world.isDaytime() || age > 20 * 60 * 3) return Status.DONE;
             int[] mid = Blueprint.place(new int[]{p.kind.equals("hut") ? 2 : 3, 0, p.kind.equals("hut") ? 2 : 3, 0}, p.origin.getX(), p.origin.getY(), p.origin.getZ(), p.facing);
             BlockPos in = new BlockPos(mid[0], mid[1], mid[2]);
-            if (b.body.feet().distanceSq(in) > 2) { b.nav.moveTo(in, 1, false); return Status.RUNNING; }
+            if (b.body.feet().distanceSq(in) > 2) {
+                // well underground (a mine, a cave) is out of the night already: stay put rather than look for a way
+                // up to the house all night (from deep down there may be none, and it stood still trying)
+                BlockPos f = b.body.feet();
+                if (f.getY() < b.surfaceY(f.getX(), f.getZ()) - 6 && !b.entity.world.canSeeSky(f.up())) { b.nav.stop(); return Status.RUNNING; }
+                b.nav.moveTo(in, 1, false); return Status.RUNNING;
+            }
             b.nav.stop();
             return Status.RUNNING;
         }
