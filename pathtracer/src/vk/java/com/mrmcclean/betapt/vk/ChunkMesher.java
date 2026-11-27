@@ -264,7 +264,6 @@ final class ChunkMesher {
                                 kind = KIND_FACE2;
                             }
                             int tile = info[entry * 9 + 1 + f] & 0xFFFF, turn = info[entry * 9 + 1 + f] >>> 16 & 7;
-                            if (id == 18 && fastLeaves) tile++; // Beta's solid leaf texture sits next to the see-through one
                             if (id == 2 && f >= 2 && (id(x, y + 1, z) == 78 || id(x, y + 1, z) == 80)) tile = 68; // snowy grass side
                             for (int c = 0; c < 4; c++) {
                                 p[c][0] = x + CORNER[f][c][0]; p[c][1] = y + CORNER[f][c][1]; p[c][2] = z + CORNER[f][c][2];
@@ -379,7 +378,10 @@ final class ChunkMesher {
                                     float ly = CORNER[f][c][1] == 0 ? lo[1] : hi[1];
                                     float lz = CORNER[f][c][2] == 0 ? lo[2] : hi[2];
                                     float hx = lx, hy = ly, hz = lz;
-                                    if (stick) { hx = lx - ccx + 0.5f; hy = ly - lo[1]; hz = lz - ccz + 0.5f; }
+                                    if (stick) {
+                                        hx = lx - ccx + 0.5f; hy = ly - lo[1]; hz = lz - ccz + 0.5f;
+                                        if (f == 1 && (id == 50 || id == 75 || id == 76 || (hi[0] - lo[0] < 0.2f && hi[2] - lo[2] < 0.2f && Math.abs((hi[1] - lo[1]) - 0.625f) < 0.02f))) hz -= 1f / 16f;
+                                    }
                                     if (pipeUv) { hx = pipeUv(lx, lo[0], hi[0]); hy = pipeUv(ly, lo[1], hi[1]); hz = pipeUv(lz, lo[2], hi[2]); }
                                     uv[c] = orient(faceUV(f, hx, hy, hz), turn);
                                     if (tilted) { // block space = M^-1 * local + pivot

@@ -325,6 +325,20 @@ public final class BlockTable {
         } else {
             for (int side = 0; side < 6; side++)
                 if (cap.faceTile()[side] >= 0) tex[side] = cap.faceTile()[side] & 0xFFFF | (cap.faceOrient()[side] & 7) << 16;
+            if (b instanceof net.minecraft.block.BlockTorch) {
+                int tile = tex[2] & 0xFFFF;
+                if (tile == 0) for (int s = 0; s < 6; s++) if ((tex[s] & 0xFFFF) != 0) { tile = tex[s] & 0xFFFF; break; }
+                java.util.Arrays.fill(tex, tile);
+                r.parts = java.util.Collections.singletonList(torchPart(st));
+                r.shape = BOX;
+                r.flags |= FLAG_BOX_UV;
+            } else if (b instanceof net.minecraft.block.BlockLever) {
+                int baseTile = Math.max(0, Atlas.tileOf("minecraft:blocks/cobblestone"));
+                int handleTile = Math.max(0, Atlas.tileOf("minecraft:blocks/lever"));
+                java.util.Arrays.fill(tex, baseTile);
+                r.parts = leverParts(st, handleTile);
+                r.shape = BOX;
+            } else {
             float[] dl = cap.diagLo, dh = cap.diagHi;
             String regName = String.valueOf(b.getRegistryName());
             boolean smallCross = dl != null && dh[0] > dl[0] && !regName.startsWith("minecraft:") && !regName.contains("torch") && !b.getClass().getSimpleName().toLowerCase(java.util.Locale.ROOT).contains("torch") && Math.max(dh[0] - dl[0], Math.max(dh[1] - dl[1], dh[2] - dl[2])) < 0.7f;
@@ -365,6 +379,7 @@ public final class BlockTable {
                 ps.sort((x, y) -> Float.compare((y.x1 - y.x0) * (y.y1 - y.y0) * (y.z1 - y.z0), (x.x1 - x.x0) * (x.y1 - x.y0) * (x.z1 - x.z0)));
                 r.parts = ps;
                 r.shape = ps.size() == 1 && ps.get(0).full() ? CUBE : ps.isEmpty() ? SKIP : BOX;
+            }
             }
             if (cap.tintedFaces != 0 || (r.shape == CROSS && cap.tintIndex >= 0)) {
                 // a thin plate (vines) shows its plate's tinted face on every side of its box
@@ -578,12 +593,77 @@ public final class BlockTable {
 
     private static float clamp01(float v) { return Math.max(0, Math.min(1, v)); }
 
+    /** 1.12.2's torch geometry (torch.json / torch_wall.json): one 2x10x2 stick, tilted 22.5 degrees on a wall. */
+    private static Part torchPart(IBlockState st) {
+        net.minecraft.util.EnumFacing f = net.minecraft.util.EnumFacing.UP;
+        try {
+            if (st.getPropertyKeys().contains(net.minecraft.block.BlockTorch.FACING)) f = st.getValue(net.minecraft.block.BlockTorch.FACING);
+        } catch (Throwable ignored) {}
+        float w = 1 / 16f, len = 10 / 16f, py = 3.5f / 16f;
+        float s = (float) Math.sin(Math.toRadians(22.5)), c = (float) Math.cos(Math.toRadians(22.5));
+        switch (f) {
+            case EAST:  return stick(w, 0, len, new float[]{c, -s, 0, 0f,   s, c, 0, py, 0, 0, 1, 0.5f}, -1);
+            case WEST:  return stick(w, 0, len, new float[]{c,  s, 0, 1f,  -s, c, 0, py, 0, 0, 1, 0.5f}, -1);
+            case SOUTH: return stick(w, 0, len, new float[]{1,  0, 0, 0.5f, 0, c, s, py, 0, -s, c, 0f}, -1);
+            case NORTH: return stick(w, 0, len, new float[]{1,  0, 0, 0.5f, 0, c, -s, py, 0, s, c, 1f}, -1);
+            default:    return new Part(7 / 16f, 0, 7 / 16f, 9 / 16f, len, 9 / 16f, IF_ALWAYS, -1, null, true);
+        }
+    }
+
+    /** 1.12.2's lever geometry (lever.json / lever_off.json): cobblestone base plate plus 45-degree handle stick. */
+    private static java.util.List<Part> leverParts(IBlockState st, int handleTile) {
+        net.minecraft.block.BlockLever.EnumOrientation o = net.minecraft.block.BlockLever.EnumOrientation.UP_Z;
+        boolean on = false;
+        try {
+            if (st.getPropertyKeys().contains(net.minecraft.block.BlockLever.FACING)) o = st.getValue(net.minecraft.block.BlockLever.FACING);
+            if (st.getPropertyKeys().contains(net.minecraft.block.BlockLever.POWERED)) on = st.getValue(net.minecraft.block.BlockLever.POWERED);
+        } catch (Throwable ignored) {}
+        float w = 1 / 16f, len = 10 / 16f, h = 3 / 16f, p0 = 4 / 16f, p1 = 12 / 16f, q0 = 5 / 16f, q1 = 11 / 16f;
+        double s = Math.sin(Math.toRadians(45)), c = Math.cos(Math.toRadians(45));
+        java.util.List<Part> list = new java.util.ArrayList<>(2);
+        switch (o) {
+            case EAST:
+                list.add(new Part(0, p0, q0, h, p1, q1));
+                list.add(stick(w, 0, len, pointAlong(c, on ? -s : s, 0, 1 / 16f, 0.5f, 0.5f), handleTile));
+                break;
+            case WEST:
+                list.add(new Part(1 - h, p0, q0, 1, p1, q1));
+                list.add(stick(w, 0, len, pointAlong(-c, on ? -s : s, 0, 15 / 16f, 0.5f, 0.5f), handleTile));
+                break;
+            case SOUTH:
+                list.add(new Part(q0, p0, 0, q1, p1, h));
+                list.add(stick(w, 0, len, pointAlong(0, on ? -s : s, c, 0.5f, 0.5f, 1 / 16f), handleTile));
+                break;
+            case NORTH:
+                list.add(new Part(q0, p0, 1 - h, q1, p1, 1));
+                list.add(stick(w, 0, len, pointAlong(0, on ? -s : s, -c, 0.5f, 0.5f, 15 / 16f), handleTile));
+                break;
+            case UP_X:
+                list.add(new Part(p0, 0, q0, p1, h, q1));
+                list.add(stick(w, 0, len, pointAlong(on ? s : -s, c, 0, 0.5f, 1 / 16f, 0.5f), handleTile));
+                break;
+            case DOWN_Z:
+                list.add(new Part(q0, 1 - h, p0, q1, 1, p1));
+                list.add(stick(w, 0, len, pointAlong(0, -c, on ? -s : s, 0.5f, 15 / 16f, 0.5f), handleTile));
+                break;
+            case DOWN_X:
+                list.add(new Part(p0, 1 - h, q0, p1, 1, q1));
+                list.add(stick(w, 0, len, pointAlong(on ? s : -s, -c, 0, 0.5f, 15 / 16f, 0.5f), handleTile));
+                break;
+            default: // UP_Z
+                list.add(new Part(q0, 0, p0, q1, h, p1));
+                list.add(stick(w, 0, len, pointAlong(0, c, on ? -s : s, 0.5f, 1 / 16f, 0.5f), handleTile));
+                break;
+        }
+        return list;
+    }
+
     /** Faces with nothing opposite them (ladders, rails, vines, carpets' tops): a thin box against each. */
     private static java.util.List<Part> thinParts(java.util.List<float[]> faces, float[] fm) {
         java.util.List<Part> out = new java.util.ArrayList<>();
         for (float[] f : faces) {
             int axis = (int) f[0];
-            float t = 1 / 32f, plane = f[2];
+            float t = 1 / 128f, plane = f[2];
             float lo = Math.max(0, Math.min(1 - t, f[1] > 0 ? plane - t : plane)), hi = lo + t;
             float[] a = new float[3], c = new float[3];
             a[axis] = lo; c[axis] = hi;
@@ -591,6 +671,7 @@ public final class BlockTable {
             a[a0] = f[3]; c[a0] = f[5]; a[a1] = f[4]; c[a1] = f[6];
             Part p = fm != null ? new Part(a[0], a[1], a[2], c[0], c[1], c[2], IF_ALWAYS, -1, fm, false)
                     : new Part(clamp01(a[0]), clamp01(a[1]), clamp01(a[2]), clamp01(c[0]), clamp01(c[1]), clamp01(c[2]));
+            p.skip = 63 & ~(axis == 1 ? 3 : axis == 2 ? 12 : 48);
             boolean dup = false;
             for (Part q : out) if (Math.abs(q.x0 - p.x0) + Math.abs(q.y0 - p.y0) + Math.abs(q.z0 - p.z0) + Math.abs(q.x1 - p.x1) + Math.abs(q.y1 - p.y1) + Math.abs(q.z1 - p.z1) < 1e-3f) dup = true;
             if (!dup && out.size() < MAX_BOXES) out.add(p);
