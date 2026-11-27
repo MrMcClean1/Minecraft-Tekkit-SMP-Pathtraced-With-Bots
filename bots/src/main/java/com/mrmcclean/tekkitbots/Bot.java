@@ -233,6 +233,8 @@ public final class Bot {
             lastCapture = now;
             eyeCapture.accept(this, null);
         }
+        if (now % 20 == 0 && dim() != 0 && com.mrmcclean.tekkitbots.travel.Rockets.tier(dim()) > 0)
+            com.mrmcclean.tekkitbots.travel.Rockets.suitUp(this);
         body.wearBestArmour();
         voice.tick(now);
         if (arrivalCheck >= 0 && arrivalCheck-- % 10 == 0) noteArrivalPortal();
