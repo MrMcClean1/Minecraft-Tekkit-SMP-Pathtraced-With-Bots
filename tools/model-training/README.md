@@ -53,7 +53,20 @@ In game: `/bot model use tekkit-qwen:4b`, or `S:model=tekkit-qwen:4b` in `tekkit
 | qwen3.5:4b | 256/400 (64.0%) | worst: going home at night 5/37, to bed 1/6, raids 3/10 (eval-base.md) |
 | tekkit-qwen:4b-planner (planner-v2: 6000 examples, 2 epochs, rank 16, loss 0.050, 37 min on an RTX 5070 Ti) | 396/400 (99.0%) | home 36/37, bed 6/6, rest 62/62, food 55/55, raid 10/10; 263 ms median against 283 |
 
-**tekkit-qwen:4b** (all-v4: planner 6000 + quests 4000 + chat 3000, 2 epochs, loss 0.056, 70 min), against
+**tekkit-qwen:4b (all-v5)** (planner-v3 6000 + real CompanionLab logs 150 + quests 4000 + chat 3000 = 13,150 examples, 2 epochs, loss 0.056, 72 min on RTX 5070 Ti; fixes stale `last_problem` carry-on handling and the shelter retry loop after running out of building blocks):
+
+| Test | qwen3.5:4b | tekkit-qwen:4b (v4) | tekkit-qwen:4b (v5) |
+|---|---|---|---|
+| Planner held-out (400; v3 for v5) | 64.0% | 98.8% | **99.5%** (398/400, 0 bad JSON, 252 ms) |
+| Planner real game calls (150, CompanionLab) | | 88/150 (fixed judge) | **100.0%** (150/150, 0 bad JSON, 222 ms) |
+| Quest questions (300, phrasings held out) | 6.7% | 97.3% | **97.0%** (291/300, 167 ms) |
+| Chat orders, small talk, tricks (300) | 55.3% | 93.0% | **95.0%** (285/300, 147 ms) |
+| `tools/bot-model-eval.ps1 -V2` (25, never trained on) | 19/25 | 25/25 | **25/25** (158 ms) |
+
+Pre-built weights (`model-q4_k_m.gguf` split into two parts, `mmproj-f16.gguf`, `Modelfile.gguf`, LoRA adapter zip, `SHA256SUMS.txt`, and `install-tekkit-qwen.ps1`) are published on GitHub Releases:
+https://github.com/MrMcClean1/Minecraft-Tekkit-SMP-Pathtraced-With-Bots/releases/tag/model-tekkit-qwen-4b-v5
+
+**tekkit-qwen:4b (all-v4)** (planner 6000 + quests 4000 + chat 3000, 2 epochs, loss 0.056, 70 min), against
 qwen3.5:4b on the same held-out tests (new phrasings and new player lines, never trained on):
 
 | Test | qwen3.5:4b | tekkit-qwen:4b | on the GTX 1060 |
