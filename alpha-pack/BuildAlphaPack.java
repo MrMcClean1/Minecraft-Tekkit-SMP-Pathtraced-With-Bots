@@ -29,10 +29,10 @@ public class BuildAlphaPack {
 
     /** terrain.png tile (16 per row) to 1.12.2 block texture. */
     static final Object[] BLOCKS = {
-        1, "stone", 2, "dirt", 3, "grass_side", 4, "planks_oak", 5, "stone_slab_side", 6, "stone_slab_top", 7, "brick",
+        1, "stone", 1, "furnace_top", 2, "dirt", 3, "grass_side", 4, "planks_oak", 5, "stone_slab_side", 6, "stone_slab_top", 7, "brick",
         8, "tnt_side", 9, "tnt_top", 10, "tnt_bottom", 11, "web", 12, "flower_rose", 13, "flower_dandelion", 15, "sapling_oak",
         16, "cobblestone", 17, "bedrock", 18, "sand", 19, "gravel", 20, "log_oak", 21, "log_oak_top", 22, "iron_block",
-        23, "gold_block", 24, "diamond_block", 32, "gold_ore", 33, "iron_ore", 34, "coal_ore", 35, "bookshelf",
+        23, "gold_block", 24, "diamond_block", 28, "mushroom_red", 29, "mushroom_brown", 32, "gold_ore", 33, "iron_ore", 34, "coal_ore", 35, "bookshelf",
         36, "cobblestone_mossy", 37, "obsidian", 43, "crafting_table_top", 44, "furnace_front_off", 45, "furnace_side",
         48, "sponge", 49, "glass", 50, "diamond_ore", 51, "redstone_ore", 59, "crafting_table_side", 60, "crafting_table_front",
         61, "furnace_front_on", 64, "wool_colored_white", 65, "mob_spawner", 66, "snow", 67, "ice", 68, "grass_side_snowed",

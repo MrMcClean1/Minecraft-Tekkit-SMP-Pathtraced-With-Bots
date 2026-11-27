@@ -152,12 +152,12 @@ vec4 texel(Tri t, vec2 bary, vec3 wp) {
     }
     return tex;
 }
-// Leaves while gSolidLeaves (the bounce light, the effects' rays): Beta's solid leaf texture, the tile after
-// the see-through one (as Leaves: Fast meshes them), tinted the same way
+// Leaves while gSolidLeaves (the bounce light, the effects' rays): same leaf tile with transparent gaps filled dark
 bool solidLeafTri(Tri t) { return gSolidLeaves && !isMobKind(kindOf(t)) && (t.a.x & 4095u) == 18u; }
 vec4 solidLeafTexel(Tri t, vec2 bary) {
     vec2 uv = t.uv0 * (1.0 - bary.x - bary.y) + t.uv1 * bary.x + t.uv2 * bary.y;
-    vec4 tex = atlas((t.a.x >> 16) + 1u, uv);
+    vec4 tex = atlas(t.a.x >> 16, uv);
+    if (tex.a < 0.1) tex.rgb = vec3(0.22);
     if ((t.a.y & (1u << 24)) != 0u) tex.rgb *= vec3((t.a.y >> 16) & 255u, (t.a.y >> 8) & 255u, t.a.y & 255u) / 255.0;
     return vec4(tex.rgb, 1.0);
 }
