@@ -226,6 +226,11 @@ vec4 skinTexel(vec4 meta, float layer, vec3 f, vec3 ln) {
     return texelFetch(uSkins, ivec3(px, int(layer)), 0);
 }
 
+vec2 unpackQuadUv(float p) {
+    int k = int(p + 0.5);
+    return vec2(float(k & 2047), float(k >> 11)) * (1.0 / 1024.0);
+}
+
 bool traceEntitiesIn(vec3 o, vec3 d, int eFrom, int eTo, inout float maxT, out vec3 n, out vec3 albedo, out uint entHit) {
     bool any = false;
     entHit = 0u;
@@ -255,7 +260,7 @@ bool traceEntitiesIn(vec3 o, vec3 d, int eFrom, int eTo, inout float maxT, out v
             vec3 ln = vec3(0.0);
             if (bn == an.x) ln.x = -sign(ld.x); else if (bn == an.y) ln.y = -sign(ld.y); else ln.z = -sign(ld.z);
             vec4 a4 = entBox[k * 6 + 4];
-            if (a4.w < -1.5) {
+            if (a4.w < -1.5 && a4.w > -99.5) {
                 // tint overlay (hurt flash, creeper flash): same box as the part under it, so it only
                 // recolours a hit at the same distance (front face, or back face seen through a gap).
                 // Beta blends it on screen, in display colours, so mix there too.
@@ -264,7 +269,22 @@ bool traceEntitiesIn(vec3 o, vec3 d, int eFrom, int eTo, inout float maxT, out v
                 continue;
             }
             vec3 col = a4.xyz;
-            if (a4.w >= 0.0) {
+            if (a4.w <= -99.5) {
+                // Tessellator/TESR quad textured directly from uAtlas (-(100+tile)) or uSkins (-(70000+layer))
+                vec3 f = clamp((lo3 + ld * th + hs) / (2.0 * hs), 0.0, 1.0);
+                vec4 meta = entBox[k * 6 + 5];
+                vec2 quv = mix(mix(unpackQuadUv(meta.x), unpackQuadUv(meta.y), f.x),
+                               mix(unpackQuadUv(meta.w), unpackQuadUv(meta.z), f.x), f.y);
+                vec4 tex;
+                if (a4.w <= -69999.5) {
+                    int sl = int(-a4.w - 70000.0 + 0.5);
+                    tex = texelFetch(uSkins, ivec3(clamp(ivec2(floor(quv * 64.0)), ivec2(0), ivec2(63, 63)), sl), 0);
+                } else {
+                    tex = atlas(uint(-a4.w - 100.0 + 0.5), quv);
+                }
+                if (tex.a <= ALPHA_CUT) continue;
+                col = srgbToLinear(tex.rgb) * a4.xyz;
+            } else if (a4.w >= 0.0) {
                 vec3 f = clamp((lo3 + ld * th + hs) / (2.0 * hs), 0.0, 1.0); // where on the box, 0..1 per axis
                 vec4 tex = skinTexel(entBox[k * 6 + 5], a4.w, f, ln);
                 // bn < 0: the ray starts inside this box (light rays from a far face it hit), so its
@@ -313,8 +333,8 @@ Hit trace(vec3 o, vec3 d, float maxT, bool primary) {
     float t = 0.0;
     uint insideTranslucent = 0u;
     // Water swallows red light quickly and blue slowly, so the deeper the water, the bluer
-    // and darker what's under it (Beta gets a similar look by dropping light levels in water).
-    const vec3 WATER_ABSORB = vec3(0.55, 0.32, 0.10); // per block travelled
+    // and darker what's under it (clear shallow water, rich blue at depth).
+    const vec3 WATER_ABSORB = vec3(0.30, 0.13, 0.045); // per block travelled
     float waterEnter = -1.0;
     float firstClearT = 1e30; // where the ray first entered water/ice (for mobs in front of it, see the end)
 
@@ -491,12 +511,20 @@ Hit trace(vec3 o, vec3 d, float maxT, bool primary) {
                     if (translucent) {
                         if (insideTranslucent != liquidKind(id)) { // still and flowing water are one body of water
                             firstClearT = min(firstClearT, tHit);
-                            float a = clamp(tex.a, 0.35, 0.9);
-                            if ((id == 8u || id == 9u) && waterEnter < 0.0) waterEnter = tHit;
-                            if (primary && !h.water) {
-                                h.water = true; h.waterColor = albedo; h.waterN = n; h.waterAlpha = a; h.waterT = tHit;
+                            bool isWater = id == 8u || id == 9u;
+                            float surfA;
+                            if (isWater) {
+                                if (waterEnter < 0.0) waterEnter = tHit;
+                                h.transmit *= mix(vec3(1.0), min(albedo * 1.5, vec3(1.0)), 0.25);
+                                surfA = 0.24 + 0.10 * tex.a;
+                            } else {
+                                float a = clamp(tex.a, 0.35, 0.85);
+                                h.transmit *= mix(vec3(1.0), albedo * 1.4, a);
+                                surfA = a * 0.78;
                             }
-                            h.transmit *= mix(vec3(1.0), albedo * 1.4, a); // tint what's behind
+                            if (primary && !h.water) {
+                                h.water = true; h.waterColor = albedo; h.waterN = n; h.waterAlpha = surfA; h.waterT = tHit;
+                            }
                         }
                         insideTranslucent = liquidKind(id);
                     } else {

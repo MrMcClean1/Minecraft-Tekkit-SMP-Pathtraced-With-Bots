@@ -317,13 +317,40 @@ public final class BlockCapture {
             lo[axis] = near[2]; hi[axis] = f[2];
             int a0 = axis == 0 ? 1 : 0, a1 = axis == 2 ? 1 : 2;
             lo[a0] = f[3]; hi[a0] = f[5]; lo[a1] = f[4]; hi[a1] = f[6];
-            float[] box = {lo[0], lo[1], lo[2], hi[0], hi[1], hi[2], f[7], 0}; // [6]: the far face's tile, [7]: faces the model hasn't
+            float[] box = {lo[0], lo[1], lo[2], hi[0], hi[1], hi[2], uniformBoxTile(faces, lo, hi), 0}; // [6]: uniform tile if all faces of this box share one, else -1; [7]: missing faces
             box[7] = missingFaces(faces, lo, hi);
             boolean dup = false;
             for (float[] b : out) { boolean eq = true; for (int i = 0; i < 6; i++) if (Math.abs(b[i] - box[i]) > 1e-3f) eq = false; if (eq) { dup = true; break; } }
             if (!dup) out.add(box);
         }
         return out;
+    }
+
+    /** If a single atlas tile covers >= 70% of this box's faces, return that tile; otherwise -1 (use per-side block tiles). */
+    private static int uniformBoxTile(List<float[]> faces, float[] lo, float[] hi) {
+        java.util.HashMap<Integer, Float> byTile = new java.util.HashMap<>();
+        float total = 0f;
+        for (int side = 0; side < 6; side++) {
+            int axis = side < 2 ? 1 : side < 4 ? 2 : 0, dir = (side & 1) == 0 ? -1 : 1;
+            float plane = dir < 0 ? lo[axis] : hi[axis];
+            int a0 = axis == 0 ? 1 : 0, a1 = axis == 2 ? 1 : 2;
+            float area = Math.max(1e-6f, (hi[a0] - lo[a0]) * (hi[a1] - lo[a1]));
+            for (float[] g : faces) {
+                if ((int) g[0] != axis || (int) g[1] != dir || Math.abs(g[2] - plane) > 1e-3f) continue;
+                float w = Math.min(hi[a0], g[5]) - Math.max(lo[a0], g[3]), h = Math.min(hi[a1], g[6]) - Math.max(lo[a1], g[4]);
+                if (w <= 0 || h <= 0 || w * h < area * 0.25f) continue;
+                int tl = (int) g[7];
+                if (tl < 0) continue;
+                float a = w * h;
+                byTile.merge(tl, a, Float::sum);
+                total += a;
+            }
+        }
+        if (total <= 0f) return -1;
+        int best = -1; float bestArea = 0f;
+        for (java.util.Map.Entry<Integer, Float> e : byTile.entrySet())
+            if (e.getValue() > bestArea) { best = e.getKey(); bestArea = e.getValue(); }
+        return bestArea >= total * 0.7f ? best : -1;
     }
 
     /**
