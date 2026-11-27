@@ -53,6 +53,19 @@ In game: `/bot model use tekkit-qwen:4b`, or `S:model=tekkit-qwen:4b` in `tekkit
 | qwen3.5:4b | 256/400 (64.0%) | worst: going home at night 5/37, to bed 1/6, raids 3/10 (eval-base.md) |
 | tekkit-qwen:4b-planner (planner-v2: 6000 examples, 2 epochs, rank 16, loss 0.050, 37 min on an RTX 5070 Ti) | 396/400 (99.0%) | home 36/37, bed 6/6, rest 62/62, food 55/55, raid 10/10; 263 ms median against 283 |
 
+**tekkit-qwen:4b** (all-v4: planner 6000 + quests 4000 + chat 3000, 2 epochs, loss 0.056, 70 min), against
+qwen3.5:4b on the same held-out tests (new phrasings and new player lines, never trained on):
+
+| Test | qwen3.5:4b | tekkit-qwen:4b | on the GTX 1060 |
+|---|---|---|---|
+| Planner (400) | 64.0% | 98.8% | 98/100, 1,668 ms |
+| Quest questions (300, every quest, phrasings held out) | 6.7% | 97.3% | |
+| Chat orders, small talk, tricks (300) | 55.3% | 93.0% | 92.7%, 985 ms |
+| tools/bot-model-eval.ps1 -V2 (25, never trained on) | 19/25 | 25/25 | |
+
+Most chat misses left are `bring` where the test wanted `get` ("we need 8 sticks, go get them"). On the GTX 1060:
+100% on the GPU, 3.2 GB, 4,300 of 6,144 MiB on the card in all.
+
 On the GTX 1060 6 GB server (Ollama 0.40.18, first 100 test cases, through an SSH tunnel): qwen3.5:4b 65/100 in
 1,820 ms median, tekkit-qwen:4b-planner 99/100 in 1,694 ms, 100% on the GPU, 3.2 GB (4,267 of 6,144 MiB used on the
 card in all). Same files, same Ollama version as here: copy `model-q4_k_m.gguf`, `mmproj-f16.gguf` and
