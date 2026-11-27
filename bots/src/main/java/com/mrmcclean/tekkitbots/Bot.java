@@ -620,6 +620,14 @@ public final class Bot {
     }
 
     /** The nearest thing that means harm: a hostile mob coming for it or a friend, or a player it may fight. */
+    private final Map<UUID, Long> unreachableThreats = new HashMap<>();
+
+    public void missedCombatPath(Entity target) {
+        long now = entity.world.getTotalWorldTime();
+        unreachableThreats.values().removeIf(until -> until <= now);
+        unreachableThreats.put(target.getUniqueID(), now + 20 * 30);
+    }
+
     private Entity threat() {
         World w = entity.world;
         Entity best = null;
@@ -644,6 +652,8 @@ public final class Bot {
             } else if (e instanceof EntityPlayer && e != entity) {
                 hostile = attackedBy(e.getUniqueID()) && Protection.canBotAttack(this, e) && d < 100;
             }
+            if (hostile && unreachableThreats.getOrDefault(e.getUniqueID(), 0L) > w.getTotalWorldTime()
+                    && !(d <= 2.6 * 2.6 && canSee(e)) && !(e instanceof EntityCreeper)) continue;
             if (hostile && d < bd && Protection.canBotAttack(this, e)) { bd = d; best = e; }
         }
         return best;

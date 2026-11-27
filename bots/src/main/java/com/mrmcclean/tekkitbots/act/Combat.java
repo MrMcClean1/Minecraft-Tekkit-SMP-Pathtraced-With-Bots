@@ -39,7 +39,10 @@ public final class Combat {
             }
             if (d > 2.6) {
                 Navigator.Status s = b.nav.moveToEntity(target, 1.8, false);
-                if (s == Navigator.Status.FAILED && age > 100) return fail("can't get to it");
+                if (s == Navigator.Status.FAILED && age > 100) {
+                    b.missedCombatPath(target);
+                    return fail("can't get to it");
+                }
                 if (target instanceof EntitySkeleton && d < 8) b.keys.strafe = (age / 20) % 2 == 0 ? 0.5f : -0.5f; // don't be an easy target
                 return Status.RUNNING;
             }
