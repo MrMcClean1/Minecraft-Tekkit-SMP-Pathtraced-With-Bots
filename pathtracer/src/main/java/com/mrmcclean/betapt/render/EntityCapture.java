@@ -796,26 +796,34 @@ public final class EntityCapture {
         double[] frame = {(p[3] - p[0]) / el, (p[4] - p[1]) / el, (p[5] - p[2]) / el, 0, (p[9] - p[0]) / fl, (p[10] - p[1]) / fl, (p[11] - p[2]) / fl, 0, nx, ny, nz, 0, p[0], p[1], p[2], 1};
         double[] m = mul(mv, frame);
         // texel by texel, runs of the same colour as one box; a busy texture (a block's face) merges near colours,
-        // and one too busy even then keeps the single average-coloured box
+        // and dense opaque faces keep a reduced texture instead of losing their pattern.
         int tol = 8;
         for (; tol <= 64; tol *= 2) if (runs(px, gx, gy, tx0, tx1, ty0, ty1, tol) <= 72) break;
-        if (tol > 64) return false;
+        int cell = 1;
+        if (tol > 64) {
+            // Transported block items often have noisy opaque textures (stone, ore, planks).
+            // Keep at most 8 x 8 patches per face without filling transparent holes.
+            for (int y = ty0; y < ty1; y++) for (int x = tx0; x < tx1; x++)
+                if ((px[(gy + y) * BlockPalette.ATLAS_W + gx + x] >>> 24) < 255) return false;
+            cell = Math.max(2, (Math.max(tx1 - tx0, ty1 - ty0) + 7) / 8);
+        }
         int boxes0 = boxCount;
-        for (int y = ty0; y < ty1; y++) {
+        for (int y = ty0; y < ty1; y += cell) {
+            int y2 = Math.min(y + cell, ty1);
             int x = tx0;
             while (x < tx1) {
                 int c = px[(gy + y) * BlockPalette.ATLAS_W + gx + x];
                 if ((c >>> 24) < 128) { x++; continue; }
                 // a run of solid texels close in colour
-                int x2 = x + 1;
-                while (x2 < tx1) { int d = px[(gy + y) * BlockPalette.ATLAS_W + gx + x2]; if ((d >>> 24) < 128 || near(c, d) > tol) break; x2++; }
+                int x2 = Math.min(x + cell, tx1);
+                while (cell == 1 && x2 < tx1) { int d = px[(gy + y) * BlockPalette.ATLAS_W + gx + x2]; if ((d >>> 24) < 128 || near(c, d) > tol) break; x2++; }
                 double lr = 0, lg = 0, lb = 0;
-                for (int k = x; k < x2; k++) { int d = px[(gy + y) * BlockPalette.ATLAS_W + gx + k]; lr += Math.pow((d >> 16 & 255) / 255.0, 2.2); lg += Math.pow((d >> 8 & 255) / 255.0, 2.2); lb += Math.pow((d & 255) / 255.0, 2.2); }
-                int n = x2 - x;
+                for (int row = y; row < y2; row++) for (int k = x; k < x2; k++) { int d = px[(gy + row) * BlockPalette.ATLAS_W + gx + k]; lr += Math.pow((d >> 16 & 255) / 255.0, 2.2); lg += Math.pow((d >> 8 & 255) / 255.0, 2.2); lb += Math.pow((d & 255) / 255.0, 2.2); }
+                int n = (x2 - x) * (y2 - y);
                 // the run's texel rectangle -> (s, t) on the quad
                 double sMin = 1e9, sMax = -1e9, tMin = 1e9, tMax = -1e9;
                 for (int k = 0; k < 4; k++) {
-                    double du = ((k & 1) == 0 ? x : x2) - u0, dv = ((k & 2) == 0 ? y : y + 1) - v0;
+                    double du = ((k & 1) == 0 ? x : x2) - u0, dv = ((k & 2) == 0 ? y : y2) - v0;
                     double s = (du * bv - dv * bu) / det, tt = (au * dv - av * du) / det;
                     sMin = Math.min(sMin, s); sMax = Math.max(sMax, s); tMin = Math.min(tMin, tt); tMax = Math.max(tMax, tt);
                 }
