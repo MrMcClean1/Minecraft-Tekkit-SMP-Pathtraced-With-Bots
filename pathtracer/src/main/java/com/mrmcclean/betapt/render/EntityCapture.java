@@ -562,7 +562,7 @@ public final class EntityCapture {
         int h = GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_HEIGHT);
         // any size: Beta maps a model's texture coordinates onto the whole texture, so a bigger one (an HD pack, the
         // Aether's whale) is the same layout scaled up, and copySkin scales it back down to a layer
-        boolean skinShaped = w > 0 && h > 0 && w <= 1024 && h <= 1024 && h * 2 >= w;
+        boolean skinShaped = w > 0 && h > 0 && w <= 1024 && h <= 1024 && h * 4 >= w;
         if (skinShaped && freeLayers.isEmpty() && skinCount >= skinCap - 1) {
             // all taken: reuse the layer unused longest, if it hasn't been drawn for a second or so
             int old = -1;
@@ -742,7 +742,7 @@ public final class EntityCapture {
         return mv;
     }
 
-    /** One captured quad as a thin box in the colour of the bound texture where it's drawn. */
+    /** One captured quad as a thin textured box (atlas or custom skin layer), falling back to a flat box if needed. */
     private static void emitQuad(double[] mv, float[] p) {
         int tex = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
         if (skipped(tex)) return;
@@ -759,17 +759,57 @@ public final class EntityCapture {
         if (Math.max(worldE, worldF) < 0.03) return; // text, sparks: too small to matter
         float[] c = atlas ? atlasColour(p[12], p[13]) : regionColour(tex, p[14], p[15], p[16], p[17]);
         if (c == null || c[3] < 0.1) return; // all see-through there
-        boolean itemSized = Math.max(worldE, worldF) < 0.6; // a held item's face, not a machine's side
-        if (atlas && (c[3] < 0.97 || itemEntity || itemSized) && cutout(mv, p, el, fl, nx / nl, ny / nl, nz / nl, colLen(mv, nx / nl, ny / nl, nz / nl), cr0, cg0, cb0, ca0)) { quadBoxes++; return; }
         double nWorld = colLen(mv, nx / nl, ny / nl, nz / nl);
         double t = (1 / 64.0) / Math.max(1e-6, nWorld);
         // the box's own frame: x along the first edge, y along the second, z across, from the first corner
         double[] frame = {ex / el, ey / el, ez / el, 0, fx / fl, fy / fl, fz / fl, 0, nx / nl, ny / nl, nz / nl, 0, p[0], p[1], p[2], 1};
         double[] m = mul(mv, frame);
-        addFlatBox(m, 0, 0, -t / 2, el, fl, t / 2,
-                Math.pow(Math.min(1, p[18] * cr0), 2.2) * c[0], Math.pow(Math.min(1, p[19] * cg0), 2.2) * c[1], Math.pow(Math.min(1, p[20] * cb0), 2.2) * c[2],
-                Math.min(1, p[21] * ca0 * c[3]));
+        double tintR = Math.pow(Math.min(1, p[18] * cr0), 2.2), tintG = Math.pow(Math.min(1, p[19] * cg0), 2.2), tintB = Math.pow(Math.min(1, p[20] * cb0), 2.2);
+        double alpha = Math.min(1, p[21] * ca0 * c[3]);
+        if (atlas) {
+            int tile = Atlas.tileAtUV(p[12], p[13]);
+            float[] r = Atlas.tileUv(tile);
+            if (tile >= 0 && r != null && r[2] > r[0] && r[3] > r[1]) {
+                double[] q = new double[4];
+                boolean ok = true;
+                for (int k = 0; k < 4; k++) {
+                    double lu = (p[22 + k * 2] - r[0]) / (r[2] - r[0]);
+                    double lv = (p[23 + k * 2] - r[1]) / (r[3] - r[1]);
+                    if (lu < -0.1 || lu > 1.1 || lv < -0.1 || lv > 1.1) { ok = false; break; }
+                    q[k] = packQuadUv(lu, lv);
+                }
+                if (ok) {
+                    addTexturedQuadBox(m, 0, 0, -t / 2, el, fl, t / 2, tintR, tintG, tintB, alpha, -(100 + tile), q[0], q[1], q[2], q[3]);
+                    quadBoxes++;
+                    return;
+                }
+            }
+        } else {
+            int sl = skinLayerOfBoundTexture();
+            if (sl >= 0) {
+                double vScale = (double) skinRows[sl] / SKIN_H;
+                double[] q = new double[4];
+                boolean ok = true;
+                for (int k = 0; k < 4; k++) {
+                    double lu = p[22 + k * 2], lv = p[23 + k * 2];
+                    if (lu < -0.1 || lu > 1.1 || lv < -0.1 || lv > 1.1) { ok = false; break; }
+                    q[k] = packQuadUv(lu, lv * vScale);
+                }
+                if (ok) {
+                    addTexturedQuadBox(m, 0, 0, -t / 2, el, fl, t / 2, tintR, tintG, tintB, alpha, -(70000 + sl), q[0], q[1], q[2], q[3]);
+                    quadBoxes++;
+                    return;
+                }
+            }
+        }
+        addFlatBox(m, 0, 0, -t / 2, el, fl, t / 2, tintR * c[0], tintG * c[1], tintB * c[2], alpha);
         quadBoxes++;
+    }
+
+    private static double packQuadUv(double u, double v) {
+        int iu = Math.max(0, Math.min(1024, (int) Math.round(u * 1024.0)));
+        int iv = Math.max(0, Math.min(1024, (int) Math.round(v * 1024.0)));
+        return iu + iv * 2048;
     }
 
     /**
@@ -901,6 +941,13 @@ public final class EntityCapture {
 
     /** A box in one flat colour (linear), already in its own units given the modelview-style matrix m. */
     private static void addFlatBox(double[] m, double x0, double y0, double z0, double x1, double y1, double z1, double r, double g, double b, double alpha) {
+        addTexturedQuadBox(m, x0, y0, z0, x1, y1, z1, r, g, b, alpha, -1, 0, 0, 1, 0);
+    }
+
+    /** A thin quad box with either a flat colour (layerCode == -1) or packed 4-corner UVs on uAtlas / uSkins. */
+    private static void addTexturedQuadBox(double[] m, double x0, double y0, double z0, double x1, double y1, double z1,
+                                           double r, double g, double b, double alpha, double layerCode,
+                                           double m0, double m1, double m2, double m3) {
         double[] a = new double[9];
         for (int row = 0; row < 3; row++) for (int c = 0; c < 3; c++) {
             double s = 0;
@@ -920,7 +967,7 @@ public final class EntityCapture {
         if (inv == null) return;
         boxes[boxCount++] = new double[]{wx, wy, wz, inv[0], inv[1], inv[2], inv[3], inv[4], inv[5], inv[6], inv[7], inv[8],
                 Math.abs(x1 - x0) * 0.5, Math.abs(y1 - y0) * 0.5, Math.abs(z1 - z0) * 0.5, r, g, b,
-                -1, 0, 0, 1, 0, alpha};
+                layerCode, m0, m1, m2, m3, alpha};
         entCount[entityCount]++;
     }
 

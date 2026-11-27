@@ -11,7 +11,7 @@ package com.mrmcclean.betapt.vk;
  * as x + y * 256 + z * 65536. A box with layer -2 is a hurt/creeper flash laid over the box just like it.
  */
 final class MobMesher {
-    static final int KIND_MOB = 2;
+    static final int KIND_MOB = 2, KIND_MOB_ATLAS = 4;
     final ChunkMesher.Group g;
     /**
      * The mob mesh is rebuilt every frame something moves: one group kept for the whole game, so its arrays stay at
@@ -45,7 +45,7 @@ final class MobMesher {
             int o = i * 24;
             firstQuad[i] = -1;
             float layer = b[o + 19];
-            if (layer < -1.5f) { // flash overlay: colour every matching box's triangles
+            if (layer < -1.5f && layer > -99.5f) { // flash overlay: colour every matching box's triangles
                 // (a spider is drawn twice, body then glowing eyes, so the same box can appear more than once)
                 int over = srgb8(b[o + 16], b[o + 17], b[o + 18]) | Math.round(clamp(b[o + 15]) * 255) << 24;
                 for (int j = i - 1; j >= Math.max(0, i - 64); j--) {
@@ -59,6 +59,42 @@ final class MobMesher {
             float hx = b[o + 3], hy = b[o + 7], hz = b[o + 11];
             float[] r0 = {b[o + 4], b[o + 5], b[o + 6]}, r1 = {b[o + 8], b[o + 9], b[o + 10]}, r2 = {b[o + 12], b[o + 13], b[o + 14]};
             double[] a = invert(r0, r1, r2); // local -> world axes
+            int tint = srgb8(b[o + 16], b[o + 17], b[o + 18]);
+            int mob = Float.floatToIntBits(ent != null && i < ent.length ? ent[i] + 1 : 0);
+            if (layer <= -99.5f) {
+                // Tessellator/TESR quad textured directly from uAtlas (-(100+tile)) or uSkins (-(70000+layer))
+                boolean isSkin = layer <= -69999.5f;
+                int idVal = isSkin ? Math.round(-layer) - 70000 + 1 : 0;
+                int tileVal = isSkin ? 0 : Math.round(-layer) - 100;
+                int kindVal = isSkin ? KIND_MOB : KIND_MOB_ATLAS;
+                float uvScale = isSkin ? 64f : 1f;
+                float[][] quv = new float[4][2];
+                for (int k = 0; k < 4; k++) {
+                    int pk = Math.round(b[o + 20 + k]);
+                    quv[k][0] = (pk & 2047) * (uvScale / 1024f);
+                    quv[k][1] = (pk >>> 11) * (uvScale / 1024f);
+                }
+                // Emit only the two broad quad faces (-z and +z); skip the microscopic 1/64 edges
+                for (int f = 2; f <= 3; f++) {
+                    float[] ln = LN[f];
+                    for (int c = 0; c < 4; c++) {
+                        int fx = CORNER[f][c][0], fy = CORNER[f][c][1], fz = CORNER[f][c][2];
+                        float lx = (fx * 2 - 1) * hx, ly = (fy * 2 - 1) * hy, lz = (fz * 2 - 1) * hz;
+                        p[c][0] = cx + (float) (a[0] * lx + a[1] * ly + a[2] * lz);
+                        p[c][1] = cy + (float) (a[3] * lx + a[4] * ly + a[5] * lz);
+                        p[c][2] = cz + (float) (a[6] * lx + a[7] * ly + a[8] * lz);
+                        int qi = fx == 0 ? (fy == 0 ? 0 : 3) : (fy == 0 ? 1 : 2);
+                        uv[c][0] = quv[qi][0]; uv[c][1] = quv[qi][1];
+                    }
+                    float nx = r0[0] * ln[0] + r1[0] * ln[1] + r2[0] * ln[2];
+                    float ny = r0[1] * ln[0] + r1[1] * ln[1] + r2[1] * ln[2];
+                    float nz = r0[2] * ln[0] + r1[2] * ln[1] + r2[2] * ln[2];
+                    float len = (float) Math.sqrt(nx * nx + ny * ny + nz * nz) + 1e-12f;
+                    g.quad(p, uv, idVal, tileVal, kindVal, tint, nx / len, ny / len, nz / len);
+                    for (int t = 0; t < 2; t++) g.tri[((g.quads - 1) * 2 + t) * ChunkMesher.INTS_PER_TRI + 10] = mob;
+                }
+                continue;
+            }
             boolean mir = b[o + 22] < 0; // the mirror slot: the row scale, negative for a mirrored part
             float vScale = Math.abs(b[o + 22]);
             boolean both = vScale > 8; // a texture of another width (a double chest): u and v both scaled
@@ -66,7 +102,6 @@ final class MobMesher {
             int packed = Math.round(b[o + 23]);
             float dx = packed & 255, dy = (packed >> 8) & 255, dz = packed >> 16, u0 = b[o + 20], v0 = b[o + 21];
             int skin = layer >= 0 ? Math.round(layer) + 1 : 0;
-            int tint = srgb8(b[o + 16], b[o + 17], b[o + 18]);
             firstQuad[i] = g.quads;
             for (int f = 0; f < 6; f++) {
                 float[] ln = LN[f];
@@ -94,7 +129,6 @@ final class MobMesher {
                 float nz = r0[2] * ln[0] + r1[2] * ln[1] + r2[2] * ln[2];
                 float len = (float) Math.sqrt(nx * nx + ny * ny + nz * nz) + 1e-12f;
                 g.quad(p, uv, skin, 0, KIND_MOB, tint, nx / len, ny / len, nz / len);
-                int mob = Float.floatToIntBits(ent != null && i < ent.length ? ent[i] + 1 : 0);
                 for (int t = 0; t < 2; t++) g.tri[((g.quads - 1) * 2 + t) * ChunkMesher.INTS_PER_TRI + 10] = mob;
             }
         }

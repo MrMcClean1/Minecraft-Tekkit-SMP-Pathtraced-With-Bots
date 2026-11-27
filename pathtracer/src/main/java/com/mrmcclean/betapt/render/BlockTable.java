@@ -211,12 +211,13 @@ public final class BlockTable {
                         if (render == EnumBlockRenderType.ENTITYBLOCK_ANIMATED) BER_IDS.add(id);
                         shape = SKIP; skipped++;
                     } else {
-                        BlockCapture.Result cap = model != null && render == EnumBlockRenderType.MODEL ? BlockCapture.capture(ext, model) : null;
+                        boolean hasTe = false;
+                        try { hasTe = b.hasTileEntity(st); } catch (Throwable ignored) {}
+                        boolean cclTe = hasTe && model != null && model.getClass().getName().startsWith("codechicken.");
+                        BlockCapture.Result cap = model != null && render == EnumBlockRenderType.MODEL && !cclTe ? BlockCapture.capture(ext, model) : null;
                         if (DEBUG_CAPTURE && meta == 0) BlockCapture.log(id, meta, st, cap);
                         net.minecraft.util.math.AxisAlignedBB bb = null;
                         try { bb = st.getBoundingBox(lone, BlockPos.ORIGIN); } catch (Throwable ignored) {}
-                        boolean hasTe = false;
-                        try { hasTe = b.hasTileEntity(st); } catch (Throwable ignored) {}
                         // a model that needs its tile entity (Forge Multipart, ProjectRed, Chisels & Bits, machines that
                         // keep their facing there): traced block by block from the world (resolve), this row is the fallback
                         boolean missing = particle == 0 || (cap != null && hasMissing(cap));
@@ -340,9 +341,16 @@ public final class BlockTable {
                 java.util.List<Part> ps = new java.util.ArrayList<>();
                 float[] fm = cap.frame; // a turned model: boxes in its own frame, not clamped to the block, turned back by m
                 for (float[] box : cap.boxes()) {
-                    Part q = fm != null ? new Part(box[0], box[1], box[2], box[3], box[4], box[5], IF_ALWAYS, -1, fm, false)
-                            : new Part(clamp01(box[0]), clamp01(box[1]), clamp01(box[2]), clamp01(box[3]), clamp01(box[4]), clamp01(box[5]), IF_ALWAYS, -1);
-                    if (box.length > 7) q.skip = (int) box[7];
+                    int bTile = box.length > 6 ? (int) box[6] : -1;
+                    int skip = box.length > 7 ? (int) box[7] : 0;
+                    if (bTile >= 0) {
+                        boolean differs = false;
+                        for (int s = 0; s < 6; s++) if (((skip >> s) & 1) == 0 && (tex[s] & 0xFFFF) != bTile) { differs = true; break; }
+                        if (!differs) bTile = -1;
+                    }
+                    Part q = fm != null ? new Part(box[0], box[1], box[2], box[3], box[4], box[5], IF_ALWAYS, bTile, fm, false)
+                            : new Part(clamp01(box[0]), clamp01(box[1]), clamp01(box[2]), clamp01(box[3]), clamp01(box[4]), clamp01(box[5]), IF_ALWAYS, bTile);
+                    q.skip = skip;
                     ps.add(q);
                 }
                 boolean thin = false;

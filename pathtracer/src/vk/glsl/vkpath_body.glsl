@@ -69,7 +69,8 @@ layout(set = 0, binding = 15) uniform sampler2D uAtlasN;     // M9: LabPBR norma
 #define uDof          P.dof.xy  // photo mode depth of field (radius 0: off)
 #define uCamInWater   P.ifx.w   // 1 while the camera is under water
 const uint MASK_SOLID = 1u, MASK_CLEAR = 2u, MASK_MOBS = 4u;
-const uint KIND_CROSS = 1u, KIND_MOB = 2u, KIND_FACE2 = 3u; // FACE2: one square between two touching see-through blocks
+const uint KIND_CROSS = 1u, KIND_MOB = 2u, KIND_FACE2 = 3u, KIND_MOB_ATLAS = 4u; // FACE2: one square between two touching see-through blocks; MOB_ATLAS: entity/TESR quad textured from uAtlas
+bool isMobKind(uint k) { return k == KIND_MOB || k == KIND_MOB_ATLAS; }
 
 const float PI = 3.14159265;
 #define BLOCKLUM_DECL layout(set = 0, binding = 16, std430) readonly buffer BlockLum { uint blockLum[]; };
@@ -131,9 +132,17 @@ vec4 mobTexel(Tri t, vec2 uv, out vec3 linearColour) {
 
 vec4 texel(Tri t, vec2 bary, vec3 wp) {
     vec2 uv = t.uv0 * (1.0 - bary.x - bary.y) + t.uv1 * bary.x + t.uv2 * bary.y;
+    uint k = kindOf(t);
     // Waving plants (Effects): wp is the hit point (camera block at the origin), nudged into the block hit
-    if (kindOf(t) != KIND_MOB) uv += swayUV(t.a.x & 4095u, ivec3(floor(wp)) + uCamBlock, fract(wp.y));
-    if (kindOf(t) == KIND_MOB) { vec3 c; vec4 m = mobTexel(t, uv, c); return vec4(pow(c, vec3(1.0 / 2.2)), m.a); }
+    if (!isMobKind(k)) uv += swayUV(t.a.x & 4095u, ivec3(floor(wp)) + uCamBlock, fract(wp.y));
+    if (k == KIND_MOB) { vec3 c; vec4 m = mobTexel(t, uv, c); return vec4(pow(c, vec3(1.0 / 2.2)), m.a); }
+    if (k == KIND_MOB_ATLAS) {
+        vec4 tex = atlas((t.a.x >> 16), uv);
+        vec3 srgb = tex.rgb * unpackSrgb(t.a.y);
+        float oa = float(t.a.w >> 24) / 255.0;
+        if (oa > 0.0) srgb = mix(srgb, unpackSrgb(t.a.w), oa);
+        return vec4(srgb, tex.a);
+    }
     vec4 tex = atlas((t.a.x >> 16), uv);
     if ((t.a.y & (1u << 24)) != 0u) tex.rgb *= vec3((t.a.y >> 16) & 255u, (t.a.y >> 8) & 255u, t.a.y & 255u) / 255.0;
     // Fancy grass: a grass side (ChunkMesher sets bit 25 and the biome's colour) gets Beta's grass edge in that colour
@@ -145,7 +154,7 @@ vec4 texel(Tri t, vec2 bary, vec3 wp) {
 }
 // Leaves while gSolidLeaves (the bounce light, the effects' rays): Beta's solid leaf texture, the tile after
 // the see-through one (as Leaves: Fast meshes them), tinted the same way
-bool solidLeafTri(Tri t) { return gSolidLeaves && kindOf(t) != KIND_MOB && (t.a.x & 4095u) == 18u; }
+bool solidLeafTri(Tri t) { return gSolidLeaves && !isMobKind(kindOf(t)) && (t.a.x & 4095u) == 18u; }
 vec4 solidLeafTexel(Tri t, vec2 bary) {
     vec2 uv = t.uv0 * (1.0 - bary.x - bary.y) + t.uv1 * bary.x + t.uv2 * bary.y;
     vec4 tex = atlas((t.a.x >> 16) + 1u, uv);
@@ -156,11 +165,11 @@ vec4 solidLeafTexel(Tri t, vec2 bary) {
 // A see-through face counts only where the ray goes into its block through it, like the OpenGL grid walk,
 // which only looks at a cell's entry side (two leaf blocks touching share one face, not two).
 // Mobs: Beta draws every face of a box, so a far face shows through see-through pixels (chicken legs).
-bool counts(Tri t, vec3 d) { uint k = kindOf(t); return k == KIND_CROSS || k == KIND_MOB || k == KIND_FACE2 || dot(d, unpackNormal(t.a.z)) < 0.0; }
+bool counts(Tri t, vec3 d) { uint k = kindOf(t); return k == KIND_CROSS || isMobKind(k) || k == KIND_FACE2 || dot(d, unpackNormal(t.a.z)) < 0.0; }
 // a two-sided square faces whichever way the ray came from
-vec3 faceNormal(Tri t, vec3 d) { vec3 n = unpackNormal(t.a.z); return kindOf(t) == KIND_FACE2 && dot(d, n) > 0.0 ? -n : n; }
+vec3 faceNormal(Tri t, vec3 d) { vec3 n = unpackNormal(t.a.z); uint k = kindOf(t); return (k == KIND_FACE2 || k == KIND_MOB_ATLAS) && dot(d, n) > 0.0 ? -n : n; }
 
-const vec3 WATER_ABSORB = vec3(0.55, 0.32, 0.10); // per block travelled, as pathtrace.comp
+const vec3 WATER_ABSORB = vec3(0.30, 0.13, 0.045); // per block travelled, clear shallow water, deep blue at depth
 
 Hit trace(vec3 o, vec3 d, float maxT, bool anyHit, bool primary) {
     Hit h;
@@ -176,7 +185,7 @@ Hit trace(vec3 o, vec3 d, float maxT, bool anyHit, bool primary) {
                           rayQueryGetIntersectionPrimitiveIndexEXT(q, false));
             if (!counts(t, d)) continue;
             if (solidLeafTri(t) || texel(t, rayQueryGetIntersectionBarycentricsEXT(q, false), o + d * (rayQueryGetIntersectionTEXT(q, false) + 1e-3)).a > ALPHA_CUT) rayQueryConfirmIntersectionEXT(q);
-            else if (primary && (t.a.x & 4095u) == 20u && kindOf(t) != KIND_MOB) {
+            else if (primary && (t.a.x & 4095u) == 20u && !isMobKind(kindOf(t))) {
                 // M9: a clear glass pixel: the ray goes on, but remember the nearest one (it reflects a little)
                 float tc = rayQueryGetIntersectionTEXT(q, false);
                 if (tc < h.glassT) { h.glass = true; h.glassT = tc; h.glassN = faceNormal(t, d); }
@@ -193,9 +202,10 @@ Hit trace(vec3 o, vec3 d, float maxT, bool anyHit, bool primary) {
                                        : texel(t, rayQueryGetIntersectionBarycentricsEXT(q, true), o + d * (h.t + 1e-3));
             h.n = faceNormal(t, d);
             h.albedo = srgbToLinear(tex.rgb);
-            h.id = kindOf(t) == KIND_MOB ? 0u : t.a.x & 4095u;
-            h.ent = kindOf(t) == KIND_MOB ? uint(t.pad.x + 0.5) : 0u;
-            if (kindOf(t) != KIND_MOB) {
+            bool mob = isMobKind(kindOf(t));
+            h.id = mob ? 0u : t.a.x & 4095u;
+            h.ent = mob ? uint(t.pad.x + 0.5) : 0u;
+            if (!mob) {
                 vec2 bc = rayQueryGetIntersectionBarycentricsEXT(q, true);
                 h.tile = (t.a.x >> 16);
                 h.uv = t.uv0 * (1.0 - bc.x - bc.y) + t.uv1 * bc.x + t.uv2 * bc.y;
@@ -218,7 +228,7 @@ Hit trace(vec3 o, vec3 d, float maxT, bool anyHit, bool primary) {
             if (rayQueryGetIntersectionTypeEXT(qh, false) != gl_RayQueryCandidateIntersectionTriangleEXT) continue;
             Tri t = triAt(rayQueryGetIntersectionInstanceCustomIndexEXT(qh, false), rayQueryGetIntersectionGeometryIndexEXT(qh, false),
                           rayQueryGetIntersectionPrimitiveIndexEXT(qh, false));
-            if (kindOf(t) != KIND_MOB || uint(t.pad.x + 0.5) != uint(uHandEnt) || !counts(t, d)) continue;
+            if (!isMobKind(kindOf(t)) || uint(t.pad.x + 0.5) != uint(uHandEnt) || !counts(t, d)) continue;
             if (texel(t, rayQueryGetIntersectionBarycentricsEXT(qh, false), o + d * (rayQueryGetIntersectionTEXT(qh, false) + 1e-3)).a > ALPHA_CUT)
                 rayQueryConfirmIntersectionEXT(qh);
         }
@@ -249,10 +259,17 @@ Hit trace(vec3 o, vec3 d, float maxT, bool anyHit, bool primary) {
         if (dot(d, unpackNormal(t.a.z)) < 0.0) {             // going in
             vec4 tex = texel(t, rayQueryGetIntersectionBarycentricsEXT(q, false), o + d * (tc + 1e-3));
             vec3 alb = srgbToLinear(tex.rgb);
-            float a = clamp(tex.a, 0.35, 0.9);
-            h.transmit *= mix(vec3(1.0), alb * 1.4, a);
-            if (isWater) { enterSum += tc; enters++; }
-            if (primary && (!h.water || tc < h.waterT)) { h.water = true; h.waterColor = alb; h.waterN = unpackNormal(t.a.z); h.waterAlpha = a; h.waterT = tc; }
+            float surfA;
+            if (isWater) {
+                if (enters == exits) h.transmit *= mix(vec3(1.0), min(alb * 1.5, vec3(1.0)), 0.25);
+                surfA = 0.24 + 0.10 * tex.a;
+                enterSum += tc; enters++;
+            } else {
+                float a = clamp(tex.a, 0.35, 0.85);
+                h.transmit *= mix(vec3(1.0), alb * 1.4, a);
+                surfA = a * 0.78;
+            }
+            if (primary && (!h.water || tc < h.waterT)) { h.water = true; h.waterColor = alb; h.waterN = unpackNormal(t.a.z); h.waterAlpha = surfA; h.waterT = tc; }
         } else if (isWater) {                                  // coming out
             exitSum += tc; exits++;
         }
