@@ -94,7 +94,12 @@ def judge(st, keys):
     # only what the prompt shows: a good sword in the bag line (worn armour isn't in it, and it lists 8 things at most)
     armed = st["weapon"] in ("Diamond Sword", "Iron Sword") and food >= 3 and health >= 16
     recent_fail = recently[0] if recently and "failed" in recently[0] else ""
-    doing_failed = bool(st["last_problem"]) or bool(recent_fail and recent_fail.split(":")[0] in doing)
+    lp = st["last_problem"]
+    lp_while = lp.split(" while ", 1)[1] if " while " in lp else ""
+    # real logs keep the previous failure in last_problem even after the bot moved on to a new task
+    lp_matches_doing = bool(lp_while and (lp_while in doing or doing in lp_while))
+    doing_failed = lp_matches_doing or bool(recent_fail and recent_fail.split(":")[0] in doing)
+    shelter_failed = "building blocks" in lp or any(x.startswith("building a shelter") and "failed" in x for x in recently)
     useful_doing = doing not in IDLE and not doing_failed and not (doing.startswith("exploring") and quest)
     res = {}
 
@@ -103,8 +108,8 @@ def judge(st, keys):
 
     if health <= 8 and ("rest" in num or "home" in num or "bed" in num):
         choose("rest" if "rest" in num else ("home" if "home" in num else "bed"), ("rest", "home", "bed"), "low health, heal first")
-    elif exposed and ("home" in num or "bed" in num or "shelter" in num):
-        choose("home" if "home" in num else ("bed" if "bed" in num else "shelter"), ("home", "bed", "shelter", "rest"), "night and out in the open")
+    elif exposed and ("home" in num or "bed" in num or ("shelter" in num and not shelter_failed)):
+        choose("home" if "home" in num else ("bed" if "bed" in num else "shelter"), ("home", "bed", "shelter", "rest") if not shelter_failed else ("home", "bed", "rest"), "night and out in the open")
     elif mobs >= 3 and health < 16 and ("rest" in num or "home" in num):
         choose("rest" if "rest" in num else "home", ("rest", "home"), "too many mobs while hurt")
     elif food == 0 and "food" in num:
@@ -123,7 +128,7 @@ def judge(st, keys):
         choose("quest", ("job",), "next step on the quest")
     elif "job" in num:
         choose("job", ("quest",), "the team needs its job done")
-    elif "shelter" in num and not night:
+    elif "shelter" in num and not night and not shelter_failed:
         choose("shelter", ("explore",), "nowhere to live yet")
     elif "food" in num:
         choose("food", ("explore",), "stock up on food")
@@ -179,7 +184,13 @@ def example(r, test=False):
                            "fighting Zombie: failed (can't get to it)",
                            "going to 120 64 -40: failed (couldn't get to 120 64 -40 (off the path))"])
         recently.append(failed)
-        if r.random() < 0.5: last_problem = "No progress for a minute at BlockPos{x=" + str(r.randint(-300, 300)) + ", y=" + str(r.randint(10, 80)) + ", z=" + str(r.randint(-300, 300)) + "} while " + doing
+        p_lp = r.random()
+        if p_lp < 0.35:
+            last_problem = "No progress for a minute at BlockPos{x=" + str(r.randint(-300, 300)) + ", y=" + str(r.randint(10, 80)) + ", z=" + str(r.randint(-300, 300)) + "} while " + doing
+        elif p_lp < 0.65:
+            # real game leaves the previous task's failure in lastProblem while the bot moves on to another task
+            last_problem = r.choice(["ran out of building blocks", "gave up looking for Spruce Wood", "I keep failing to hunt for Raw Beef",
+                                     "No progress for a minute at BlockPos{x=" + str(r.randint(-300, 300)) + ", y=" + str(r.randint(10, 80)) + ", z=" + str(r.randint(-300, 300)) + "} while getting 6 Steak: exploring"])
     for _ in range(r.randint(0, 2)): recently.append(r.choice(DOING) + ": done")
 
     # the prompt, as ModelPlanner.situation writes it

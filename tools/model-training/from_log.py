@@ -37,9 +37,10 @@ def parse(user):
     st = dict(health=int(g(r"Health (\d+)/20", 20)), food=int(g(r"food items (\d+)", 0)), night=" Night. " in sit,
               underground="Underground, " in sit, has_home=" blocks from home." in sit, home_dist=int(g(r"(\d+) blocks from home", 0)),
               mobs=int(g(r"(\d+) visible hostile mobs", 0)), doing=doing, last_problem=g(r"Last problem: (.*?)\.(?:\n|$)", "") or "",
-              recently=[x for x in recently.split("; ") if x], quest=g(r'work on the quest "([^"]+)"', None) if "quest" in keys else None,
-              weapon=weapon, armour=armour, mate=g(r"go help (\S+)", None))
+              recently=[x for x in recently.split("; ") if x], quest=None,
+              weapon=weapon, armour=armour, mate=None)
     if "quest" in keys: st["quest"] = re.search(r'work on the quest "([^"]+)"', opts).group(1) if re.search(r'work on the quest "([^"]+)"', opts) else None
+    if "help" in keys: st["mate"] = re.search(r"go help (\S+)", opts).group(1) if re.search(r"go help (\S+)", opts) else None
     return st, keys
 
 
