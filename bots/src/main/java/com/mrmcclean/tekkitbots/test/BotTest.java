@@ -870,7 +870,8 @@ public final class BotTest {
     static void gcGive(String id, int n) {
         String[] q = id.split(":");
         net.minecraft.item.Item it = net.minecraftforge.fml.common.registry.ForgeRegistries.ITEMS.getValue(new net.minecraft.util.ResourceLocation(q[0], q[1]));
-        if (it != null) for (int k = 0; k < n; k++) a.body.add(new ItemStack(it, 1, Integer.parseInt(q[2])));
+        if (it != null) for (int k = 0; k < n; k++)
+            if (!a.body.add(new ItemStack(it, 1, Integer.parseInt(q[2])))) TekkitBots.LOG.info("BOTTEST note: no room in {}'s bag for {}", a.name, id);
     }
 
     /** Any of the dungeon schematics in the test bot's bag. */
@@ -1134,7 +1135,7 @@ public final class BotTest {
             return loot > lootBefore;
         }, 20 * 60 * 16, () -> "stages " + com.mrmcclean.tekkitbots.act.Dungeons.lastStages + "; at " + a.entity.getPosition() + "; " + a.status() + "; " + a.lastProblem);
         step("...and back to the Overworld with the same rocket (the flight acted out again)", () -> { BotConfig.bossMode = bossWas == null ? BotConfig.bossMode : bossWas; if (moonDim != Integer.MIN_VALUE) { gcGive("galacticraftcore:bucket_fuel:0", 2); a.setTask(new Travel(0, "test"), 95); } },
-                () -> moonDim == Integer.MIN_VALUE || a.entity != null && a.dim() == 0, 20 * 60 * 3, () -> "in " + Dimensions.displayName(a.dim()) + "; flight " + com.mrmcclean.tekkitbots.travel.RocketFlight.lastStages + "; " + a.status() + "; " + a.lastProblem);
+                () -> moonDim == Integer.MIN_VALUE || a.entity != null && a.dim() == 0 && a.entity.onGround && a.entity.getRidingEntity() == null, 20 * 60 * 3, () -> "in " + Dimensions.displayName(a.dim()) + "; flight " + com.mrmcclean.tekkitbots.travel.RocketFlight.lastStages + "; " + a.status() + "; " + a.lastProblem);
         check("the Tier 2 and Tier 3 rockets have a way now (their schematics from the Moon's and Mars's dungeons)", () -> modWay("galacticraftplanets:rocket_t2:0") && modWay("galacticraftplanets:rocket_t3:0"),
                 () -> "Tier 2: " + modWhy("galacticraftplanets:rocket_t2:0") + "; Tier 3: " + modWhy("galacticraftplanets:rocket_t3:0"));
         for (int tier = 2; tier <= 3; tier++) {
@@ -1146,6 +1147,9 @@ public final class BotTest {
                     if (com.mrmcclean.tekkitbots.travel.Rockets.tier(id) == t && (t != 3 || Dimensions.name(id).contains("asteroid"))) gcDim = id; // Tier 3: the asteroids (Venus is too hot for padding alone)
                 if (gcDim == Integer.MIN_VALUE) return;
                 com.mrmcclean.tekkitbots.travel.RocketFlight.lastArrived = Integer.MIN_VALUE;
+                // a bag of its own for each trip: raid loot and the last trip's leftovers could leave no room for this
+                // one's kit (handed over last: the thermal padding), and the bot then went off to find it
+                a.entity.inventory.mainInventory.clear();
                 gcGive(t == 2 ? "galacticraftplanets:rocket_t2:0" : "galacticraftplanets:rocket_t3:0", 1);
                 gcGive("galacticraftcore:bucket_fuel:0", 3);
                 gcGive("galacticraftcore:oxygen_mask:0", 1); gcGive("galacticraftcore:oxygen_gear:0", 1); gcGive("galacticraftcore:oxygen_tank_heavy_full:0", 2);
@@ -1156,7 +1160,8 @@ public final class BotTest {
                     () -> gcDim == Integer.MIN_VALUE ? "no such place in this pack" : "in " + Dimensions.displayName(a.dim()) + "; flight " + com.mrmcclean.tekkitbots.travel.RocketFlight.lastStages
                             + (com.mrmcclean.tekkitbots.travel.RocketFlight.lastFallback == null ? "" : " (fell back: " + com.mrmcclean.tekkitbots.travel.RocketFlight.lastFallback + ")") + "; " + a.status() + "; " + a.lastProblem);
             step("...and home again", () -> { if (gcDim != Integer.MIN_VALUE) { gcGive("galacticraftcore:landing_pad:0", 9); gcGive("galacticraftcore:bucket_fuel:0", 2); a.setTask(new Travel(0, "test"), 95); } },
-                    () -> gcDim == Integer.MIN_VALUE || a.entity != null && a.dim() == 0, 20 * 60 * 4, () -> "in " + Dimensions.displayName(a.dim()) + "; " + a.status() + "; " + a.lastProblem);
+                    // down on the ground, not just over the Overworld: the next trip mustn't start while it's still coming down
+                    () -> gcDim == Integer.MIN_VALUE || a.entity != null && a.dim() == 0 && a.entity.onGround && a.entity.getRidingEntity() == null, 20 * 60 * 4, () -> "in " + Dimensions.displayName(a.dim()) + "; " + a.status() + "; " + a.lastProblem);
         }
         step("", () -> clear(a), () -> true, 1, null);
     }

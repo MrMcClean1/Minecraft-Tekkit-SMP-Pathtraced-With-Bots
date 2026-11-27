@@ -77,7 +77,7 @@ public final class Dungeons {
 
     /** The raid: find the dungeon here, the boss, the key, the chest. */
     public static final class Raid extends Task {
-        int step, looks, waited;
+        int step, looks, waited, toChest;
         boolean fighting;
         BlockPos chest, near, spawner;
         String phase = "looking for the dungeon";
@@ -96,6 +96,14 @@ public final class Dungeons {
                         if (++looks > 12) return fail("no dungeon anywhere around here on " + Dimensions.displayName(b.dim()));
                         // where Galacticraft put this place's nearest dungeon (its own reckoning, as its dungeon finder points): walk over, then look
                         BlockPos d = located(b);
+                        BlockPos room = d == null ? null : generatedBossRoom(b, d);
+                        if (room != null) {
+                            double horizontal = room.distanceSq(b.entity.posX, room.getY(), b.entity.posZ);
+                            BlockPos destination = horizontal > 24 * 24
+                                    ? b.entity.world.getTopSolidOrLiquidBlock(new BlockPos(room.getX(), 0, room.getZ())) : room;
+                            phase = "approaching the generated boss room at " + room;
+                            return start(new Basic.GoTo(destination, 3, true, 20 * 60 * 2));
+                        }
                         if (d != null && b.entity.getDistanceSq(d) > 40 * 40) {
                             phase = "heading for the dungeon at " + d.getX() + " " + d.getZ() + " (" + (int) Math.sqrt(b.entity.getDistanceSq(d)) + " blocks)";
                             if (looks == 1) stage("the dungeon is at " + d.getX() + " " + d.getZ() + ", " + (int) Math.sqrt(b.entity.getDistanceSq(d)) + " blocks away");
@@ -169,7 +177,12 @@ public final class Dungeons {
                     return Status.RUNNING;
                 }
                 case 4: { // unlock the chest with the key and take everything in it
-                    if (b.entity.getDistanceSq(chest) > 3.5 * 3.5) { b.nav.moveNear(chest, true); phase = "going to the treasure chest"; return Status.RUNNING; }
+                    // within reach is the navigator's call (eyes to the chest's centre): a feet-distance check alone could
+                    // stay unmet while the navigator kept saying "arrived", and the bot stood beside the chest for good
+                    if (b.entity.getDistanceSq(chest) > 3.5 * 3.5 && b.nav.moveNear(chest, true) != com.mrmcclean.tekkitbots.nav.Navigator.Status.ARRIVED) {
+                        if (++toChest > 20 * 60 * 3) return fail("couldn't get to the treasure chest");
+                        phase = "going to the treasure chest"; return Status.RUNNING;
+                    }
                     TileEntity te = b.entity.world.getTileEntity(chest);
                     if (!(te instanceof IInventory)) return fail("the treasure chest is gone");
                     try {
@@ -233,6 +246,23 @@ public final class Dungeons {
             }
             return best;
         } catch (Throwable t) { return null; }
+    }
+
+    /** The seed points to the entrance chunk. The generated boss room may be more than six chunks away. */
+    static BlockPos generatedBossRoom(Bot b, BlockPos entrance) {
+        net.minecraft.world.gen.structure.MapGenStructureData data =
+                (net.minecraft.world.gen.structure.MapGenStructureData) b.entity.world.getPerWorldStorage().getOrLoadData(
+                        net.minecraft.world.gen.structure.MapGenStructureData.class, "GC_Dungeon");
+        if (data == null) return null;
+        String key = net.minecraft.world.gen.structure.MapGenStructureData.formatChunkCoords(entrance.getX() >> 4, entrance.getZ() >> 4);
+        net.minecraft.nbt.NBTTagList rooms = data.getTagCompound().getCompoundTag(key).getTagList("Children", 10);
+        for (int i = 0; i < rooms.tagCount(); i++) {
+            net.minecraft.nbt.NBTTagCompound room = rooms.getCompoundTagAt(i);
+            int[] box = room.getIntArray("BB");
+            if (room.getString("id").endsWith("BossRoom") && box.length == 6)
+                return new BlockPos((box[0] + box[3]) / 2, box[1] + 1, (box[2] + box[5]) / 2);
+        }
+        return null;
     }
 
     /** The nearest tile entity of this kind (its class name has it) in the loaded chunks within r chunks, or null. */

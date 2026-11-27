@@ -43,6 +43,15 @@ public final class Combat {
                     b.missedCombatPath(target);
                     return fail("can't get to it");
                 }
+                if (s == Navigator.Status.ARRIVED) {
+                    // next to its block but not in swing range (a step lower, or across a corner): the navigator counts
+                    // that as there and stands still, so walk straight at it, and swing once it's in a player's reach
+                    b.body.lookAt(target);
+                    b.keys.forward = 1f;
+                    if (b.entity.collidedHorizontally && b.entity.onGround) b.keys.jump = true;
+                    if (d <= 3.0 && b.body.attackReady()) b.body.attack(target);
+                    return Status.RUNNING;
+                }
                 if (target instanceof EntitySkeleton && d < 8) b.keys.strafe = (age / 20) % 2 == 0 ? 0.5f : -0.5f; // don't be an easy target
                 return Status.RUNNING;
             }

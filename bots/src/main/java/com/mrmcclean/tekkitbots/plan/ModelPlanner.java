@@ -30,7 +30,7 @@ public final class ModelPlanner {
     static final String SYSTEM = "You decide what a Minecraft bot does next. You get its situation and a numbered list of options. "
             // staying alive spelled out: without it Gemma 4 12B kept exploring at 5 health at night (tools/bot-model-eval.ps1)
             + "Staying alive comes first: with low health, at night far from home, near hostile mobs or with no food, pick the option that fixes that "
-            + "(heal, go home, get food). Then help a teammate, then advance its quest or job. If a job just failed, choose useful work that avoids the same obstacle. "
+            + "(heal, go home, get food). Well underground counts as sheltered at night: no need to go home through the dark. Then help a teammate, then advance its quest or job. If a job just failed, choose useful work that avoids the same obstacle. "
             + "Answer with JSON only: {\"pick\": <option number>, \"why\": <a few words>, \"move\": \"careful\"|\"normal\"|\"fast\", \"say\": <one short line in the bot's voice, or empty>}.";
 
     /** What the model picked, kept until it's done or a few minutes pass. */
@@ -97,6 +97,9 @@ public final class ModelPlanner {
         s.append("In ").append(com.mrmcclean.tekkitbots.travel.Dimensions.displayName(b.dim())).append(". ");
         BlockPos home = b.home();
         if (home != null) s.append((int) Math.sqrt(home.distanceSq(b.body.feet()))).append(" blocks from home. ");
+        BlockPos f = b.body.feet();
+        int below = b.surfaceY(f.getX(), f.getZ()) - f.getY();
+        if (below > 6 && !b.entity.world.canSeeSky(f.up())) s.append("Underground, ").append(below).append(" blocks below the surface. ");
         if (b.visualUntil >= b.entity.world.getTotalWorldTime()) s.append("Recent bot-eye image: ").append(b.visualObservation).append(". ");
         int mobs = 0;
         for (EntityLivingBase e : b.entity.world.getEntitiesWithinAABB(EntityLivingBase.class, b.entity.getEntityBoundingBox().grow(16), x -> x instanceof IMob && com.mrmcclean.tekkitbots.CompanionSenses.visible(b, x, 16))) mobs++;
@@ -123,6 +126,16 @@ public final class ModelPlanner {
         if (b.home() != null && b.home().distanceSq(b.body.feet()) > 24 * 24) o.add(new Option("go home", () -> new Basic.GoTo(b.home(), 3)));
         if (b.home() == null) o.add(new Option("build a shelter to live in", Home.BuildShelter::new));
         o.add(new Option("explore for new places and resources", () -> new Explore(96)));
+        // on the Moon or Mars without this place's dungeon schematics: the raid (a boss fight) is a choice of its own
+        // (not again straight after a raid failed: the logs had one retried two thousand times)
+        boolean raidFailed = false;
+        for (int i = 0; i < Math.min(6, b.outcomes.size()); i++) raidFailed |= b.outcomes.get(i).startsWith("raiding a dungeon") && b.outcomes.get(i).contains("failed");
+        if (!raidFailed && com.mrmcclean.tekkitbots.travel.Rockets.isRocketDim(b.dim()))
+            for (net.minecraft.item.ItemStack l : Dungeons.lootItems())
+                if (Dungeons.placeFor(l) == b.dim() && b.body.count(x -> x.isItemEqual(l)) == 0) {
+                    o.add(new Option("raid this place's dungeon for its rocket schematics (a boss fight: only well armed and fed)", Dungeons.Raid::new));
+                    break;
+                }
         if (b.entity.getHealth() < 14) o.add(new Option("rest somewhere safe and heal", () -> b.home() != null ? new Basic.GoTo(b.home(), 2) : new Basic.Wait(20 * 30, "resting to heal")));
         if (!b.entity.world.isDaytime() && b.memory.place("bed", b.dim()) != null) o.add(new Option("go to bed", Home.Sleep::new));
         // a teammate in trouble
