@@ -122,9 +122,10 @@ public final class Dungeons {
                 }
                 case 2: { // the boss: it comes out when a player is in its room; fight it until it's down (gear and helpers as for any boss)
                     EntityLivingBase boss = Boss.near(b, 40);
-                    if (boss == null && spawner != null && !bossDefeated(b, spawner) && waited++ < 20 * 60 * 3) {
+                    if (boss == null && spawner != null && !bossDefeated(b, spawner) && key(b, tierOf(chest == null ? null : b.entity.world.getTileEntity(chest))) == null) {
                         // the boss comes out when someone walks into its room: wait in the middle 30 s, then out and back in again
-                        int round = waited % (20 * 45);
+                        if (waited > 20 * 60 * 8) return fail("boss room did not produce a defeated boss or key");
+                        int round = waited++ % (20 * 45);
                         if (round < 20 * 30) {
                             if (b.entity.getDistanceSq(spawner) > 3 * 3) b.nav.moveTo(spawner.up(), 2.5, true);
                             phase = "waiting in the boss's room";
@@ -158,8 +159,10 @@ public final class Dungeons {
                             return Status.RUNNING;
                         }
                         if (b.entity.getDistanceSq(k) > 2.5 * 2.5) { b.nav.moveToEntity(k, 1.5, true); phase = "getting the key"; return Status.RUNNING; }
-                        b.body.add(k.getItem().copy());
-                        k.setDead();
+                        ItemStack remaining = k.getItem().copy();
+                        b.body.add(remaining);
+                        if (remaining.isEmpty()) k.setDead();
+                        else { k.setItem(remaining); return fail("no inventory space for the dungeon key"); }
                     }
                     stage("has the key");
                     step = 4;
@@ -184,7 +187,13 @@ public final class Dungeons {
                     for (int i = 0; i < inv.getSizeInventory(); i++) {
                         ItemStack s = inv.getStackInSlot(i);
                         if (s.isEmpty()) continue;
-                        if (b.body.add(s.copy())) { took.add(s.getCount() + " " + s.getDisplayName()); inv.setInventorySlotContents(i, ItemStack.EMPTY); }
+                        ItemStack remaining = s.copy();
+                        b.body.add(remaining);
+                        int count = s.getCount() - remaining.getCount();
+                        if (count > 0) {
+                            took.add(count + " " + s.getDisplayName());
+                            inv.setInventorySlotContents(i, remaining);
+                        }
                     }
                     stage("opened the chest: " + (took.isEmpty() ? "nothing in it" : String.join(", ", took)));
                     TekkitBots.LOG.info("{} raided the dungeon on {}: {}", b.name, Dimensions.displayName(b.dim()), took);

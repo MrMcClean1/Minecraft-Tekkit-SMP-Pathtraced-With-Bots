@@ -109,9 +109,15 @@ public final class Rockets {
                 {6, thermal.and(s -> s.getMetadata() == 0)}, {7, thermal.and(s -> s.getMetadata() == 1)}, {8, thermal.and(s -> s.getMetadata() == 2)}, {9, thermal.and(s -> s.getMetadata() == 3)}};
         for (Object[] w : wear) {
             int slot = (Integer) w[0];
-            if (!g.getStackInSlot(slot).isEmpty()) continue;
+            ItemStack worn = g.getStackInSlot(slot);
+            boolean emptyTank = (slot == 2 || slot == 3) && !worn.isEmpty() && worn.isItemStackDamageable()
+                    && worn.getItemDamage() >= worn.getMaxDamage();
+            if (!worn.isEmpty() && !emptyTank) continue;
             @SuppressWarnings("unchecked") List<ItemStack> got = b.body.takeStacks((Predicate<ItemStack>) w[1], 1);
-            if (!got.isEmpty()) g.setInventorySlotContents(slot, got.get(0));
+            if (!got.isEmpty()) {
+                g.setInventorySlotContents(slot, got.get(0));
+                if (!worn.isEmpty() && !b.body.add(worn)) b.body.drop(worn);
+            }
         }
     }
 

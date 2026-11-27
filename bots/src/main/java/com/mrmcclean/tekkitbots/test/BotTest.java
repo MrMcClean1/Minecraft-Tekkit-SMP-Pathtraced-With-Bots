@@ -885,7 +885,12 @@ public final class BotTest {
             net.minecraft.world.World w = bot.entity.world;
             BlockPos c = w.getTopSolidOrLiquidBlock(bot.body.feet().add(12, 0, 0));
             gcDungeonPos = c;
-            for (int x = -6; x <= 6; x++) for (int z = -6; z <= 6; z++) for (int y = 0; y <= 6; y++) w.setBlockToAir(c.add(x, y, z));
+            // The skeleton throws players. A generated boss room has a floor, walls and a ceiling.
+            for (int x = -6; x <= 6; x++) for (int z = -6; z <= 6; z++) for (int y = -1; y <= 6; y++) {
+                boolean doorway = x == -6 && Math.abs(z) <= 1 && y >= 0 && y <= 2;
+                boolean shell = y == -1 || y == 6 || Math.abs(x) == 6 || Math.abs(z) == 6;
+                w.setBlockState(c.add(x, y, z), (shell && !doorway ? Blocks.STONE : Blocks.AIR).getDefaultState(), 2);
+            }
             net.minecraft.block.Block sp = net.minecraftforge.fml.common.registry.ForgeRegistries.BLOCKS.getValue(new net.minecraft.util.ResourceLocation(spawnerId));
             net.minecraft.block.Block ch = net.minecraftforge.fml.common.registry.ForgeRegistries.BLOCKS.getValue(new net.minecraft.util.ResourceLocation(chestId));
             if (sp == null || ch == null) return "";
