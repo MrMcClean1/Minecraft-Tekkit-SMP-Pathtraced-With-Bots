@@ -288,7 +288,7 @@ public final class TownJobs {
             if (age > 20 * 300) return fail("the path took too long");
             while (i < cells.size()) {
                 // the ground block of this square, read once (after it's dug out the hole is still the spot, not the dirt below)
-                if (cur == null) cur = w.getTopSolidOrLiquidBlock(cells.get(i)).down();
+                if (cur == null) cur = Town.groundPos(w, cells.get(i)).down();
                 BlockPos top = cur;
                 Block bl = w.getBlockState(top).getBlock();
                 boolean hole = w.isAirBlock(top);
@@ -363,7 +363,7 @@ public final class TownJobs {
             if (to == null) {
                 int rows = Math.max(1, (t.plots.size() + 1) / 2);
                 int z = t.center.getZ() + 8 - b.rand.nextInt(rows * 10 + 12);
-                to = b.entity.world.getTopSolidOrLiquidBlock(new BlockPos(t.center.getX() + b.rand.nextInt(9) - 4, 0, z));
+                to = Town.groundPos(b.entity.world, new BlockPos(t.center.getX() + b.rand.nextInt(9) - 4, 0, z));
             }
             Navigator.Status s = b.nav.moveTo(to, 2, false);
             if (s != Navigator.Status.MOVING) { to = null; legs++; }

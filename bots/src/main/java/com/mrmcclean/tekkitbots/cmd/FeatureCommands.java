@@ -64,7 +64,7 @@ final class FeatureCommands {
                 for (int i = 2; i < a.length; i++) { Bot b = BotManager.INSTANCE.byName(a[i]); if (b == null) throw new CommandException("No bot called " + a[i]); who.add(b); }
                 if (who.isEmpty()) for (Bot b : BotManager.INSTANCE.all()) if (b.entity != null && b.dim() == p.dimension) who.add(b);
                 if (who.isEmpty()) throw new CommandException("No bots here to found a town with.");
-                t.found(p.world, p.world.getTopSolidOrLiquidBlock(new BlockPos(p)), who);
+                t.found(p.world, new BlockPos(p), who);
                 CommandBot.msg(s, t.summary(p.world));
                 return;
             }
