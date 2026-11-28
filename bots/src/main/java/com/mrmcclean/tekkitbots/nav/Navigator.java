@@ -87,6 +87,7 @@ public final class Navigator {
         }
         BlockPos feet = body.feet();
         watch();
+        if (spinAbort) { spinAbort = false; backOff = 0; target = null; path = null; search = null; return Status.FAILED; }
         if (arrived(feet, t, r) && p.onGround | p.isInWater()) { bot.keys.clear(); target = null; return Status.ARRIVED; }
         if (path == null) {
             bot.keys.clear();
@@ -297,16 +298,17 @@ public final class Navigator {
             return Status.MOVING;
         }
 
-        // steer at the next point's centre
-        steer(cx, cz, h < 0.6);
+        // steer at the next point's centre (pure vertical swim/climb steps stop pushing forward once centred)
         boolean up = next.getY() > feet.getY();
+        boolean sameXZ = next.getX() == feet.getX() && next.getZ() == feet.getZ();
+        if (!(sameXZ && h < 0.35)) steer(cx, cz, !(p.isInWater() && up) && h < 0.6);
         if ((up && h < 1.6) || (p.collidedHorizontally && p.onGround)) bot.keys.jump = true;
         if (p.isInWater() && (next.getY() >= feet.getY() || p.getAir() < 150)) bot.keys.jump = true; // swim up
         if (move == Path.Move.CLIMB && next.getY() > feet.getY()) { bot.keys.jump = true; bot.keys.forward = 0.3f; }
 
         // arrived at this point?
         double dy = p.posY - next.getY();
-        if (h < 0.35 && dy > -0.5 && dy < 1.0 || feet.equals(next) && h < 0.6 || passed(next, move, h)) {
+        if (h < 0.35 && dy > -0.5 && dy < 1.0 || feet.equals(next) && h < 0.6 || (move == Path.Move.SWIM && h < 0.6 && Math.abs(dy) < 0.8) || passed(next, move, h)) {
             index++;
             stuckTicks = 0;
             lastDist = Double.MAX_VALUE;
@@ -340,13 +342,22 @@ public final class Navigator {
     }
 
     // odd movement, counted for the tests (and logged): turning on the spot, or a long time in the air
-    private float lastYaw; private double turned, spunX, spunZ; private int airTicks, watchTicks;
+    private float lastYaw; private double turned, spunX, spunZ; private int airTicks, watchTicks, spinStreaks; private boolean spinAbort;
     private void watch() {
         EntityPlayerMP p = bot.entity;
         turned += Math.abs(MathHelper.wrapDegrees(p.rotationYaw - lastYaw)); lastYaw = p.rotationYaw;
         if (++watchTicks % 40 == 0) {
             double moved = Math.sqrt((p.posX - spunX) * (p.posX - spunX) + (p.posZ - spunZ) * (p.posZ - spunZ));
-            if (turned > 540 && moved < 2) { Region.spins++; com.mrmcclean.tekkitbots.TekkitBots.LOG.info("{} odd move: spinning, turned {} degrees in 2 s and moved {} at {}", bot.name, (int) turned, String.format("%.1f", moved), p.getPosition()); }
+            if (turned > 540 && moved < 2) {
+                Region.spins++;
+                com.mrmcclean.tekkitbots.TekkitBots.LOG.info("{} odd move: spinning, turned {} degrees in 2 s and moved {} at {}", bot.name, (int) turned, String.format("%.1f", moved), p.getPosition());
+                if (++spinStreaks >= 2) {
+                    spinStreaks = 0;
+                    lastFailure = "spinning";
+                    if (++repaths > 8) spinAbort = true;
+                    else { backOff = 10; backStrafe = (bot.rand.nextBoolean() ? 1 : -1) * 0.8f; stuckTicks = 0; lastDist = Double.MAX_VALUE; }
+                }
+            } else spinStreaks = 0;
             turned = 0; spunX = p.posX; spunZ = p.posZ;
         }
         airTicks = p.onGround || p.isInWater() || p.isInLava() || p.isOnLadder() ? 0 : airTicks + 1;
@@ -375,7 +386,7 @@ public final class Navigator {
         p.rotationYaw = yaw; p.rotationYawHead = yaw;
         p.rotationPitch = 0;
         float off = Math.abs(MathHelper.wrapDegrees(want - yaw));
-        bot.keys.forward = hd < dead ? (p.isInWater() ? 0.6f : 0.3f) : off > 75 ? (hd > 1.5 ? 0 : 0.3f) : slow || off > 35 ? 0.5f : 1f;
+        bot.keys.forward = hd < dead ? 0.2f : off > 75 ? (hd > 1.5 ? 0 : 0.3f) : slow || off > 35 ? 0.5f : 1f;
     }
 
     /** The first block that has to go before this step can be taken, or null. */
