@@ -165,7 +165,8 @@ public final class Pathfinder {
             boolean feetClear = Terrain.passable(w, n), headClear = Terrain.passable(w, n.up());
             if (feetClear && headClear) {
                 if (Terrain.floor(w, n.down()) || Terrain.water(Terrain.state(w, n)) || Terrain.ladder(w, n)) {
-                    if (!Terrain.dangerous(Terrain.state(w, n.down()))) add(cur, n, Terrain.water(Terrain.state(w, n)) ? SWIM : WALK, Path.Move.WALK);
+                    boolean nw = Terrain.water(Terrain.state(w, n));
+                    if (!Terrain.dangerous(Terrain.state(w, n.down()))) add(cur, n, nw ? (inWater ? SWIM * 1.4 : SWIM * 2.5) : WALK, Path.Move.WALK);
                 } else {
                     // a drop: the first floor below within 3 (any depth into water)
                     int depth = 0;

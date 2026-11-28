@@ -322,7 +322,7 @@ public final class Navigator {
         if (p.isInWater() && (next.getY() >= feet.getY() || p.getAir() < 150)) {
             bot.keys.jump = true; // swim up
             // help climb out of water onto a 1-block riverbank when pressed against the shore edge
-            if (up && p.collidedHorizontally && p.motionY < 0.25) p.motionY = 0.30;
+            if (up && p.collidedHorizontally && p.motionY < 0.30) p.motionY = 0.36;
         }
         if (move == Path.Move.CLIMB && next.getY() > feet.getY()) { bot.keys.jump = true; bot.keys.forward = 0.3f; }
 
