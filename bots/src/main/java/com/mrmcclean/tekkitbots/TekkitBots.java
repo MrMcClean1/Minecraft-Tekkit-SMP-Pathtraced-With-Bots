@@ -185,6 +185,22 @@ public class TekkitBots {
     @SubscribeEvent
     public void onSmelted(PlayerEvent.ItemSmeltedEvent e) { QuestBook.smelted(e.player, e.smelting); }
 
+    @SubscribeEvent(priority = net.minecraftforge.fml.common.eventhandler.EventPriority.HIGHEST)
+    public void onBreakBefore(BlockEvent.BreakEvent e) {
+        if (e.isCanceled() || e.getWorld().isRemote || BotConfig.timber || !(e.getPlayer() instanceof EntityPlayerMP)) return;
+        if (BotManager.INSTANCE.isBot(e.getPlayer()) && com.mrmcclean.tekkitbots.act.BotTimber.isLog(e.getWorld(), e.getPos(), e.getState())) {
+            e.getPlayer().setSneaking(true); // tells TreeCapitator (sneakAction=disable) to skip this bot
+        }
+    }
+
+    @SubscribeEvent(priority = net.minecraftforge.fml.common.eventhandler.EventPriority.LOW)
+    public void onBreak(BlockEvent.BreakEvent e) {
+        if (e.isCanceled() || e.getWorld().isRemote || !(e.getPlayer() instanceof EntityPlayerMP)) return;
+        Bot b = BotManager.INSTANCE.botOf((EntityPlayerMP) e.getPlayer());
+        if (b == null) return;
+        com.mrmcclean.tekkitbots.act.BotTimber.afterBreak(b, e.getWorld(), e.getPos(), e.getState());
+    }
+
     @SubscribeEvent
     public void onPlaced(BlockEvent.PlaceEvent e) {
         if (e.isCanceled() || e.getPlayer() == null) return;

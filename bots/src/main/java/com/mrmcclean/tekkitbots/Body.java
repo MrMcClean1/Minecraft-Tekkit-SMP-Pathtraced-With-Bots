@@ -232,6 +232,9 @@ public final class Body {
         EnumFacing face = faceToward(pos);
         resetDigging();
         com.mrmcclean.tekkitbots.faction.Rollback.get().record(bot, world(), pos);
+        // if bot timber is disabled, sneak during log breaks so TreeCapitator skips this bot
+        boolean suppressTimber = !BotConfig.timber && com.mrmcclean.tekkitbots.act.BotTimber.isLog(world(), pos, s);
+        if (suppressTimber) p().setSneaking(true);
         p().interactionManager.onBlockClicked(pos, face);
         if (!world().isAirBlock(pos)) p().interactionManager.blockRemoving(pos); // "stop digging": the server finishes it when it's time
         p().swingArm(EnumHand.MAIN_HAND);

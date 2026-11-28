@@ -101,6 +101,14 @@ public class CommandBot extends CommandBase {
                 msg(s, "Names over the bots: " + (BotConfig.nametags ? "on" : "off") + ".");
                 return;
             }
+            case "timber": {
+                if (a.length > 1 && (a[1].equalsIgnoreCase("on") || a[1].equalsIgnoreCase("off"))) {
+                    if (!admin(server, s)) throw new CommandException("Only an admin can switch that.");
+                    BotConfig.setFeature("timber", a[1].equalsIgnoreCase("on"));
+                }
+                msg(s, "Bot timber (verified trees): " + (BotConfig.timber ? "on" : "off") + " (/bot timber on|off).");
+                return;
+            }
             case "guide": {
                 if (a.length > 1 && (a[1].equalsIgnoreCase("on") || a[1].equalsIgnoreCase("off"))) {
                     if (!admin(server, s)) throw new CommandException("Only an admin can switch that.");
