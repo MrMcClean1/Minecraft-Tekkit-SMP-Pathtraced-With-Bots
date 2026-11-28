@@ -330,7 +330,7 @@ public final class Chat {
             for (Bot o : BotManager.INSTANCE.all()) if (o.entity != null && o.dim() == from.dimension) members.add(o);
             if (members.isEmpty()) { v.say("There aren't any bots here to found a town with."); return; }
             com.mrmcclean.tekkitbots.town.Town tw = com.mrmcclean.tekkitbots.town.Town.get();
-            tw.found(from.world, from.world.getTopSolidOrLiquidBlock(new BlockPos(from)), members);
+            tw.found(from.world, new BlockPos(from), members);
             v.say(tw.summary(from.world)); return;
         }
         if (has(t, "stop the town", "stop town", "end the town", "disband the town", "leave the town", "stop the village")) {

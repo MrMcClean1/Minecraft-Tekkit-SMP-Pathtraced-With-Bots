@@ -73,8 +73,41 @@ public final class Town extends WorldSavedData {
 
     public static long day(World w) { return w.getWorldTime() / 24000L; }
 
+    /** True if the block at p is real solid terrain (never air, liquids, leaves, logs, or plants). */
+    public static boolean solidGround(World w, BlockPos p) {
+        net.minecraft.block.state.IBlockState s = w.getBlockState(p);
+        net.minecraft.block.Block blk = s.getBlock();
+        net.minecraft.block.material.Material m = s.getMaterial();
+        if (m == net.minecraft.block.material.Material.AIR || m.isLiquid() || m == net.minecraft.block.material.Material.LEAVES || m == net.minecraft.block.material.Material.PLANTS || m == net.minecraft.block.material.Material.VINE) return false;
+        if (blk instanceof net.minecraft.block.BlockLog || blk instanceof net.minecraft.block.BlockLeaves || blk instanceof net.minecraft.block.BlockChest) return false;
+        return com.mrmcclean.tekkitbots.nav.Terrain.floor(w, p);
+    }
+
+    /** Surface spot standing on real terrain under trees (never perched on leaves or floating in air). */
+    public static BlockPos groundPos(World w, BlockPos col) {
+        BlockPos p = w.getTopSolidOrLiquidBlock(col);
+        while (p.getY() > 2) {
+            net.minecraft.block.state.IBlockState below = w.getBlockState(p.down());
+            if (below.getMaterial().isLiquid()) return p; // keep liquid surface so flat() rejects water/lava
+            if (solidGround(w, p.down())) return p;
+            p = p.down();
+        }
+        return p;
+    }
+
+    /** Ground spot near hint (scans around hint first so overhangs or tree canopies never lift a town chest into the air). */
+    public static BlockPos groundNear(World w, BlockPos hint) {
+        for (int dy = 3; dy >= -5; dy--) {
+            BlockPos p = hint.up(dy);
+            if (p.getY() < 2 || p.getY() > 250) continue;
+            if (w.getBlockState(p).getBlock().isReplaceable(w, p) && solidGround(w, p.down())) return p;
+        }
+        return groundPos(w, hint);
+    }
+
     /** Founds the town here with these bots, jobs handed out in order (builder, farmer, miner, guard, trader). */
     public void found(World w, BlockPos at, Collection<Bot> bots) {
+        at = groundNear(w, at);
         active = true; stopped = false; dim = w.provider.getDimension(); center = at; foundedDay = day(w);
         jobs.clear(); plots.clear(); log.clear(); trades = 0; deposits = 0;
         Job[] order = Job.values();
@@ -144,7 +177,7 @@ public final class Town extends WorldSavedData {
         for (int[] b : plan.blocks) {
             if (b[1] != 0) continue;
             int[] q = com.mrmcclean.tekkitbots.plan.Blueprint.place(b, p.origin.getX(), p.origin.getY(), p.origin.getZ(), p.facing);
-            BlockPos top = w.getTopSolidOrLiquidBlock(new BlockPos(q[0], 0, q[2]));
+            BlockPos top = groundPos(w, new BlockPos(q[0], 0, q[2]));
             if (Math.abs(top.getY() - p.origin.getY()) > maxDiff || w.getBlockState(top.down()).getMaterial().isLiquid() || w.getBlockState(top).getMaterial().isLiquid()) return false;
         }
         return true;
@@ -154,12 +187,11 @@ public final class Town extends WorldSavedData {
     public BlockPos findQuarry(World w) {
         int[][] dirs = {{32, 0}, {-32, 0}, {26, 20}, {-26, 20}, {26, -20}, {-26, -20}, {0, 32}, {40, 0}, {-40, 0}};
         for (int[] d : dirs) {
-            BlockPos top = w.getTopSolidOrLiquidBlock(center.add(d[0], 0, d[1]));
+            BlockPos top = groundPos(w, center.add(d[0], 0, d[1]));
             if (!w.isBlockLoaded(top)) continue;
-            if (!w.getBlockState(top).getMaterial().isLiquid() && !w.getBlockState(top.down()).getMaterial().isLiquid()
-                    && com.mrmcclean.tekkitbots.nav.Terrain.floor(w, top.down())) return top;
+            if (!w.getBlockState(top).getMaterial().isLiquid() && solidGround(w, top.down())) return top;
         }
-        return w.getTopSolidOrLiquidBlock(center.add(32, 0, 0));
+        return groundPos(w, center.add(32, 0, 0));
     }
 
     /** Slot i: east side for even, west for odd, rows 10 blocks apart up the street. */
@@ -170,7 +202,7 @@ public final class Town extends WorldSavedData {
         int rowZ = center.getZ() - 6 - (i / 2) * 10;
         boolean east = i % 2 == 0;
         int doorX = east ? center.getX() + 3 : center.getX() - 3;
-        int y = w.getTopSolidOrLiquidBlock(new BlockPos(doorX, 0, rowZ)).getY();
+        int y = groundPos(w, new BlockPos(doorX, 0, rowZ)).getY();
         p.door = new BlockPos(doorX, y, rowZ);
         if (east) { p.facing = 3; p.origin = new BlockPos(doorX, y, rowZ - half); }  // looking east: right is south
         else { p.facing = 1; p.origin = new BlockPos(doorX, y, rowZ + half); }       // looking west: right is north
