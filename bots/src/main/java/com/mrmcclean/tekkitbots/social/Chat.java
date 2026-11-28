@@ -319,6 +319,40 @@ public final class Chat {
             b.setTask(new com.mrmcclean.tekkitbots.act.Unstuck(), 96);
             v.say(pick(b, "Trying to get out.", "Hang on, working my way out.")); return;
         }
+        // optional bot towns: start, stop, status, and switching town jobs in plain chat
+        if (has(t, "town status", "how is the town", "how's the town", "hows the town", "what's the town doing", "whats the town doing", "check the town")) {
+            if (!BotConfig.towns) { v.say("Bot towns are off. Use /bot town on first."); return; }
+            v.say(com.mrmcclean.tekkitbots.town.Town.get().summary(b.entity.world)); return;
+        }
+        if (has(t, "start a town", "found a town", "build a town", "make a town", "start the town", "start a village", "found a village", "build a village")) {
+            if (!BotConfig.towns) { v.say("Bot towns are off. Run /bot town on first."); return; }
+            List<Bot> members = new ArrayList<>();
+            for (Bot o : BotManager.INSTANCE.all()) if (o.entity != null && o.dim() == from.dimension) members.add(o);
+            if (members.isEmpty()) { v.say("There aren't any bots here to found a town with."); return; }
+            com.mrmcclean.tekkitbots.town.Town tw = com.mrmcclean.tekkitbots.town.Town.get();
+            tw.found(from.world, from.world.getTopSolidOrLiquidBlock(new BlockPos(from)), members);
+            v.say(tw.summary(from.world)); return;
+        }
+        if (has(t, "stop the town", "stop town", "end the town", "disband the town", "leave the town", "stop the village")) {
+            com.mrmcclean.tekkitbots.town.Town tw = com.mrmcclean.tekkitbots.town.Town.get();
+            if (!tw.active) { v.say("We don't have an active town right now."); return; }
+            tw.active = false; tw.stopped = true; tw.markDirty();
+            for (Bot o : BotManager.INSTANCE.all()) if (o.task != null && o.task.priority == 55) { o.task.stop(o); o.task = null; }
+            v.say("Okay, we'll stop working on the town (its buildings stay)."); return;
+        }
+        if (t.contains("town ") || com.mrmcclean.tekkitbots.town.Town.of(b) != null && has(t, "be the town", "be our town", "switch to ", "town job")) {
+            for (com.mrmcclean.tekkitbots.town.Town.Job tj : com.mrmcclean.tekkitbots.town.Town.Job.values()) {
+                String w = tj.word();
+                if (has(t, "town " + w, "town's " + w, "towns " + w, "switch to " + w, "be the " + w)) {
+                    if (!BotConfig.towns) { v.say("Bot towns are off. Run /bot town on first."); return; }
+                    com.mrmcclean.tekkitbots.town.Town tw = com.mrmcclean.tekkitbots.town.Town.get();
+                    if (!tw.active) { v.say("There's no town yet. Say \"start a town\" or /bot town start."); return; }
+                    tw.jobs.put(b.name.toLowerCase(Locale.ROOT), tj); tw.markDirty();
+                    if (b.task != null && b.task.priority == 55) { b.task.stop(b); b.task = null; }
+                    v.say("Got it, I'm the town's " + w + " now."); return;
+                }
+            }
+        }
         if (has(t, "skip that", "skip this", "skip it", "cancel that", "cancel this", "cancel your task", "drop that", "drop it and", "do something else", "forget that quest", "skip that quest", "skip this quest")) {
             String q = b.focusQuest;
             if (b.task != null) { b.task.stop(b); b.task = null; }

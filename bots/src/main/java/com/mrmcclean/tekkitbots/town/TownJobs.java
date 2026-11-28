@@ -130,9 +130,9 @@ public final class TownJobs {
 
     static final Map<UUID, Long> pitched = new HashMap<>();
 
-    /** Stone for the town, from the quarry 32 blocks east of the centre (never under the town itself). */
+    /** Stone for the town, from a dry quarry site outside the town strip (never under the town itself). */
     static Task quarry(Bot b, Town t, int n, int ticks, String what) {
-        BlockPos q = b.entity.world.getTopSolidOrLiquidBlock(t.center.add(32, 0, 0));
+        BlockPos q = t.findQuarry(b.entity.world);
         if (b.body.feet().distanceSq(q) > 8 * 8) return new Basic.GoTo(q, 4, true, 20 * 90);
         return new Stint(new Obtain(Want.of(new ItemStack(Blocks.COBBLESTONE)), b.body.count(COBBLE) + n), ticks, what);
     }
@@ -235,12 +235,15 @@ public final class TownJobs {
 
     /** Gives a member some of what it needs (food). */
     public static final class HandOver extends Task {
-        final Town t; final Bot to; final Predicate<ItemStack> what; final int n;
+        final Town t; final Bot to; final Predicate<ItemStack> what; final int n; int navFails;
         HandOver(Town t, Bot to, Predicate<ItemStack> what, int n) { this.t = t; this.to = to; this.what = what; this.n = n; }
         @Override public String describe() { return "bringing " + to.name + " some food"; }
         @Override protected Status run(Bot b) {
             if (to.entity == null || age > 20 * 90) return fail(to.name + " wasn't around");
-            if (to.entity.getDistanceSq(b.entity) > 3.5 * 3.5) { b.nav.moveToEntity(to.entity, 2.5, false); return Status.RUNNING; }
+            if (to.entity.getDistanceSq(b.entity) > 3.5 * 3.5) {
+                if (b.nav.moveToEntity(to.entity, 2.5, navFails > 0) == Navigator.Status.FAILED && ++navFails > 2) return fail("couldn't reach " + to.name);
+                return Status.RUNNING;
+            }
             b.nav.stop();
             for (ItemStack s : b.body.takeStacks(what, n)) if (!to.body.add(s)) b.body.add(s);
             t.trades++; t.markDirty();
@@ -291,13 +294,21 @@ public final class TownJobs {
                 boolean hole = w.isAirBlock(top);
                 if (!hole && (bl == Blocks.COBBLESTONE || bl == Blocks.GRAVEL || !(bl == Blocks.GRASS || bl == Blocks.DIRT || bl == Blocks.SAND) || !Protection.canBotBreak(b, top))) { i++; cur = null; continue; }
                 // a square it can't get to after a while (in a wall, under water): leave it
-                if (!b.body.canReach(top)) { if (b.nav.moveNear(top, false) == Navigator.Status.FAILED && ++tries > 100) { i++; cur = null; tries = 0; } return Status.RUNNING; }
+                if (!b.body.canReach(top)) {
+                    if (b.nav.moveNear(top, true) == Navigator.Status.FAILED || ++tries > 120) { i++; cur = null; tries = 0; }
+                    return Status.RUNNING;
+                }
                 tries = 0;
-                // never on the square it's working on (in the hole, nothing can be put there): back onto the last one done
+                // never on the square it's working on (in the hole, nothing can be put there): step onto any clear neighbour
                 BlockPos feet = b.body.feet();
                 if (feet.getX() == top.getX() && feet.getZ() == top.getZ()) {
-                    BlockPos back = i == 0 ? t.center.add(1, 0, -1) : cells.get(i - 1);
-                    b.nav.moveTo(w.getTopSolidOrLiquidBlock(back), 0.4, false);
+                    BlockPos back = null;
+                    for (EnumFacing f : EnumFacing.HORIZONTALS) {
+                        BlockPos cand = w.getTopSolidOrLiquidBlock(top.offset(f));
+                        if (com.mrmcclean.tekkitbots.nav.Terrain.standable(w, cand) && !com.mrmcclean.tekkitbots.nav.Terrain.liquid(w.getBlockState(cand))) { back = cand; break; }
+                    }
+                    if (back == null) back = w.getTopSolidOrLiquidBlock(i == 0 ? t.center.add(1, 0, -1) : cells.get(i - 1));
+                    if (b.nav.moveTo(back, 0.5, false) == Navigator.Status.FAILED || ++placeTries > 40) { i++; cur = null; placeTries = 0; }
                     return Status.RUNNING;
                 }
                 b.nav.stop();
@@ -318,13 +329,24 @@ public final class TownJobs {
 
     /** Puts one block at a spot (the market chest). */
     public static final class PlaceAt extends Task {
-        final BlockPos at; final Predicate<ItemStack> what; final String why;
+        final BlockPos at; final Predicate<ItemStack> what; final String why; int stepTries;
         PlaceAt(BlockPos at, Predicate<ItemStack> what, String why) { this.at = at; this.what = what; this.why = why; }
         @Override public String describe() { return why; }
         @Override protected Status run(Bot b) {
             World w = b.entity.world;
             if (age > 20 * 60) return fail("couldn't put it down");
-            if (!b.body.canReach(at) || b.body.feet().equals(at)) { b.nav.moveNear(at.add(1, 0, 1), false); return Status.RUNNING; }
+            if (b.body.feet().equals(at) || b.body.feet().up().equals(at)) {
+                BlockPos step = null;
+                for (EnumFacing f : EnumFacing.HORIZONTALS) {
+                    BlockPos c = at.offset(f);
+                    if (com.mrmcclean.tekkitbots.nav.Terrain.standable(w, c)) { step = c; break; }
+                }
+                if (step != null && stepTries++ < 60) { b.nav.moveTo(step, 0.4, true); return Status.RUNNING; }
+            }
+            if (!b.body.canReach(at)) {
+                if (b.nav.moveNear(at, true) == Navigator.Status.FAILED && age > 20 * 15) return fail("couldn't reach where to place it");
+                return Status.RUNNING;
+            }
             b.nav.stop();
             if (!w.getBlockState(at).getBlock().isReplaceable(w, at)) { if (Protection.canBotBreak(b, at)) return start(new Basic.Mine(at)); return fail("something's in the way"); }
             return b.body.place(at, what) ? Status.DONE : Status.RUNNING;
@@ -351,19 +373,23 @@ public final class TownJobs {
 
     /** Waits inside a finished building until morning. */
     public static final class Shelter extends Task {
-        final Town.Plot p;
-        Shelter(Town.Plot p) { this.p = p; }
+        final Town.Plot p; int navFails;
+        public Shelter(Town.Plot p) { this.p = p; }
         @Override public String describe() { return "indoors for the night"; }
         @Override protected Status run(Bot b) {
             if (b.entity.world.isDaytime() || age > 20 * 60 * 3) return Status.DONE;
             int[] mid = Blueprint.place(new int[]{p.kind.equals("hut") ? 2 : 3, 0, p.kind.equals("hut") ? 2 : 3, 0}, p.origin.getX(), p.origin.getY(), p.origin.getZ(), p.facing);
             BlockPos in = new BlockPos(mid[0], mid[1], mid[2]);
-            if (b.body.feet().distanceSq(in) > 2) {
+            if (b.body.feet().distanceSq(in) > 2.5) {
                 // well underground (a mine, a cave) is out of the night already: stay put rather than look for a way
                 // up to the house all night (from deep down there may be none, and it stood still trying)
                 BlockPos f = b.body.feet();
                 if (f.getY() < b.surfaceY(f.getX(), f.getZ()) - 6 && !b.entity.world.canSeeSky(f.up())) { b.nav.stop(); return Status.RUNNING; }
-                b.nav.moveTo(in, 1, false); return Status.RUNNING;
+                // walk toward the doorway first when still far, then step inside so closed doors open cleanly
+                BlockPos goal = f.distanceSq(p.door) > 9 && f.distanceSq(in) > f.distanceSq(p.door) ? p.door : in;
+                Navigator.Status st = b.nav.moveTo(goal, 1.2, false);
+                if (st == Navigator.Status.FAILED && ++navFails >= 3) return fail("couldn't get inside the shelter");
+                return Status.RUNNING;
             }
             b.nav.stop();
             return Status.RUNNING;
