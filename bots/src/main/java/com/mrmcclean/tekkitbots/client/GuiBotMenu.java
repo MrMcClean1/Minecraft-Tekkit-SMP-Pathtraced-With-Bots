@@ -170,6 +170,7 @@ public class GuiBotMenu extends GuiScreen {
                 b.add(new String[]{"Progress run on", "/bot progress on"}); b.add(new String[]{"Start run", "/bot progress start %s"}); b.add(new String[]{"Run summary", "/bot progress"});
                 b.add(new String[]{"Machine help on", "/bot doctor on"}); b.add(new String[]{"Machine help off", "/bot doctor off"}); b.add(new String[]{"Towns off", "/bot town off"});
                 b.add(new String[]{"Voice on (restart)", "/bot voice on"}); b.add(new String[]{"Voice off", "/bot voice off"}); b.add(new String[]{"Voice status", "/bot voice"});
+                b.add(new String[]{"Bot timber on", "/bot timber on"}); b.add(new String[]{"Bot timber off", "/bot timber off"});
             }
         }
         // rows that fit above Done (and, on Orders, the "bring me" box under them); more than that: pages
@@ -182,7 +183,7 @@ public class GuiBotMenu extends GuiScreen {
         for (int i = page * per; i < Math.min(b.size(), (page + 1) * per); i++) {
             int k = i - page * per;
             GuiButton g = new GuiButton(2000 + i, x + (k % 3) * step, y + (k / 3) * 22, colW, 20, b.get(i)[0]);
-            g.enabled = !picked.isEmpty() || b.get(i)[1].startsWith("/bot model");
+            g.enabled = !picked.isEmpty() || b.get(i)[1].startsWith("/bot model") || b.get(i)[1].startsWith("/bot timber");
             buttonList.add(g);
             cmds.put(2000 + i, b.get(i)[1]);
         }

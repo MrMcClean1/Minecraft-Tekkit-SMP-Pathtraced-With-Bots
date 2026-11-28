@@ -138,6 +138,7 @@ public final class BotConfig {
     public static String botChat = "replies";       // replies (default): only when spoken to or about your order; all: updates and small talk too; off: silent (/bot chat)          // names over the bots (they're players: the game's own tags); /bot nametags off // bots follow the quest book and say what to do next ("what next?", /bot next)
     public static boolean towns = true;            // bots with jobs grow a village (on by default): three or more bots found one by themselves; /bot town start founds one where you stand
     public static int townDaysPerHouse = 1;        // in-game days between new plots
+    public static boolean timber = true;           // bots fell whole verified trees when Timber/TreeCapitator is enabled (/bot timber off to disable)
     public static boolean progressRun = false;     // one bot plays the quest book on its own and logs a speedrun
     public static boolean machineDoctor = false;   // "why isn't my machine working?": a bot checks the machine you look at
     public static boolean voiceChat = false;       // talk to the bot you look at (speech in, a voice out)
@@ -160,6 +161,7 @@ public final class BotConfig {
     public static void setFeature(String key, boolean on) {
         switch (key) {
             case "towns": towns = on; break;
+            case "timber": timber = on; break;
             case "progressionGuide": progressionGuide = on; break;
             case "nametags": nametags = on; break;
             case "invulnerable": invulnerable = on; break;
@@ -316,6 +318,7 @@ public final class BotConfig {
         nametags = cfg.getBoolean("nametags", f, nametags, "Names over the bots (on by default). Bots are players, so these are the game's own name tags; off leaves the bots' out.");
         towns = cfg.getBoolean("towns", f, towns, "Bot towns (on by default): three or more bots in the Overworld found one by themselves (/bot town stop calls it off for good); /bot town start founds one where you stand. Bots get jobs (builder, farmer, miner, guard, trader) and grow a village over in-game days.");
         townDaysPerHouse = cfg.getInt("townDaysPerHouse", f, townDaysPerHouse, 1, 100, "In-game days between new building plots in a bot town.");
+        timber = cfg.getBoolean("timber", f, timber, "Bots may fell whole verified trees when Timber/TreeCapitator is enabled (/bot timber off to disable).");
         progressRun = cfg.getBoolean("progressRun", f, progressRun, "Unattended progression: /bot progress start <name> plays the quest book from punching trees toward the rocket and logs each step with times (tekkitbots-speedrun.log); /bot progress shows the summary.");
         machineDoctor = cfg.getBoolean("machineDoctor", f, machineDoctor, "Ask a bot \"why isn't my machine working?\" while looking at a machine: it checks power, input, output, fuel and pipes and answers in plain words.");
         voiceChat = cfg.getBoolean("voiceChat", f, voiceChat, "Voice chat with the bot you look at: hold the voice key and speak; bots near you answer aloud. Everything runs on this PC (files in .minecraft/tekkitbots-voice). Takes effect at the next start (the key).");
