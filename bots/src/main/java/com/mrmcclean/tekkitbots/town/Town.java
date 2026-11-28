@@ -105,9 +105,28 @@ public final class Town extends WorldSavedData {
         return groundPos(w, hint);
     }
 
+    /** Nearest dry solid-ground spot within maxR blocks of hint, or groundNear(w, hint). */
+    public static BlockPos nearestDryGround(World w, BlockPos hint, int maxR) {
+        BlockPos p0 = groundNear(w, hint);
+        if (w.getBlockState(p0).getBlock().isReplaceable(w, p0) && solidGround(w, p0.down())) return p0;
+        for (int r = 1; r <= maxR; r++) {
+            BlockPos best = null;
+            double bestD = Double.MAX_VALUE;
+            for (int dx = -r; dx <= r; dx++) for (int dz = -r; dz <= r; dz++) {
+                if (Math.max(Math.abs(dx), Math.abs(dz)) != r) continue;
+                BlockPos p = groundNear(w, hint.add(dx, 0, dz));
+                if (!w.getBlockState(p).getBlock().isReplaceable(w, p) || !solidGround(w, p.down())) continue;
+                double d = dx * dx + dz * dz + Math.abs(p.getY() - hint.getY()) * 2.0;
+                if (d < bestD) { bestD = d; best = p; }
+            }
+            if (best != null) return best;
+        }
+        return p0;
+    }
+
     /** Founds the town here with these bots, jobs handed out in order (builder, farmer, miner, guard, trader). */
     public void found(World w, BlockPos at, Collection<Bot> bots) {
-        at = groundNear(w, at);
+        at = nearestDryGround(w, at, 12);
         active = true; stopped = false; dim = w.provider.getDimension(); center = at; foundedDay = day(w);
         jobs.clear(); plots.clear(); log.clear(); trades = 0; deposits = 0;
         Job[] order = Job.values();
