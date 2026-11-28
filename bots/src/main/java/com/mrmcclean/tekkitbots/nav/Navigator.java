@@ -37,11 +37,14 @@ public final class Navigator {
     private boolean onWaypoint;
     /** Where the last path went (BlockPos.toLong), favoured by the next search for the same target. */
     private java.util.Set<Long> lastKeys;
+    /** Recently stuck or blocked cells (BlockPos.toLong -> expiry tick): heavily penalised so replans route around them. */
+    private final java.util.Map<Long, Long> avoid = new java.util.HashMap<>();
     private int index;
     private int stuckTicks, repaths, searchTicks;
     /** After getting stuck: ticks left backing off sideways before searching again. */
     private int backOff; private float backStrafe; private BlockPos stuckAt; private int stuckHere;
     private double lastDist = Double.MAX_VALUE;
+    private double progX, progY, progZ; private int noMoveTicks;
     private BlockPos breaking;
     private int breakTicks;
     private boolean placedPillar;
@@ -51,6 +54,17 @@ public final class Navigator {
 
     public BlockPos target() { return target; }
     public boolean busy() { return target != null; }
+    public void clearAvoid() { avoid.clear(); lastKeys = null; stuckHere = 0; }
+
+    private void avoidPos(BlockPos pos) {
+        if (pos == null || bot.entity == null) return;
+        long exp = bot.entity.world.getTotalWorldTime() + 300L; // 15 seconds
+        avoid.put(pos.toLong(), exp);
+        if (avoid.size() > 64) {
+            long now = bot.entity.world.getTotalWorldTime();
+            avoid.values().removeIf(t -> t <= now);
+        }
+    }
 
     public void stop() {
         target = null; search = null; path = null; ahead = null; repair = null; lastKeys = null;
@@ -83,7 +97,8 @@ public final class Navigator {
         if (t == null) return Status.FAILED;
         if (!t.equals(target) || r != radius || allowDig != dig || reachMode != searchReach) {
             target = t; radius = r; dig = allowDig; searchReach = reachMode;
-            search = null; path = null; ahead = null; repair = null; repaths = 0; stuckTicks = 0; lastDist = Double.MAX_VALUE; backOff = 0;
+            search = null; path = null; ahead = null; repair = null; repaths = 0; stuckTicks = 0; noMoveTicks = 0; lastDist = Double.MAX_VALUE; backOff = 0;
+            progX = p.posX; progY = p.posY; progZ = p.posZ;
         }
         BlockPos feet = body.feet();
         watch();
@@ -94,7 +109,9 @@ public final class Navigator {
             if (search == null) {
                 BlockPos start = feet;
                 if (!Terrain.passable(p.world, start)) start = start.up();
-                Path known = searchReach ? null : Region.recall(p.world, start, t);
+                long now = p.world.getTotalWorldTime();
+                avoid.values().removeIf(exp -> exp <= now);
+                Path known = searchReach || !avoid.isEmpty() ? null : Region.recall(p.world, start, t);
                 if (known != null) { path = take(known, feet); onWaypoint = false; index = 0; stuckTicks = 0; return follow(feet); }
                 search = newSearch(start, t, r);
                 searchTicks = 0;
@@ -166,12 +183,17 @@ public final class Navigator {
             } else f = Pathfinder.to(p.world, start, t, r, br, place, BotConfig.pathNodes);
             f.waypoint = way != null;
         }
-        if (bot.experience.hasDangers()) {
+        final long now = p.world.getTotalWorldTime();
+        avoid.values().removeIf(exp -> exp <= now);
+        final boolean hasDangers = bot.experience.hasDangers();
+        final boolean hasAvoid = !avoid.isEmpty();
+        if (hasDangers || hasAvoid) {
             final int dim = p.world.provider.getDimension();
-            final long now = p.world.getTotalWorldTime();
-            f.penalty = pos -> bot.experience.dangerCost(dim, pos, now);
+            final java.util.Set<Long> avoidSnap = hasAvoid ? new java.util.HashSet<>(avoid.keySet()) : null;
+            f.penalty = pos -> (hasDangers ? bot.experience.dangerCost(dim, pos, now) : 0.0)
+                    + (avoidSnap != null && avoidSnap.contains(pos.toLong()) ? 250.0 : 0.0);
         }
-        f.favored = lastKeys;
+        f.favored = hasAvoid ? null : lastKeys;
         java.util.List<BlockPos> mobs = new java.util.ArrayList<>();
         for (net.minecraft.entity.EntityLiving e : p.world.getEntitiesWithinAABB(net.minecraft.entity.EntityLiving.class, p.getEntityBoundingBox().grow(24, 12, 24),
                 e -> e instanceof net.minecraft.entity.monster.IMob && e.isEntityAlive())) mobs.add(new BlockPos(e));
@@ -265,36 +287,30 @@ public final class Navigator {
         }
         if (breaking != null) { body.cancelBreaking(); breaking = null; }
 
-        // a door in the way: open it
-        for (BlockPos d : new BlockPos[]{next, next.up()}) {
-            IBlockState s = p.world.getBlockState(d);
-            if ((s.getBlock() instanceof BlockDoor || s.getBlock() instanceof BlockFenceGate) && s.getMaterial() == net.minecraft.block.material.Material.WOOD) {
-                boolean open = s.getBlock() instanceof BlockDoor ? s.getActualState(p.world, d).getValue(BlockDoor.OPEN) : s.getValue(BlockFenceGate.OPEN);
-                if (!open && body.canReach(d)) { body.use(d, body.faceToward(d)); return Status.MOVING; }
-            }
-        }
+        // a door or fence gate in the way (at feet, next, or head): open it
+        if (openDoorNear(feet, next)) return Status.MOVING;
 
         double cx = next.getX() + 0.5, cz = next.getZ() + 0.5;
         double dx = cx - p.posX, dz = cz - p.posZ, h = Math.sqrt(dx * dx + dz * dz);
 
         if (move == Path.Move.PILLAR) {
             // jump, and put a block under the feet at the top of the jump
-            if (++stuckTicks > 80) { placedPillar = false; return repath("stuck pillaring"); }
+            if (++stuckTicks > 80) { placedPillar = false; avoidPos(next); lastKeys = null; return repath("stuck pillaring"); }
             body.lookAt(p.posX, p.posY - 1, p.posZ);
             if (p.onGround && !placedPillar) { bot.keys.jump = true; return Status.MOVING; }
             if (!p.onGround && p.posY > next.getY() - 0.05 && !placedPillar) {
                 placedPillar = body.place(next.down(), Body::throwaway);
-                if (!placedPillar) return repath("could not place");
+                if (!placedPillar) { avoidPos(next); lastKeys = null; return repath("could not place"); }
             }
-            if (placedPillar && p.onGround && body.feet().getY() >= next.getY()) { placedPillar = false; index++; stuckTicks = 0; }
+            if (placedPillar && p.onGround && body.feet().getY() >= next.getY()) { placedPillar = false; index++; stuckTicks = 0; noMoveTicks = 0; }
             return Status.MOVING;
         }
         if (move == Path.Move.BRIDGE && !Terrain.floor(p.world, next.down())) {
             // stand at the edge and put a block in the gap
-            if (++stuckTicks > 100) return repath("stuck bridging");
+            if (++stuckTicks > 100) { avoidPos(next); lastKeys = null; return repath("stuck bridging"); }
             if (h > 1.2) { steer(cx, cz, false); return Status.MOVING; }
             bot.keys.sneak = true;
-            if (!body.place(next.down(), Body::throwaway)) return repath("could not bridge");
+            if (!body.place(next.down(), Body::throwaway)) { avoidPos(next); lastKeys = null; return repath("could not bridge"); }
             return Status.MOVING;
         }
 
@@ -303,7 +319,11 @@ public final class Navigator {
         boolean sameXZ = next.getX() == feet.getX() && next.getZ() == feet.getZ();
         if (!(sameXZ && h < 0.35)) steer(cx, cz, !(p.isInWater() && up) && h < 0.6);
         if ((up && h < 1.6) || (p.collidedHorizontally && p.onGround)) bot.keys.jump = true;
-        if (p.isInWater() && (next.getY() >= feet.getY() || p.getAir() < 150)) bot.keys.jump = true; // swim up
+        if (p.isInWater() && (next.getY() >= feet.getY() || p.getAir() < 150)) {
+            bot.keys.jump = true; // swim up
+            // help climb out of water onto a 1-block riverbank when pressed against the shore edge
+            if (up && p.collidedHorizontally && p.motionY < 0.25) p.motionY = 0.30;
+        }
         if (move == Path.Move.CLIMB && next.getY() > feet.getY()) { bot.keys.jump = true; bot.keys.forward = 0.3f; }
 
         // arrived at this point?
@@ -311,24 +331,54 @@ public final class Navigator {
         if (h < 0.35 && dy > -0.5 && dy < 1.0 || feet.equals(next) && h < 0.6 || (move == Path.Move.SWIM && h < 0.6 && Math.abs(dy) < 0.8) || passed(next, move, h)) {
             index++;
             stuckTicks = 0;
+            noMoveTicks = 0;
             lastDist = Double.MAX_VALUE;
-            return index >= path.size() && path.complete ? Status.MOVING : Status.MOVING;
+            progX = p.posX; progY = p.posY; progZ = p.posZ;
+            return Status.MOVING;
         }
+        // real displacement check alongside distance-to-waypoint check
+        double moved2 = (p.posX - progX) * (p.posX - progX) + (p.posY - progY) * (p.posY - progY) + (p.posZ - progZ) * (p.posZ - progZ);
+        if (moved2 > 0.35 * 0.35) { progX = p.posX; progY = p.posY; progZ = p.posZ; noMoveTicks = 0; }
+        else noMoveTicks++;
         // stuck?
         double d = h + Math.abs(dy);
-        if (d < lastDist - 0.05) { lastDist = d; stuckTicks = 0; }
-        else if (++stuckTicks > 60) {
-            // the same spot again and again: back off before searching, and tell the pathfinder to find another way
+        if (d < lastDist - 0.08) { lastDist = d; stuckTicks = 0; }
+        else stuckTicks++;
+        int stall = Math.max(stuckTicks, noMoveTicks);
+        if (stall > 18 && stall <= 44) {
+            // stage 1: gentle jump and lateral slide off block corners, fences, or half-slabs
+            if (stall % 8 == 0) bot.keys.jump = true;
+            bot.keys.strafe = ((stuckHere + (stall / 12)) % 2 == 0 ? 0.5f : -0.5f);
+            openDoorNear(feet, next);
+        } else if (stall > 44) {
+            // stage 2: blacklist this obstacle cell, drop favored old path, step back sideways, then replan around it
             if (feet.equals(stuckAt)) stuckHere++; else { stuckAt = feet; stuckHere = 1; }
-            backOff = 6 + 4 * Math.min(stuckHere, 4);
-            backStrafe = (bot.rand.nextBoolean() ? 1 : -1) * 0.8f;
-            stuckTicks = 0; lastDist = Double.MAX_VALUE;
+            avoidPos(next);
+            if (stuckHere >= 2) avoidPos(feet);
+            lastKeys = null;
+            backOff = 6 + 3 * Math.min(stuckHere, 4);
+            backStrafe = (stuckHere % 2 == 0 ? 1 : -1) * 0.85f;
+            stuckTicks = 0; noMoveTicks = 0; lastDist = Double.MAX_VALUE;
+            progX = p.posX; progY = p.posY; progZ = p.posZ;
             lastFailure = "stuck";
             if (++repaths > 8) { backOff = 0; target = null; return Status.FAILED; }
             return Status.MOVING;
         }
-        if (stuckTicks > 20 && stuckTicks % 10 == 0) bot.keys.jump = true; // wiggle
         return Status.MOVING;
+    }
+
+    /** Opens any closed wooden door or fence gate at feet, next, or their head positions. */
+    private boolean openDoorNear(BlockPos feet, BlockPos next) {
+        net.minecraft.world.World w = bot.entity.world;
+        BlockPos[] cand = {next, next.up(), feet, feet.up()};
+        for (BlockPos d : cand) {
+            IBlockState s = w.getBlockState(d);
+            if ((s.getBlock() instanceof BlockDoor || s.getBlock() instanceof BlockFenceGate) && s.getMaterial() == net.minecraft.block.material.Material.WOOD) {
+                boolean open = s.getBlock() instanceof BlockDoor ? s.getActualState(w, d).getValue(BlockDoor.OPEN) : s.getValue(BlockFenceGate.OPEN);
+                if (!open && bot.body.canReach(d)) { bot.body.use(d, bot.body.faceToward(d)); return true; }
+            }
+        }
+        return false;
     }
 
     /** Past this point already: within a block of it, on a plain step, and nearer the next point than it is. */
@@ -354,8 +404,10 @@ public final class Navigator {
                 if (++spinStreaks >= 2) {
                     spinStreaks = 0;
                     lastFailure = "spinning";
+                    if (path != null && index < path.size()) avoidPos(path.points.get(index));
+                    lastKeys = null;
                     if (++repaths > 8) spinAbort = true;
-                    else { backOff = 10; backStrafe = (bot.rand.nextBoolean() ? 1 : -1) * 0.8f; stuckTicks = 0; lastDist = Double.MAX_VALUE; }
+                    else { backOff = 10; backStrafe = (bot.rand.nextBoolean() ? 1 : -1) * 0.8f; stuckTicks = 0; noMoveTicks = 0; lastDist = Double.MAX_VALUE; }
                 }
             } else spinStreaks = 0;
             turned = 0; spunX = p.posX; spunZ = p.posZ;
@@ -403,8 +455,8 @@ public final class Navigator {
             case PILLAR:
                 return !Terrain.passable(w, next.up()) ? next.up() : null;
             default:
-                if (!Terrain.passable(w, next) && !(w.getBlockState(next).getBlock() instanceof BlockDoor)) return next;
-                if (!Terrain.passable(w, next.up()) && !(w.getBlockState(next.up()).getBlock() instanceof BlockDoor)) return next.up();
+                if (!Terrain.passable(w, next) && !(w.getBlockState(next).getBlock() instanceof BlockDoor) && !(w.getBlockState(next).getBlock() instanceof BlockFenceGate)) return next;
+                if (!Terrain.passable(w, next.up()) && !(w.getBlockState(next.up()).getBlock() instanceof BlockDoor) && !(w.getBlockState(next.up()).getBlock() instanceof BlockFenceGate)) return next.up();
                 return null;
         }
     }
@@ -429,6 +481,8 @@ public final class Navigator {
     /** A block turned up on the path it may not break: search round it to a few points on, and keep the rest. */
     private Status repairAround(BlockPos feet, String why) {
         lastFailure = why;
+        if (path != null && index < path.size()) avoidPos(path.points.get(index));
+        lastKeys = null;
         if (++repaths > 8) { target = null; return Status.FAILED; }
         if (breaking != null) { bot.body.cancelBreaking(); breaking = null; }
         repairTo = Math.min(path.size() - 1, index + 3);
@@ -439,6 +493,8 @@ public final class Navigator {
 
     private Status repath(String why) {
         lastFailure = why;
+        if (path != null && index < path.size()) avoidPos(path.points.get(index));
+        lastKeys = null;
         path = null; search = null; ahead = null; repair = null;
         if (breaking != null) { bot.body.cancelBreaking(); breaking = null; }
         if (++repaths > 8) { target = null; return Status.FAILED; }

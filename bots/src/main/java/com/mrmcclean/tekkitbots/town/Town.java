@@ -112,28 +112,54 @@ public final class Town extends WorldSavedData {
     /** Lays out the plots the town has grown to by today: one at the start, one more every townDaysPerHouse days. */
     public void grow(World w) {
         int want = (int) Math.min(MAX_PLOTS, 1 + (day(w) - foundedDay) / Math.max(1, BotConfig.townDaysPerHouse));
+        if (plots.size() >= want) return;
         int slot = plots.isEmpty() ? 0 : plots.get(plots.size() - 1).slot + 1;
         while (plots.size() < want && slot < MAX_SLOTS) {
             // the next slot up the street with flat, dry ground under the whole building (else the one after)
             Plot p = plotAt(w, slot++, plots.isEmpty() ? "hut" : "house");
-            if (!flat(w, p)) continue;
+            if (!flat(w, p, 1)) continue;
             plots.add(p);
             note(w, "planned a " + p.kind + " (plot " + plots.size() + ")");
+        }
+        // hilly terrain fallback: if strict flatness found too few plots, allow up to 3-block elevation steps (still dry)
+        if (plots.size() < want) {
+            Set<Integer> used = new HashSet<>();
+            for (Plot p : plots) used.add(p.slot);
+            for (int s = 0; s < MAX_SLOTS && plots.size() < want; s++) {
+                if (used.contains(s)) continue;
+                Plot p = plotAt(w, s, plots.isEmpty() ? "hut" : "house");
+                if (!flat(w, p, 3)) continue;
+                plots.add(p);
+                used.add(s);
+                note(w, "planned a " + p.kind + " (plot " + plots.size() + ")");
+            }
         }
     }
 
     static final int MAX_PLOTS = 12, MAX_SLOTS = 24;
 
-    /** Flat enough to build on: the ground under every block of the plan within one block of the door's, no water or lava. */
-    static boolean flat(World w, Plot p) {
+    /** Flat enough to build on: the ground under every block of the plan within maxDiff of the door's, no water or lava. */
+    static boolean flat(World w, Plot p, int maxDiff) {
         com.mrmcclean.tekkitbots.plan.Blueprint plan = com.mrmcclean.tekkitbots.plan.Blueprint.of(p.kind, 0);
         for (int[] b : plan.blocks) {
             if (b[1] != 0) continue;
             int[] q = com.mrmcclean.tekkitbots.plan.Blueprint.place(b, p.origin.getX(), p.origin.getY(), p.origin.getZ(), p.facing);
             BlockPos top = w.getTopSolidOrLiquidBlock(new BlockPos(q[0], 0, q[2]));
-            if (Math.abs(top.getY() - p.origin.getY()) > 1 || w.getBlockState(top.down()).getMaterial().isLiquid() || w.getBlockState(top).getMaterial().isLiquid()) return false;
+            if (Math.abs(top.getY() - p.origin.getY()) > maxDiff || w.getBlockState(top.down()).getMaterial().isLiquid() || w.getBlockState(top).getMaterial().isLiquid()) return false;
         }
         return true;
+    }
+
+    /** A dry, solid quarry site outside the town strip (probes 8 directions so oceans or lava east of town do not trap miners). */
+    public BlockPos findQuarry(World w) {
+        int[][] dirs = {{32, 0}, {-32, 0}, {26, 20}, {-26, 20}, {26, -20}, {-26, -20}, {0, 32}, {40, 0}, {-40, 0}};
+        for (int[] d : dirs) {
+            BlockPos top = w.getTopSolidOrLiquidBlock(center.add(d[0], 0, d[1]));
+            if (!w.isBlockLoaded(top)) continue;
+            if (!w.getBlockState(top).getMaterial().isLiquid() && !w.getBlockState(top.down()).getMaterial().isLiquid()
+                    && com.mrmcclean.tekkitbots.nav.Terrain.floor(w, top.down())) return top;
+        }
+        return w.getTopSolidOrLiquidBlock(center.add(32, 0, 0));
     }
 
     /** Slot i: east side for even, west for odd, rows 10 blocks apart up the street. */

@@ -30,7 +30,10 @@ public final class ModelPlanner {
     static final String SYSTEM = "You decide what a Minecraft bot does next. You get its situation and a numbered list of options. "
             // staying alive spelled out: without it Gemma 4 12B kept exploring at 5 health at night (tools/bot-model-eval.ps1)
             + "Staying alive comes first: with low health, at night far from home, near hostile mobs or with no food, pick the option that fixes that "
-            + "(heal, go home, get food). Well underground counts as sheltered at night: no need to go home through the dark. Then help a teammate, then advance its quest or job. If a job just failed, choose useful work that avoids the same obstacle. "
+            + "(heal, go home, take shelter, get food). Well underground counts as sheltered at night: no need to go home through the dark. "
+            + "Then help a teammate. If the bot is stuck or blocked, pick getting unstuck or a route that avoids the obstacle. "
+            + "Then work on its town duty (if in an active town; guards patrol at night while other town members shelter indoors) or advance its quest or job. "
+            + "If a job or town task just failed, choose useful work that avoids the same obstacle. "
             + "Answer with JSON only: {\"pick\": <option number>, \"why\": <a few words>, \"move\": \"careful\"|\"normal\"|\"fast\", \"say\": <one short line in the bot's voice, or empty>}.";
 
     /** What the model picked, kept until it's done or a few minutes pass. */
@@ -104,8 +107,20 @@ public final class ModelPlanner {
         int mobs = 0;
         for (EntityLivingBase e : b.entity.world.getEntitiesWithinAABB(EntityLivingBase.class, b.entity.getEntityBoundingBox().grow(16), x -> x instanceof IMob && com.mrmcclean.tekkitbots.CompanionSenses.visible(b, x, 16))) mobs++;
         if (mobs > 0) s.append(mobs).append(" visible hostile mobs within 16 blocks. ");
+        com.mrmcclean.tekkitbots.town.Town town = com.mrmcclean.tekkitbots.town.Town.of(b);
+        if (town != null) {
+            com.mrmcclean.tekkitbots.town.Town.Job tj = town.jobOf(b);
+            int built = 0;
+            for (com.mrmcclean.tekkitbots.town.Town.Plot p : town.plots) if (p.built) built++;
+            boolean hasMarket = b.entity.world.getBlockState(town.chest()).getBlock() instanceof net.minecraft.block.BlockChest;
+            int tdist = (int) Math.sqrt(town.center.distanceSq(f));
+            s.append("\nTown member (job: ").append(tj == null ? "none" : tj.word()).append("): ")
+                    .append(built).append('/').append(town.plots.size()).append(" buildings up, market chest ")
+                    .append(hasMarket ? "present" : "missing").append(", ").append(tdist).append(" blocks from town centre.");
+        }
         s.append("\nDoing: ").append(b.task == null ? "nothing" : b.task.describe()).append(".");
         if (!b.lastProblem.isEmpty()) s.append(" Last problem: ").append(b.lastProblem).append(".");
+        if (!b.nav.lastFailure.isEmpty() && !b.lastProblem.contains(b.nav.lastFailure)) s.append(" Last nav issue: ").append(b.nav.lastFailure).append(".");
         if (!b.outcomes.isEmpty()) s.append("\nRecently: ").append(String.join("; ", b.outcomes.subList(0, Math.min(4, b.outcomes.size())))).append(".");
         s.append("\nCarrying: ").append(com.mrmcclean.tekkitbots.social.Chat.inventoryLine(b));
         String lessons = b.talk.lessonsFor(b);
@@ -117,6 +132,22 @@ public final class ModelPlanner {
     static List<Option> options(Bot b) {
         List<Option> o = new ArrayList<>();
         o.add(new Option("carry on with what it's doing" + (b.task == null ? " (nothing)" : " (" + b.task.describe() + ")"), null));
+        String prob = (b.lastProblem + " " + b.nav.lastFailure).toLowerCase(Locale.ROOT);
+        if (prob.contains("stuck") || prob.contains("no progress") || prob.contains("no way") || prob.contains("off the path") || prob.contains("blocked")) {
+            o.add(new Option("get unstuck and move to clear ground", Unstuck::new));
+        }
+        com.mrmcclean.tekkitbots.town.Town town = com.mrmcclean.tekkitbots.town.Town.of(b);
+        if (town != null) {
+            com.mrmcclean.tekkitbots.town.Town.Job tj = town.jobOf(b);
+            long now = b.entity.world.getTotalWorldTime();
+            if (tj != null && b.townReady(now)) {
+                o.add(new Option("work on town " + tj.word() + " duty", () -> com.mrmcclean.tekkitbots.town.TownJobs.next(b, b.entity.world.getTotalWorldTime())));
+            }
+            if (!b.entity.world.isDaytime() && tj != com.mrmcclean.tekkitbots.town.Town.Job.GUARD) {
+                com.mrmcclean.tekkitbots.town.Town.Plot sh = town.shelter(b.body.feet());
+                if (sh != null) o.add(new Option("take shelter inside a town building for the night", () -> new com.mrmcclean.tekkitbots.town.TownJobs.Shelter(sh)));
+            }
+        }
         if (!b.questsOff() && !b.questsPaused) {
             String q = QuestBook.peekNext(b);
             if (q != null) o.add(new Option("work on the quest " + q, () -> QuestBook.nextTaskFor(b)));

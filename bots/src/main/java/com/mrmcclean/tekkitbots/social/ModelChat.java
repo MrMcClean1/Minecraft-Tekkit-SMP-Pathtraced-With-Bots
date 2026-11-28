@@ -24,7 +24,8 @@ public final class ModelChat {
             + "one short casual sentence, at most 20 words, no emojis, no quotation marks, never say you are an AI. "
             + "Talk to the player, never to yourself or about yourself in the third person, and don't make up coordinates. "
             + "If the player's message points back at the recent chat (it, that, the stuff), answer about what was said there, using what you are doing and carrying. "
-            + "Then on a new line write ACTION: and exactly one of: none, follow, stay, come, home, explore, build, sleep, team, "
+            + "Then on a new line write ACTION: and exactly one of: none, follow, stay, come, home, explore, build, sleep, team, unstuck, "
+            + "town start, town stop, town status, town job <builder|farmer|miner|guard|trader>, "
             + "bring <count> <item>, get <count> <item>, give <count> <item>. Choose none for small talk and questions; only pick an action when the player clearly asks you to do it.";
 
     static void reply(Bot b, EntityPlayerMP from, String text, boolean addressed) {
@@ -38,8 +39,14 @@ public final class ModelChat {
         String system = SHARED_SYSTEM;
         String inv = Chat.inventoryLine(b);
         String q = QuestBook.currentFor(b.entity);
+        com.mrmcclean.tekkitbots.town.Town town = com.mrmcclean.tekkitbots.town.Town.of(b);
+        String townCtx = "";
+        if (town != null) {
+            com.mrmcclean.tekkitbots.town.Town.Job tj = town.jobOf(b);
+            townCtx = "Town job: " + (tj == null ? "none" : tj.word()) + " (" + town.summary(b.entity.world) + "). ";
+        }
         String ctx = "You are " + b.name + ". Personality: " + b.personality.describe() + ". "
-                + "Right now you are " + (b.task == null ? "idle" : b.task.describe()) + ". " + (q == null ? "" : "Your current quest: " + q + ". ")
+                + "Right now you are " + (b.task == null ? "idle" : b.task.describe()) + ". " + (q == null ? "" : "Your current quest: " + q + ". ") + townCtx
                 + "Health " + (int) b.entity.getHealth() + "/20. It is " + (b.entity.world.isDaytime() ? "day" : "night") + ". " + inv
                 + (com.mrmcclean.tekkitbots.BotConfig.modelMemory ? "\n" + b.talk.context(from) : "")
                 + "\n" + from.getName() + " says: " + text;
@@ -61,6 +68,11 @@ public final class ModelChat {
                 else if (action.equals("build")) cmd = "build a shelter";
                 else if (action.equals("sleep")) cmd = "go to sleep";
                 else if (action.equals("team")) cmd = "join my team";
+                else if (action.equals("unstuck")) cmd = "get unstuck";
+                else if (action.equals("town start")) cmd = "start a town";
+                else if (action.equals("town stop")) cmd = "stop the town";
+                else if (action.equals("town status")) cmd = "town status";
+                else if (action.startsWith("town job ")) cmd = "town " + action.substring(9);
                 else if (action.startsWith("bring ")) cmd = "bring me " + action.substring(6);
                 else if (action.startsWith("give ")) cmd = "give me " + action.substring(5);
                 else if (action.startsWith("role ")) cmd = "you're our " + action.substring(5);
@@ -179,6 +191,8 @@ public final class ModelChat {
             case "build": return any(t, "build", "house", "shelter", "hut", "base");
             case "sleep": return any(t, "sleep", "bed", "tired", "night");
             case "team": return any(t, "team", "faction", "join", "together", "partner", "group");
+            case "unstuck": return any(t, "stuck", "unstuck", "trapped", "wedged", "move");
+            case "town": return any(t, "town", "village", "settlement", "market", "builder", "farmer", "miner", "guard", "trader");
             case "role": return any(t, "job", "role", "you're our", "youre our", "be our", "you can be", "in charge of");
             case "bring": case "get": case "give":
                 return action.split(" ").length >= 3 && any(t, "need", "out of", "want", "give", "bring", "get ", "have any", "lend", "spare", "short on", "ran out", "could use", "low on", "farm", "chop", "gather", "collect", "mine ", "grab", "fetch",

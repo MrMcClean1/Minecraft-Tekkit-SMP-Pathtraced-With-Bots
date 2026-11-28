@@ -90,6 +90,7 @@ public final class Bot {
     private Task townTask;
     private long retryTownAt;
     private int townFails;
+    public boolean townReady(long now) { return now >= retryTownAt; }
     private long lastRoleJob = -100000, lastLowHealth;
     public BlockPos stayAt;
     public String focusQuest;
@@ -274,15 +275,15 @@ public final class Bot {
             if (!entity.world.isAirBlock(head) && !head.equals(unstuck)) { unstuck = head; body.startBreaking(head); }
             return;
         }
-        // 96: trying to get somewhere and not moving for a minute: get unstuck.
+        // 96: trying to get somewhere and not moving for 30 seconds: get unstuck.
         // Keep the watch timer across brief nav.target()==null gaps (when moveTo fails and immediately retries).
         if (BotConfig.autoUnstuck && task != null && !(task instanceof com.mrmcclean.tekkitbots.act.Unstuck) && !task.has(com.mrmcclean.tekkitbots.act.Dungeons.Raid.class)) { // a raid: a boss throwing it about isn't being stuck
             if (nav.target() != null) lastNavActive = now;
             if (watchPos == null || now - lastNavActive > 60) { watchPos = body.feet(); watchAt = now; }
             else if (body.feet().distanceSq(watchPos) > 2 * 2) { watchPos = body.feet(); watchAt = now; }
-            else if (now - watchAt > 20 * 60) {
+            else if (now - watchAt > 20 * 30) {
                 TekkitBots.LOG.info("{} looks stuck at {} while {}", name, body.feet(), task.describe());
-                lastProblem = "No progress for a minute at " + body.feet() + " while " + task.describe();
+                lastProblem = "No progress for 30 seconds at " + body.feet() + " while " + task.describe();
                 com.mrmcclean.tekkitbots.plan.ModelPlanner.maybeAsk(this, now, true);
                 watchPos = null;
                 setTask(new com.mrmcclean.tekkitbots.act.Unstuck(), 96);
@@ -401,7 +402,7 @@ public final class Bot {
                 com.mrmcclean.tekkitbots.plan.ModelPlanner.Plan p = plan;
                 plan = null;
                 Task pt = p.make.get();
-                if (pt != null) { setTask(pt, 52); return; }
+                if (pt != null) { setTask(pt, 52); if (p.label.startsWith("work on town ")) townTask = pt; return; }
             }
         }
 
