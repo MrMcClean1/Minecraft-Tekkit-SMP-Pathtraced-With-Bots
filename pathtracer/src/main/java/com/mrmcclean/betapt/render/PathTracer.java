@@ -273,7 +273,8 @@ public final class PathTracer {
         FAITHFUL("Faithful", DEFAULT_REALISM, 1f, DEFAULT_CLOUD_SHADOWS, true, HELD_EVERYONE, HAND_BETA, true, DENOISER_ADVANCED, REFLECT_WATER, 1,
                 FX_WET | FX_GODRAYS),
         REALISTIC("Realistic", 1f, 1f, 0.85f, true, HELD_EVERYONE, HAND_TRACED, true, DENOISER_ADVANCED, REFLECT_ALL, 2, 63),
-        CINEMATIC("Cinematic", 0.85f, 1f, 0.75f, true, HELD_EVERYONE, HAND_BETA, true, DENOISER_ADVANCED, REFLECT_ALL, 2, 63 | FX_CINEMATIC);
+        CINEMATIC("Cinematic", 0.85f, 1f, 0.75f, true, HELD_EVERYONE, HAND_BETA, true, DENOISER_ADVANCED, REFLECT_WATER, 1,
+                FX_WET | FX_HAZE | FX_GODRAYS | FX_WAVING | FX_WAVES | FX_CINEMATIC);
         public final String label;
         final float realism, brightness, clouds;
         final boolean tracedMobs;
@@ -923,6 +924,10 @@ public final class PathTracer {
 
     /** Called from GameRendererMixin in place of Beta's world rendering. */
     public void renderFrame(Minecraft mc, float tickDelta) {
+        renderFrame(mc, tickDelta, null);
+    }
+
+    public void renderFrame(Minecraft mc, float tickDelta, Camera prebuiltCam) {
         if (program == 0 && !broken) {
             try { init(mc); }
             catch (Throwable t) { // a start-up failure turns the tracer off instead of stopping the game
@@ -964,7 +969,7 @@ public final class PathTracer {
         lastFrameNanos = now;
 
         // Beta has just set its camera up: use exactly that (the legacy order runs before Beta's camera exists)
-        Camera cam = legacyFrame ? Camera.from(mc.getRenderViewEntity(), tickDelta) : Camera.fromGl(mc.getRenderViewEntity(), tickDelta);
+        Camera cam = prebuiltCam != null ? prebuiltCam : (legacyFrame ? Camera.from(mc.getRenderViewEntity(), tickDelta) : Camera.fromGl(mc.getRenderViewEntity(), tickDelta));
         voxels.update(mc.world, cam.x, cam.z);
         int tableVersion = blocks.version;
         blocks.flush(); // rows for blocks traced from the world, added while reading chunks
