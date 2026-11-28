@@ -22,6 +22,7 @@ public final class Unstuck extends Task {
         if (age > 20 * 25) {
             if (!BotConfig.unstuckTeleport) return fail("I'm properly stuck, can someone dig me out?");
             BlockPos safe = safeSpot(b, 16);
+            if (safe == null) safe = safeSpot(b, 32);
             if (safe == null) return fail("I'm stuck and there's nowhere safe nearby");
             b.entity.connection.setPlayerLocation(safe.getX() + 0.5, safe.getY(), safe.getZ() + 0.5, b.entity.rotationYaw, 0);
             return Status.DONE;
@@ -66,15 +67,27 @@ public final class Unstuck extends Task {
     }
 
     /** The nearest dry place with solid ground under it, room to stand and no liquid/lava, out to r. */
-    static BlockPos safeSpot(Bot b, int r) {
+    public static BlockPos safeSpot(Bot b, int r) {
         BlockPos f = b.body.feet();
         BlockPos best = null; double bd = Double.MAX_VALUE;
-        for (BlockPos p : BlockPos.getAllInBox(f.add(-r, -4, -r), f.add(r, 8, r))) {
+        BlockPos fallback = null; double fbd = Double.MAX_VALUE;
+        for (BlockPos p : BlockPos.getAllInBox(f.add(-r, -4, -r), f.add(r, 12, r))) {
+            if (!b.entity.world.isBlockLoaded(p)) continue;
             if (!Terrain.standable(b.entity.world, p) || Terrain.liquid(b.entity.world.getBlockState(p)) || !Terrain.floor(b.entity.world, p.down())) continue;
-            if (!b.entity.world.canSeeSky(p) && p.getY() < f.getY()) continue;
             double dd = p.distanceSq(f);
-            if (dd > 2 && dd < bd) { bd = dd; best = p.toImmutable(); }
+            if (dd <= 2) continue;
+            if (b.entity.world.canSeeSky(p) || p.getY() >= f.getY()) {
+                if (dd < bd) { bd = dd; best = p.toImmutable(); }
+            } else if (dd < fbd) {
+                fbd = dd; fallback = p.toImmutable();
+            }
         }
-        return best;
+        if (best != null) return best;
+        if (fallback != null) return fallback;
+        // last resort: check dry surface straight above (escaping underwater overhangs / caves)
+        BlockPos top = b.entity.world.getTopSolidOrLiquidBlock(f);
+        if (Terrain.standable(b.entity.world, top) && !Terrain.liquid(b.entity.world.getBlockState(top)) && Terrain.floor(b.entity.world, top.down()))
+            return top;
+        return null;
     }
 }

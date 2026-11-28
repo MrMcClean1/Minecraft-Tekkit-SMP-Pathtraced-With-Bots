@@ -283,23 +283,30 @@ public final class Knowledge {
                 || (b.getRegistryName() != null && b.getRegistryName().getPath().contains("ore") && m == Material.ROCK);
     }
 
+    private static final java.util.concurrent.ConcurrentHashMap<IBlockState, Boolean> oreCache = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.concurrent.ConcurrentHashMap<IBlockState, Boolean> logCache = new java.util.concurrent.ConcurrentHashMap<>();
+
     public static boolean isOre(IBlockState s) {
-        Block b = s.getBlock();
-        if (b instanceof net.minecraft.block.BlockOre || b == Blocks.REDSTONE_ORE || b == Blocks.LIT_REDSTONE_ORE) return true;
-        try {
-            ItemStack form = new ItemStack(b, 1, b.damageDropped(s));
-            for (int id : OreDictionary.getOreIDs(form)) if (OreDictionary.getOreName(id).startsWith("ore")) return true;
-        } catch (Throwable ignored) {}
-        return false;
+        return oreCache.computeIfAbsent(s, st -> {
+            Block b = st.getBlock();
+            if (b instanceof net.minecraft.block.BlockOre || b == Blocks.REDSTONE_ORE || b == Blocks.LIT_REDSTONE_ORE) return true;
+            try {
+                ItemStack form = new ItemStack(b, 1, b.damageDropped(st));
+                for (int id : OreDictionary.getOreIDs(form)) if (OreDictionary.getOreName(id).startsWith("ore")) return true;
+            } catch (Throwable ignored) {}
+            return false;
+        });
     }
 
     public static boolean isLog(IBlockState s) {
-        if (s.getBlock() instanceof net.minecraft.block.BlockLog) return true;
-        try {
-            ItemStack form = new ItemStack(s.getBlock(), 1, s.getBlock().damageDropped(s));
-            for (int id : OreDictionary.getOreIDs(form)) { String n = OreDictionary.getOreName(id); if (n.equals("logWood") || n.startsWith("woodRubber")) return true; }
-        } catch (Throwable ignored) {}
-        return false;
+        return logCache.computeIfAbsent(s, st -> {
+            if (st.getBlock() instanceof net.minecraft.block.BlockLog) return true;
+            try {
+                ItemStack form = new ItemStack(st.getBlock(), 1, st.getBlock().damageDropped(st));
+                for (int id : OreDictionary.getOreIDs(form)) { String n = OreDictionary.getOreName(id); if (n.equals("logWood") || n.startsWith("woodRubber")) return true; }
+            } catch (Throwable ignored) {}
+            return false;
+        });
     }
 
     // ------------------------------------------------------------------ costs

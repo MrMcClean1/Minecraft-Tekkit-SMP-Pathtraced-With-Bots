@@ -148,6 +148,8 @@ public final class Body {
             ItemStack st = p().inventory.mainInventory.get(i);
             if (st.isEmpty()) continue;
             if (st.isItemStackDamageable() && st.getMaxDamage() - st.getItemDamage() < 2) continue; // about to break
+            // Skip plain non-tool items (blocks, food, ores) without invoking Forge BreakSpeed events 30x per lookup
+            if (st.getDestroySpeed(s) <= 1.0f && (s.getMaterial().isToolNotRequired() || !canHarvest(s, st))) continue;
             double sc = toolScore(s, pos, st);
             if (sc > bestScore * 1.0001) { bestScore = sc; bestSlot = i; }
         }
