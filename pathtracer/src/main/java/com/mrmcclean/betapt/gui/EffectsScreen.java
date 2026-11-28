@@ -26,8 +26,9 @@ public class EffectsScreen extends GuiScreen {
         this.buttonList.add(new GuiButton(6, right, top + 48, 150, 20, text(6)));
         this.buttonList.add(new GuiButton(8, left, top + 72, 150, 20, text(8)));
         this.buttonList.add(new GuiButton(9, right, top + 72, 150, 20, text(9)));
-        // the test switch: what runs at the next title screen (then it switches itself off)
-        this.buttonList.add(new GuiButton(7, this.width / 2 - 100, top + 96, 200, 20, testText()));
+        // cinematic shader mode and the test switch share this row
+        this.buttonList.add(new GuiButton(15, left, top + 96, 150, 20, text(15)));
+        this.buttonList.add(new GuiButton(7, right, top + 96, 150, 20, testText()));
         // particles and rain (moved here from the main page, which has the Quality button now)
         GuiButton particles = new GuiButton(10, this.width / 2 - 155, top + 120, 150, 20, "Particles, rain: Minecraft");
         particles.enabled = false; // traced light on particles isn't on 1.12 yet
@@ -61,6 +62,7 @@ public class EffectsScreen extends GuiScreen {
             case 8 -> "Nights: " + (pt.darkNights ? "Dark (Beta)" : "Bright");
             case 9 -> "Hand collision: " + onOff(pt.handCollide);
             case 10 -> "Particles, rain: " + (pt.particleLight ? "Traced light" : "Minecraft");
+            case 15 -> "Cinematic shader: " + onOff(pt.fxCinematic);
             default -> "";
         };
     }
@@ -77,6 +79,11 @@ public class EffectsScreen extends GuiScreen {
             "Dark dims the picture at night, as Beta's nights are.",
             "OFF: walls you stand at don't hide the traced hand (Beta).",
             "Particles and rain are drawn and lit by Minecraft on 1.12.",
+            "Distant Horizons far terrain beyond the tracer's range.",
+            "NVIDIA RTX: DLSS, Ray Reconstruction, Frame Generation...",
+            "Photo mode and time-lapse recording.",
+            "IC2 machines, BuildCraft engines and lava in tanks/pipes glow.",
+            "Volumetric clouds, valley mist, HDR bloom, ACES grading, caustics.",
     };
     private int hovered;
 
@@ -93,6 +100,7 @@ public class EffectsScreen extends GuiScreen {
             case 8 -> pt.darkNights = !pt.darkNights;
             case 9 -> pt.handCollide = !pt.handCollide;
             case 10 -> pt.particleLight = !pt.particleLight;
+            case 15 -> pt.fxCinematic = !pt.fxCinematic;
             case 7 -> { // Off -> Quick -> Full -> Off
                 com.mrmcclean.betapt.config.BetaPTConfig.TestMode[] all = com.mrmcclean.betapt.config.BetaPTConfig.TestMode.values();
                 com.mrmcclean.betapt.config.BetaPTConfig.TestMode next = all[(com.mrmcclean.betapt.config.BetaPTConfig.testMode().ordinal() + 1) % all.length];
@@ -121,8 +129,7 @@ public class EffectsScreen extends GuiScreen {
         hovered = 0;
         for (Object o : this.buttonList) {
             GuiButton w = (GuiButton) o;
-            int bw = w.id == 7 ? 200 : 150;
-            if (w.id >= 1 && w.id <= 10 && mouseX >= w.x && mouseY >= w.y && mouseX < w.x + bw && mouseY < w.y + 20) hovered = w.id;
+            if (w.id >= 1 && w.id <= 15 && mouseX >= w.x && mouseY >= w.y && mouseX < w.x + 150 && mouseY < w.y + 20) hovered = w.id;
         }
         String help = hovered > 0 ? HELP[hovered] : "Presets set these too. Done on the main page saves.";
         this.drawCenteredString(this.fontRenderer, help, this.width / 2, Math.min(this.height - 10, top + 194), 0xA0A0A0); // under Done
