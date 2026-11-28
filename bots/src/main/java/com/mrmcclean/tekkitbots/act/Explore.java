@@ -10,18 +10,25 @@ import net.minecraft.util.math.ChunkPos;
  * to, on the surface. Done when it gets there (or as far as it can).
  */
 public final class Explore extends Task {
-    final int distance; BlockPos goal; int tries;
+    final int distance; BlockPos goal, progPos; int tries, progAge;
     static int farHits;
     public Explore(int distance) { this.distance = distance; }
     @Override public String describe() { return "exploring"; }
 
     @Override protected Status run(Bot b) {
+        BlockPos feet = b.body.feet();
+        if (progPos == null || feet.distanceSq(progPos) > 4 * 4) { progPos = feet; progAge = age; }
+        else if (age - progAge > 20 * 25) {
+            goal = null; progPos = feet; progAge = age;
+            if (++tries > 4) return fail("couldn't get anywhere new (stalled)");
+        }
         if (goal == null) {
             goal = pick(b);
             if (goal == null) return fail("nowhere new to go");
         }
         if (age > 3000) return Status.DONE;
-        Navigator.Status s = b.nav.moveTo(goal, 6, tries > 1); // walled in (a hut, a pit): dig out after a couple of tries
+        boolean allowDig = tries > 0 || b.entity.isInWater() || feet.getY() < b.surfaceY(feet.getX(), feet.getZ()) - 3;
+        Navigator.Status s = b.nav.moveTo(goal, 6, allowDig); // walled in (a hut, a pit, water): dig/climb out
         if (s == Navigator.Status.ARRIVED) return Status.DONE;
         if (s == Navigator.Status.FAILED) {
             goal = null;
@@ -52,6 +59,10 @@ public final class Explore extends Task {
                 if (Math.abs(col.top - at.getY()) > 40) score -= 1.5;
                 if (!col.biome.isEmpty() && !b.memory.seenBiome(col.biome)) score += 1.5;
                 farHits++;
+            } else if (b.entity.world.isBlockLoaded(new BlockPos(x, at.getY(), z))) {
+                int sy = b.surfaceY(x, z);
+                if (com.mrmcclean.tekkitbots.nav.Terrain.water(b.entity.world.getBlockState(new BlockPos(x, sy, z)))
+                        || com.mrmcclean.tekkitbots.nav.Terrain.water(b.entity.world.getBlockState(new BlockPos(x, Math.max(1, sy - 1), z)))) score -= 4;
             }
             // stay out of the ocean if possible, and away from home at night is fine
             if (score > bestScore) { bestScore = score; best = new BlockPos(x, 0, z); }

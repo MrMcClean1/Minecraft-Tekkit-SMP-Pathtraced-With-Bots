@@ -206,11 +206,17 @@ public final class Pathfinder {
                 add(cur, n, DIAG, Path.Move.DIAGONAL);
         }
         // up and down in water and on ladders
-        if (inWater || onLadder) {
+        if (inWater) {
             BlockPos u = c.up();
-            if (Terrain.passable(w, u) && Terrain.passable(w, u.up())) add(cur, u, inWater ? SWIM : LADDER_UP, inWater ? Path.Move.SWIM : Path.Move.CLIMB);
+            // only swim straight up into another water block (never mid-air above the surface; climbing onto a bank uses UP)
+            if (Terrain.water(Terrain.state(w, u)) && Terrain.passable(w, u.up())) add(cur, u, SWIM, Path.Move.SWIM);
             BlockPos d = c.down();
-            if (Terrain.passable(w, d) && (Terrain.water(Terrain.state(w, d)) || Terrain.ladder(w, d))) add(cur, d, inWater ? SWIM : LADDER_DOWN, inWater ? Path.Move.SWIM : Path.Move.CLIMB);
+            if (Terrain.passable(w, d) && Terrain.water(Terrain.state(w, d))) add(cur, d, SWIM, Path.Move.SWIM);
+        } else if (onLadder) {
+            BlockPos u = c.up();
+            if (Terrain.passable(w, u) && Terrain.passable(w, u.up())) add(cur, u, LADDER_UP, Path.Move.CLIMB);
+            BlockPos d = c.down();
+            if (Terrain.passable(w, d) && Terrain.ladder(w, d)) add(cur, d, LADDER_DOWN, Path.Move.CLIMB);
         }
         if (breaker == null) return;
         // dig straight down (never into lava or a long fall)

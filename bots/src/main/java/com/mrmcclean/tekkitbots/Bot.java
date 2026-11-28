@@ -766,6 +766,11 @@ public final class Bot {
 
     /** The nearest block (within r) matching, looking only at loaded chunks; exposedOnly follows fairVision. */
     public BlockPos scanFor(Predicate<IBlockState> what, int r, boolean exposedOnly) {
+        return scanFor((pos, s) -> what.test(s), r, exposedOnly);
+    }
+
+    /** The nearest block (within r) matching pos and state, looking only at loaded chunks; exposedOnly follows fairVision. */
+    public BlockPos scanFor(java.util.function.BiPredicate<BlockPos, IBlockState> what, int r, boolean exposedOnly) {
         World w = entity.world;
         BlockPos at = body.feet();
         BlockPos best = null;
@@ -782,7 +787,7 @@ public final class Bot {
                 p.setPos(at.getX() + dx, y, at.getZ() + dz);
                 if (!w.isBlockLoaded(p)) continue;
                 IBlockState s = w.getBlockState(p);
-                if (!what.test(s)) continue;
+                if (!what.test(p, s)) continue;
                 if (exposedOnly && BotConfig.fairVision && !exposed(w, p)) continue;
                 bd = dd;
                 best = p.toImmutable();
