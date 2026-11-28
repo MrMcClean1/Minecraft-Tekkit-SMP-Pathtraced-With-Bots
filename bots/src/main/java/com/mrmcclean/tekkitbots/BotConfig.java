@@ -136,7 +136,7 @@ public final class BotConfig {
     public static boolean invulnerable = false;
     public static String invulnerablePlayers = "";
     public static String botChat = "replies";       // replies (default): only when spoken to or about your order; all: updates and small talk too; off: silent (/bot chat)          // names over the bots (they're players: the game's own tags); /bot nametags off // bots follow the quest book and say what to do next ("what next?", /bot next)
-    public static boolean towns = true;            // bots with jobs grow a village (on by default): three or more bots found one by themselves; /bot town start founds one where you stand
+    public static boolean towns = false;           // bots with jobs grow a village (off by default so bots act as independent players; /bot town on or /bot town start to form a town)
     public static int townDaysPerHouse = 1;        // in-game days between new plots
     public static boolean timber = true;           // bots fell whole verified trees when Timber/TreeCapitator is enabled (/bot timber off to disable)
     public static boolean progressRun = false;     // one bot plays the quest book on its own and logs a speedrun

@@ -77,6 +77,20 @@ public final class Home {
 
         private BlockPos flatSpot(Bot b) {
             BlockPos at = b.body.feet();
+            // Spread out from other bots' bases so each independent player claims its own territory
+            if (nearOtherHome(b, at, 30)) {
+                double a = (Math.abs(b.name.hashCode()) % 360) * Math.PI / 180.0;
+                int dist = 42 + (Math.abs(b.name.hashCode()) % 20);
+                BlockPos far = at.add((int) Math.round(Math.cos(a) * dist), 0, (int) Math.round(Math.sin(a) * dist));
+                far = new BlockPos(far.getX(), b.surfaceY(far.getX(), far.getZ()), far.getZ());
+                if (flat(b, far) && !nearOtherHome(b, far, 26)) return far;
+            }
+            for (int r = 0; r <= 18; r += 3)
+                for (int i = 0; i < 8; i++) {
+                    BlockPos c = at.add(r == 0 ? 0 : b.rand.nextInt(2 * r + 1) - r, 0, r == 0 ? 0 : b.rand.nextInt(2 * r + 1) - r);
+                    c = new BlockPos(c.getX(), b.surfaceY(c.getX(), c.getZ()), c.getZ());
+                    if (flat(b, c) && !nearOtherHome(b, c, 26)) return c;
+                }
             for (int r = 0; r <= 12; r += 3)
                 for (int i = 0; i < 8; i++) {
                     BlockPos c = at.add(r == 0 ? 0 : b.rand.nextInt(2 * r + 1) - r, 0, r == 0 ? 0 : b.rand.nextInt(2 * r + 1) - r);
@@ -84,6 +98,15 @@ public final class Home {
                     if (flat(b, c)) return c;
                 }
             return null;
+        }
+
+        private boolean nearOtherHome(Bot b, BlockPos p, int minDist) {
+            for (Bot o : com.mrmcclean.tekkitbots.BotManager.INSTANCE.all()) {
+                if (o == b || o.dim() != b.dim()) continue;
+                BlockPos oh = o.home();
+                if (oh != null && oh.distanceSq(p) < minDist * minDist) return true;
+            }
+            return false;
         }
 
         private boolean flat(Bot b, BlockPos c) {
