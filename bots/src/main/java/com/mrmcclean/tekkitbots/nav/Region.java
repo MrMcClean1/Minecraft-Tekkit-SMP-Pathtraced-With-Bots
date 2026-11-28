@@ -135,14 +135,22 @@ public final class Region {
             if (c[1] == Integer.MIN_VALUE) break;
             cx = (int) c[1]; cz = (int) c[2];
         }
+        // Keep the waypoint inside the bot's own loaded chunk radius (at chunkRadius=2, unloaded chunks start ~17 blocks
+        // away; picking >=32 blocks landed in unloaded BEDROCK and failed every moveTo when no real player was nearby).
+        int maxDist = com.mrmcclean.tekkitbots.BotConfig.chunkRadius > 0
+                ? Math.max(12, com.mrmcclean.tekkitbots.BotConfig.chunkRadius * 16 - 10) : 32;
+        BlockPos best = null;
         for (int i = 0; i < cells.size() - 1; i++) {
             int[] c = cells.get(i);
             int x = c[0] * CELL + CELL / 2, z = c[1] * CELL + CELL / 2;
-            if (Math.sqrt((double) (x - start.getX()) * (x - start.getX()) + (double) (z - start.getZ()) * (z - start.getZ())) < 32) continue;
+            double dist = Math.sqrt((double) (x - start.getX()) * (x - start.getX()) + (double) (z - start.getZ()) * (z - start.getZ()));
+            if (dist < 10) continue;
             long[] l = land(w, c[0], c[1]);
-            coarse++;
-            return new BlockPos(x, l[1] == 3 ? start.getY() : (int) l[0], z);
+            if (l[1] == 3) break;
+            best = new BlockPos(x, (int) l[0], z);
+            if (dist >= maxDist) break;
         }
+        if (best != null) { coarse++; return best; }
         return null; // the target's own cell is next: plan to the target itself
     }
 }

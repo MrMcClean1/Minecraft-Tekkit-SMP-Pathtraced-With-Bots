@@ -370,11 +370,12 @@ public final class Navigator {
         float want = (float) (MathHelper.atan2(z - p.posZ, x - p.posX) * 180 / Math.PI) - 90f;
         double hd = Math.sqrt((x - p.posX) * (x - p.posX) + (z - p.posZ) * (z - p.posZ));
         // right on the point: no turning (the way to it swings round as the bot jitters, which looked like spinning)
-        float yaw = hd < 0.3 ? p.rotationYaw : p.rotationYaw + MathHelper.clamp(MathHelper.wrapDegrees(want - p.rotationYaw), -45f, 45f);
+        double dead = p.isInWater() ? 0.55 : 0.3;
+        float yaw = hd < dead ? p.rotationYaw : p.rotationYaw + MathHelper.clamp(MathHelper.wrapDegrees(want - p.rotationYaw), -45f, 45f);
         p.rotationYaw = yaw; p.rotationYawHead = yaw;
         p.rotationPitch = 0;
         float off = Math.abs(MathHelper.wrapDegrees(want - yaw));
-        bot.keys.forward = hd < 0.3 ? 0.3f : off > 75 ? (hd > 1.5 ? 0 : 0.3f) : slow || off > 35 ? 0.5f : 1f;
+        bot.keys.forward = hd < dead ? (p.isInWater() ? 0.6f : 0.3f) : off > 75 ? (hd > 1.5 ? 0 : 0.3f) : slow || off > 35 ? 0.5f : 1f;
     }
 
     /** The first block that has to go before this step can be taken, or null. */

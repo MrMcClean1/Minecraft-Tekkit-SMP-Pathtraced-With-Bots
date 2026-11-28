@@ -89,6 +89,7 @@ public final class Bot {
     public long lastGroupOrder = -100000;
     private Task townTask;
     private long retryTownAt;
+    private int townFails;
     private long lastRoleJob = -100000, lastLowHealth;
     public BlockPos stayAt;
     public String focusQuest;
@@ -104,7 +105,7 @@ public final class Bot {
     public boolean planAsked; public long lastPlanAsk = -100000; public int planCount, planAnswers, moveStyle;
     /** The last few things it tried and how they went, for the model. */
     public final java.util.LinkedList<String> outcomes = new java.util.LinkedList<>();
-    private BlockPos watchPos; private long watchAt;
+    private BlockPos watchPos; private long watchAt, lastNavActive;
     /** Players took it off quests: until this time (ms since epoch), Long.MAX_VALUE for good, 0 when it's on them. */
     public long questsOffUntil;
     public boolean questsOff() {
@@ -177,7 +178,10 @@ public final class Bot {
         if (s == Task.Status.FAILED && !lastDenied.isEmpty() && entity.world.getTotalWorldTime() - lastDeniedSaid > 20 * 60 * 5) { lastDeniedSaid = entity.world.getTotalWorldTime(); say("I left something alone: " + lastDenied + "."); lastDenied = ""; }
         if (s == Task.Status.FAILED) {
             lastProblem = t.failure;
-            if (t == townTask) retryTownAt = entity.world.getTotalWorldTime() + 20 * 60;
+            if (t == townTask) {
+                townFails = Math.min(townFails + 1, 5);
+                retryTownAt = entity.world.getTotalWorldTime() + 20L * 60 * Math.min(5, townFails);
+            }
             if (t.priority >= 50) com.mrmcclean.tekkitbots.plan.ModelPlanner.maybeAsk(this, entity.world.getTotalWorldTime(), true);
             if (t instanceof Explore) lastExploreFail = entity.world.getTotalWorldTime();
             if (!(t instanceof Explore) || entity.world.getTotalWorldTime() - lastExploreLog > 1200) {
@@ -190,6 +194,7 @@ public final class Bot {
                 voice.orderFailed(o, t.failure);
             }
         } else {
+            if (t == townTask) townFails = 0;
             Order o = orders.peek();
             if (o != null && t instanceof OrderTask && ((OrderTask) t).order == o && o.kind != Order.Kind.FOLLOW && o.kind != Order.Kind.STAY) {
                 orders.poll();
@@ -247,9 +252,11 @@ public final class Bot {
             if (!entity.world.isAirBlock(head) && !head.equals(unstuck)) { unstuck = head; body.startBreaking(head); }
             return;
         }
-        // 96: trying to get somewhere and not moving for a minute: get unstuck
+        // 96: trying to get somewhere and not moving for a minute: get unstuck.
+        // Keep the watch timer across brief nav.target()==null gaps (when moveTo fails and immediately retries).
         if (BotConfig.autoUnstuck && task != null && !(task instanceof com.mrmcclean.tekkitbots.act.Unstuck) && !task.has(com.mrmcclean.tekkitbots.act.Dungeons.Raid.class)) { // a raid: a boss throwing it about isn't being stuck
-            if (nav.target() == null || watchPos == null) { watchPos = body.feet(); watchAt = now; }
+            if (nav.target() != null) lastNavActive = now;
+            if (watchPos == null || now - lastNavActive > 60) { watchPos = body.feet(); watchAt = now; }
             else if (body.feet().distanceSq(watchPos) > 2 * 2) { watchPos = body.feet(); watchAt = now; }
             else if (now - watchAt > 20 * 60) {
                 TekkitBots.LOG.info("{} looks stuck at {} while {}", name, body.feet(), task.describe());

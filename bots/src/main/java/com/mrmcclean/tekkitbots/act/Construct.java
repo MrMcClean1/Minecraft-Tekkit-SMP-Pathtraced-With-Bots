@@ -54,13 +54,19 @@ public final class Construct {
     /** One of the plans, in front of whoever asked (origin = front-left corner, facing as Minecraft numbers it). */
     public static final class BuildPlan extends Task {
         final Blueprint plan; final BlockPos origin; final int facing;
-        int index, placed, shortOf; final java.util.Set<Integer> retried = new java.util.HashSet<>();
+        int index, placed, shortOf, blockStall, navFails; final java.util.Set<Integer> retried = new java.util.HashSet<>();
         public BuildPlan(Blueprint plan, BlockPos origin, int facing) { this.plan = plan; this.origin = origin; this.facing = facing; }
         @Override public String describe() { return "building a " + plan.name + " (" + index * 100 / Math.max(1, plan.blocks.size()) + "% done)"; }
 
         BlockPos at(int[] pb) { int[] w = Blueprint.place(pb, origin.getX(), origin.getY(), origin.getZ(), facing); return new BlockPos(w[0], w[1], w[2]); }
 
         int left(int id) { int n = 0; for (int i = index; i < plan.blocks.size(); i++) if (plan.blocks.get(i)[3] == id) n++; return n; }
+
+        private void skipOrDefer() {
+            navFails = 0; blockStall = 0;
+            if (retried.add(index)) plan.blocks.add(plan.blocks.remove(index));
+            else index++;
+        }
 
         @Override protected Status run(Bot b) {
             World w = b.entity.world;
@@ -69,7 +75,7 @@ public final class Construct {
                 IBlockState s = w.getBlockState(at(pb));
                 boolean done = pb[3] == 0 ? s.getBlock().isReplaceable(w, at(pb)) || Terrain.liquid(s) || !Protection.canBotBreak(b, at(pb)) : is(s, pb[3]);
                 if (!done) break;
-                index++;
+                index++; navFails = 0; blockStall = 0;
             }
             if (index >= plan.blocks.size()) return Status.DONE;
             int[] pb = plan.blocks.get(index);
@@ -77,7 +83,7 @@ public final class Construct {
             IBlockState there = w.getBlockState(pos);
             if (pb[3] == 0 || !(there.getBlock().isReplaceable(w, pos) || Terrain.liquid(there))) {
                 // clear it first (what may be broken only: never someone's build)
-                if (!Protection.canBotBreak(b, pos)) { index++; return Status.RUNNING; }
+                if (!Protection.canBotBreak(b, pos)) { index++; navFails = 0; blockStall = 0; return Status.RUNNING; }
                 return start(new Basic.Mine(pos));
             }
             Predicate<ItemStack> mat = material(pb[3]);
@@ -90,28 +96,47 @@ public final class Construct {
             double dx = pos.getX() + 0.5 - b.entity.posX, dz = pos.getZ() + 0.5 - b.entity.posZ, up = pos.getY() + 0.5 - b.entity.posY;
             BlockPos feet = b.body.feet();
             if (pos.getX() == feet.getX() && pos.getZ() == feet.getZ() && (pos.getY() == feet.getY() || pos.getY() == feet.getY() + 1)) {
-                BlockPos mid = at(new int[]{plan.width / 2, 0, plan.depth / 2, 0});
-                BlockPos step = feet.add(Integer.signum(mid.getX() - feet.getX()) * 2, 0, Integer.signum(mid.getZ() - feet.getZ()) * 2);
-                b.nav.moveTo(step, 0.5, false);
+                blockStall++;
+                if (blockStall <= 60) {
+                    BlockPos mid = at(new int[]{plan.width / 2, 0, plan.depth / 2, 0});
+                    int sx = Integer.signum(mid.getX() - feet.getX()), sz = Integer.signum(mid.getZ() - feet.getZ());
+                    BlockPos step = (sx != 0 || sz != 0) ? feet.add(sx * 2, 0, sz * 2) : feet.east();
+                    if (b.nav.moveTo(step, 0.5, false) == Navigator.Status.FAILED) blockStall = 61;
+                }
+                if (blockStall > 60) {
+                    BlockPos alt = null;
+                    for (EnumFacing f : EnumFacing.HORIZONTALS) {
+                        BlockPos p2 = feet.offset(f);
+                        if (Terrain.standable(w, p2) && !Terrain.liquid(w.getBlockState(p2))) { alt = p2; break; }
+                    }
+                    if (alt == null || b.nav.moveTo(alt, 0.4, false) == Navigator.Status.FAILED || blockStall > 140) skipOrDefer();
+                }
                 return Status.RUNNING;
             }
             if (Math.sqrt(dx * dx + dz * dz) > 6.5 || up > 9.5 || up < -3) {
                 Navigator.Status s = b.nav.moveTo(new BlockPos(pos.getX(), Math.min(feet.getY(), pos.getY()), pos.getZ()), 3, true);
-                if (s == Navigator.Status.FAILED && age > 200 && retried.add(index)) { plan.blocks.add(plan.blocks.remove(index)); }
+                if (s == Navigator.Status.FAILED || s == Navigator.Status.ARRIVED) {
+                    if (++navFails >= 3) {
+                        if (dx * dx + dz * dz > 24 * 24) return fail("couldn't get back to the build site");
+                        skipOrDefer();
+                    }
+                } else if (++blockStall > 20 * 60) {
+                    if (dx * dx + dz * dz > 24 * 24) return fail("took too long getting back to the build site");
+                    skipOrDefer();
+                }
                 return Status.RUNNING;
             }
             b.nav.stop();
             if (age % 3 != 0) return Status.RUNNING;
-            if (b.body.place(pos, mat)) { placed++; shortOf = 0; index++; }
-            else if (retried.add(index)) plan.blocks.add(plan.blocks.remove(index)); // nothing to put it against yet: later
-            else index++;
+            if (b.body.place(pos, mat)) { placed++; shortOf = 0; navFails = 0; blockStall = 0; index++; }
+            else skipOrDefer();
             return Status.RUNNING;
         }
     }
 
     /** A 9 x 9 field around a spot: till it, plant wheat, harvest it when ripe and plant again, for as long as it's told to. */
     public static final class Farm extends Task {
-        final BlockPos center; int cursor, harvested, planted;
+        final BlockPos center; int cursor, harvested, planted, tileTicks, useTries;
         public Farm(BlockPos center) { this.center = center; }
         @Override public String describe() { return "farming (" + harvested + " wheat so far)"; }
 
@@ -141,13 +166,18 @@ public final class Construct {
                 else if (sb == Blocks.GRASS || sb == Blocks.DIRT) what = 2;
                 else if (sb == Blocks.FARMLAND && b.body.count(s -> s.getItem() == Items.WHEAT_SEEDS) > 0) what = 3;
                 else continue;
-                cursor = i;
-                if (what == 1 || what == 4) { if (what == 4) harvested++; return start(new Basic.Mine(above)); }
-                if (!b.body.canReach(soil)) { b.nav.moveNear(soil, false); return Status.RUNNING; }
+                if (cursor != i) { cursor = i; tileTicks = 0; useTries = 0; }
+                if (what == 1 || what == 4) { tileTicks = 0; useTries = 0; if (what == 4) harvested++; return start(new Basic.Mine(above)); }
+                if (!b.body.canReach(soil)) {
+                    Navigator.Status s = b.nav.moveNear(soil, false);
+                    if (s == Navigator.Status.FAILED || ++tileTicks > 120) { cursor = (i + 1) % 81; tileTicks = 0; useTries = 0; }
+                    return Status.RUNNING;
+                }
                 b.nav.stop();
                 if (age % 4 != 0) return Status.RUNNING;
                 if (what == 2) { b.body.hold(s -> s.getItem() instanceof ItemHoe); b.body.use(soil, EnumFacing.UP); }
                 else { b.body.hold(s -> s.getItem() == Items.WHEAT_SEEDS); b.body.use(soil, EnumFacing.UP); planted++; }
+                if (++useTries > 8) { cursor = (i + 1) % 81; tileTicks = 0; useTries = 0; }
                 return Status.RUNNING;
             }
             // nothing to do just now: look again in half a minute (tall grass nearby gives seeds if it has none)
