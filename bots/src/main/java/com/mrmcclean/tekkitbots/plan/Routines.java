@@ -52,22 +52,52 @@ public final class Routines {
         if (!BotConfig.progressionGuide || b.entity == null) return null;
         long now = b.entity.world.getTotalWorldTime();
         if (now < b.routineRest) return null;
-        b.routineRest = now + 20 * 30;
-        int r = b.routineStep++ % 7;
+        b.routineRest = now + 20 * 25;
         BlockPos home = b.home(), chest = b.memory.place("chest", b.dim());
+        // Independent player foundation: establish a furnished base (shelter, chest, table, furnace, machines) first
+        if (home == null && b.dim() == 0) {
+            return new Home.Base();
+        }
+        // If carrying any newly crafted machine that isn't placed at home yet, go place it at base
+        if (home != null && b.dim() == 0 && BotConfig.useMachines) {
+            for (Machines.Kind k : Machines.kinds) {
+                String key = "machine:" + k.name;
+                BlockPos had = b.memory.place(key, b.dim());
+                if ((had == null || had.distanceSq(home) >= 16 * 16) && b.body.count(Want.of(k.item)) > 0) {
+                    return new Home.Base();
+                }
+            }
+        }
+        int r = b.routineStep++ % 9;
         switch (r) {
             case 0: return new Obtain(Want.of(Items.COAL), b.body.count(Want.of(Items.COAL)) + 16);
             case 1: return new Obtain(Want.ore("oreIron"), b.body.count(Want.ore("oreIron")) + 8);
             case 2: return new Obtain(Want.ore("logWood"), b.body.count(Want.ore("logWood")) + 16);
             case 3: {
-                // build onto home: a house in a row east of it, one more each round (four at most)
-                int built = b.stats.getOrDefault("routineHouses", 0);
-                if (home == null || built >= 4) return chest != null ? new Store(chest) : new Explore(96);
-                b.stats.put("routineHouses", built + 1);
-                BlockPos at = b.entity.world.getTopSolidOrLiquidBlock(home.add(10 + built * 10, 0, 4));
-                return new Construct.BuildPlan(Blueprint.of("house", 0), at, 0);
+                // personal wheat farm beside home
+                if (home != null && b.dim() == 0) {
+                    BlockPos farm = b.memory.place("farm", b.dim());
+                    if (farm == null) {
+                        farm = b.entity.world.getTopSolidOrLiquidBlock(home.add(0, 0, 10));
+                        b.memory.place("farm", b.dim(), farm);
+                    }
+                    return new Construct.Farm(farm);
+                }
+                return new Obtain(Want.of(Items.BREAD), b.body.count(Want.of(Items.BREAD)) + 4);
             }
-            case 4: { // the pack's machines: ores and the like through the ones it knows (macerator first: two dusts an ore)
+            case 4: {
+                // expand base around home with varied structures (up to 8, ending with a castle)
+                int built = b.stats.getOrDefault("routineHouses", 0);
+                if (home == null || b.dim() != 0 || built >= 8) return chest != null ? new Store(chest) : new Explore(96);
+                String[] kinds = {"house", "tower", "house", "wall", "house", "tower", "house", "castle"};
+                String kind = kinds[Math.min(built, kinds.length - 1)];
+                int[][] ring = {{12, 0}, {-14, 0}, {0, -14}, {14, 14}, {-14, -14}, {14, -14}, {-14, 14}, {22, 0}};
+                int[] off = ring[built % ring.length];
+                b.stats.put("routineHouses", built + 1);
+                BlockPos at = b.entity.world.getTopSolidOrLiquidBlock(home.add(off[0], 0, off[1]));
+                return new Construct.BuildPlan(Blueprint.of(kind, kind.equals("wall") ? 11 : 0), at, built & 3);
+            }
+            case 5: { // the pack's machines: ores and the like through the ones it knows (macerator first: two dusts an ore)
                 for (Machines.Recipe mr : Machines.all) {
                     int have = b.body.count(mr.input());
                     if (have >= mr.amount) return new com.mrmcclean.tekkitbots.act.Process(mr, Math.min(16, have / mr.amount));
@@ -75,10 +105,15 @@ public final class Routines {
                 Task t = packItem(b);
                 return t != null ? t : new Explore(128);
             }
-            case 5: { Task t = packItem(b); if (t != null) return t; }
-            // fall through: nothing new to make
+            case 6: {
+                // work through modded items & machines for the base
+                Task t = packItem(b);
+                if (t != null) return t;
+            }
+            case 7:
+                if (chest != null && b.body.freeSlots() < 16) return new Store(chest);
+                // fall through
             default:
-                if (chest != null && b.body.freeSlots() < 12) return new Store(chest);
                 return new Explore(128);
         }
     }
