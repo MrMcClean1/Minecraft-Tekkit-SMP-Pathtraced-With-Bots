@@ -27,6 +27,8 @@ public final class PtHooks {
         return PathTracer.INSTANCE.active() && mc.world != null && mc.getRenderViewEntity() != null;
     }
 
+    private static com.mrmcclean.betapt.render.Camera frameCam;
+
     /**
      * Camera matrices are set (EntityRenderer.setupCameraTransform): trace the world with exactly that camera, filling
      * the colour and depth buffers. Every bit of OpenGL state the tracer touches is put back, because 1.12 keeps its
@@ -35,9 +37,11 @@ public final class PtHooks {
     public static void traceWorld(float partialTicks) {
         com.mrmcclean.betapt.compat.DistantHorizonsBridge.captureCamera(); // before anything else touches the matrices
         com.mrmcclean.betapt.compat.DistantHorizonsBridge.overrides(active());
-        if (!active()) return;
+        if (!active()) { frameCam = null; return; }
         Minecraft mc = Minecraft.getMinecraft();
         com.mrmcclean.betapt.render.PhotoMode.applyTime(mc); // photo mode's own time of day, held every frame
+        com.mrmcclean.betapt.render.Camera cam = frameCam;
+        frameCam = null;
         int fbo = GL11.glGetInteger(GL30.GL_FRAMEBUFFER_BINDING);
         int program = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM);
         int vao = GL11.glGetInteger(GL30.GL_VERTEX_ARRAY_BINDING);
@@ -46,7 +50,7 @@ public final class PtHooks {
         GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
         GL11.glPushClientAttrib(GL11.GL_ALL_CLIENT_ATTRIB_BITS);
         try {
-            PathTracer.INSTANCE.renderFrame(mc, partialTicks);
+            PathTracer.INSTANCE.renderFrame(mc, partialTicks, cam);
         } catch (Throwable t) {
             BetaPT.LOGGER.error("Path tracer frame failed: back to Minecraft's renderer", t);
             PathTracer.INSTANCE.broken = true;
@@ -68,8 +72,12 @@ public final class PtHooks {
      * model boxes are recorded for the tracer (EntityCapture).
      */
     public static void dryPass(float partialTicks) {
-        if (!active() || !PathTracer.INSTANCE.tracesMobs()) return;
+        if (!active()) { frameCam = null; return; }
         Minecraft mc = Minecraft.getMinecraft();
+        // Capture this frame's camera BEFORE dryPass so EntityCapture.setView() uses THIS frame's pose,
+        // never last frame's (prevents 1-frame jitter on mobs, bots, chests, pipes and machines while moving).
+        frameCam = com.mrmcclean.betapt.render.Camera.fromGl(mc.getRenderViewEntity(), partialTicks);
+        if (!PathTracer.INSTANCE.tracesMobs()) return;
         com.mrmcclean.betapt.render.EntityCapture.begin();
         GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
         net.minecraft.client.renderer.GlStateManager.pushMatrix();
