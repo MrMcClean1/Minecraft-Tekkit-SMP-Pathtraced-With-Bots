@@ -149,6 +149,28 @@ public final class Bot {
     public void control() {
         keys.clear();
         if (entity.isPlayerSleeping()) { applyKeys(); return; }
+        // 100: stuck inside an opaque block (falling sand/gravel or quarry wall): break out immediately every tick
+        if (entity.isEntityInsideOpaqueBlock()) {
+            BlockPos head = new BlockPos(entity.posX, entity.posY + entity.getEyeHeight(), entity.posZ);
+            BlockPos feet = body.feet();
+            if (!entity.world.isAirBlock(head) && com.mrmcclean.tekkitbots.faction.Protection.canBotBreak(this, head) && !head.equals(unstuck)) {
+                unstuck = head; body.startBreaking(head);
+            } else if (!entity.world.isAirBlock(feet) && !Terrain.passable(entity.world, feet) && com.mrmcclean.tekkitbots.faction.Protection.canBotBreak(this, feet) && !feet.equals(unstuck)) {
+                unstuck = feet; body.startBreaking(feet);
+            }
+            if (entity.hurtTime > 0 && BotConfig.unstuckTeleport) {
+                BlockPos out = com.mrmcclean.tekkitbots.act.Unstuck.safeSpot(this, 6);
+                if (out == null) out = com.mrmcclean.tekkitbots.act.Unstuck.safeSpot(this, 16);
+                if (out != null) {
+                    entity.connection.setPlayerLocation(out.getX() + 0.5, out.getY(), out.getZ() + 0.5, entity.rotationYaw, 0);
+                    unstuck = null;
+                }
+            }
+            keys.jump = true;
+            applyKeys();
+            return;
+        }
+        unstuck = null;
         Task active = task;
         if (active != null) {
             Task.Status s;
@@ -267,8 +289,8 @@ public final class Bot {
                 return;
             }
         }
-        // 100: get out of lava, fire, deep water
-        if (entity.isInLava() || entity.isBurning() && !entity.isInWater()) { if (!(task instanceof Escape)) setTask(new Escape(), 100); return; }
+        // 100: get out of lava, fire, or deep water when low on air
+        if (entity.isInLava() || (entity.isBurning() && !entity.isInWater()) || (entity.isInWater() && entity.getAir() < 100)) { if (!(task instanceof Escape)) setTask(new Escape(), 100); return; }
 
         // 92-95: a boss close by: fight it if the server allows and there are enough of us, else keep away
         EntityLivingBase boss = Boss.near(this, 24);
@@ -606,23 +628,45 @@ public final class Bot {
     /** Out of lava or fire: the nearest dry, safe spot. */
     public static final class Escape extends Task {
         BlockPos to;
-        @Override public String describe() { return "getting out of the fire"; }
+        @Override public String describe() { return "escaping danger"; }
         @Override protected Status run(Bot b) {
-            if (!b.entity.isInLava() && !b.entity.isBurning()) return Status.DONE;
-            if (age > 200) return Status.DONE;
+            boolean fire = b.entity.isInLava() || (b.entity.isBurning() && !b.entity.isInWater());
+            boolean drown = b.entity.isInWater() && b.entity.getAir() < 260;
+            if (!fire && !drown) return Status.DONE;
+            if (age > 240) return Status.DONE;
+            World w = b.entity.world;
+            BlockPos f = b.body.feet();
+            if (drown) {
+                b.keys.jump = true;
+                // stuck under an underwater overhang: break the ceiling block above head or teleport if critically low on air
+                BlockPos overhead = f.up(2);
+                if (!Terrain.passable(w, overhead) && com.mrmcclean.tekkitbots.faction.Protection.canBotBreak(b, overhead) && age % 15 == 1) {
+                    b.body.startBreaking(overhead);
+                }
+                if (b.entity.getAir() <= 20 && BotConfig.unstuckTeleport) {
+                    BlockPos safe = com.mrmcclean.tekkitbots.act.Unstuck.safeSpot(b, 24);
+                    if (safe != null) {
+                        b.entity.connection.setPlayerLocation(safe.getX() + 0.5, safe.getY(), safe.getZ() + 0.5, b.entity.rotationYaw, 0);
+                        return Status.DONE;
+                    }
+                }
+            }
             if (to == null) {
-                BlockPos f = b.body.feet();
-                for (int r = 1; r <= 6 && to == null; r++)
+                for (int r = 1; r <= 8 && to == null; r++)
                     for (EnumFacing d : EnumFacing.HORIZONTALS) {
                         BlockPos c = f.offset(d, r);
-                        for (int dy = -1; dy <= 2; dy++) if (to == null && Terrain.standable(b.entity.world, c.up(dy)) && !Terrain.dangerous(b.entity.world.getBlockState(c.up(dy)))) to = c.up(dy);
+                        for (int dy = 0; dy <= 4; dy++) {
+                            BlockPos p = c.up(dy);
+                            if (to == null && Terrain.standable(w, p) && !Terrain.dangerous(w.getBlockState(p))
+                                    && (!drown || !Terrain.liquid(w.getBlockState(p)))) to = p;
+                        }
                     }
                 if (to == null) to = f.up(2);
             }
             b.keys.jump = true;
-            Navigator.Status s = b.nav.moveTo(to, 0.8, false);
+            Navigator.Status s = b.nav.moveTo(to, 0.8, drown);
             if (s == Navigator.Status.FAILED) { to = null; b.keys.forward = 1; b.keys.jump = true; }
-            return s == Navigator.Status.ARRIVED ? Status.DONE : Status.RUNNING;
+            return s == Navigator.Status.ARRIVED && !drown ? Status.DONE : Status.RUNNING;
         }
     }
 
