@@ -30,7 +30,8 @@ To download it yourself instead: `ollama pull qwen3.5:4b`.
 
 | Model | Size | Notes |
 |---|---|---|
-| `qwen3.5:4b` (default since 2026-11-22, every version) | 3.1 GB in graphics memory | Chosen to leave the most graphics memory and frame time to the path tracer: 19/25 in game (20/25 with the alternative prompts), planner 5/5, 0.19 s a reply. |
+| **`minecraft-qwen:4b`** (recommended custom fine-tune, v5) | 3.4 GB in graphics memory | Fine-tuned on 13,150 Minecraft planner, quest, and chat examples (`tools/model-training/README.md`): **99.5%** planner, **97.0%** quest answers, **95.0%** chat orders, **25/25** eval in ~0.16 s (RTX 5070 Ti) / ~1.0 s (GTX 1060 6 GB). Works across Tekkit SMP, Beta 1.7.3, Beta Modpack, Alpha 1.1.2, Indev, and Classic 0.30. Download from GitHub Releases (`model-minecraft-qwen-4b-v5`), run `install-minecraft-qwen.ps1`, then `/bot model use minecraft-qwen:4b`. |
+| `qwen3.5:4b` (auto-pull default, every version) | 3.1 GB in graphics memory | Base model pulled automatically by Ollama if you do not install `minecraft-qwen:4b`: 19/25 in game (20/25 with alternative prompts), planner 5/5, 0.19 s a reply. |
 | `bonsai-2:9b` | 3.2 GB | Good instruction following. Run with thinking off (the mod sends `think: false`), so replies come in 1–3 s on a recent GPU. |
 | `qwen3.5:4b` | ~3.4 GB | Faster, for smaller cards, or to leave more VRAM to the path tracer. |
 | `llama3.2:3b` | ~2 GB | Fastest of these, and good at following the ACTION format. |

@@ -2,7 +2,7 @@
 """Scores Ollama models on the planner test set (planner_gen.py --test), asking the way the game does
 (LocalModel.chat: format json, think off, temperature 0.8, 90 tokens).
 
-  python eval_planner.py --models qwen3.5:4b,tekkit-qwen:4b --data ../../../training/data/planner-test.jsonl
+  python eval_planner.py --models qwen3.5:4b,minecraft-qwen:4b --data ../../../training/data/planner-test.jsonl
 
 A pick counts when it is one of the example's right answers ("ok"); the table also shows answers that weren't
 valid JSON or a valid option number, by kind of situation, and the median time an answer took.
