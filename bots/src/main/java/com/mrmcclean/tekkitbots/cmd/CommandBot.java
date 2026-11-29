@@ -48,7 +48,7 @@ public class CommandBot extends CommandBase {
             case "help":
                 msg(s, TextFormatting.GOLD + "/bot list" + TextFormatting.RESET + ", /bot status <name>, /bot order <name> <what to say>, /bot quests [name] [on|off [role]|pause <minutes>], /bot cancel <name>, /bot unstuck <name>, /bot machines");
                 msg(s, "Or just talk in chat: \"Ash, follow me\", \"bring me 16 iron\", \"join my team\", \"trade 4 iron for a diamond\", \"what are you doing?\"");
-                msg(s, "Admin: /bot on|off (all bots), /bot spawn [name], /bot remove <name>, /bot forget <name>, /bot tp <name>, /bot perm <name> <break|place|containers|trade|pvp> <true|false>, /bot rollback <name> <minutes>, /bot model, /bot model use <model> [url] [ollama|openai], /bot test");
+                msg(s, "Admin: /bot on|off (all bots), /bot spawn [name], /bot remove <name>, /bot forget <name>, /bot tp <name>, /bot pvp off|bots|all, /bot perm <name> <break|place|containers|trade|pvp> <true|false>, /bot rollback <name> <minutes>, /bot model, /bot model use <model> [url] [ollama|openai], /bot test");
                 return;
             case "list": {
                 if (m.all().isEmpty()) { msg(s, "No bots. " + (admin(server, s) ? "/bot spawn to add one." : "")); return; }
@@ -99,6 +99,21 @@ public class CommandBot extends CommandBase {
             case "nametags": {
                 if (a.length > 1 && (a[1].equalsIgnoreCase("on") || a[1].equalsIgnoreCase("off"))) BotConfig.setFeature("nametags", a[1].equalsIgnoreCase("on"));
                 msg(s, "Names over the bots: " + (BotConfig.nametags ? "on" : "off") + ".");
+                return;
+            }
+            case "pvp": {
+                if (a.length > 1) {
+                    if (!admin(server, s)) throw new CommandException("Only an admin can switch PvP mode.");
+                    String v = a[1].toLowerCase(Locale.ROOT);
+                    if (v.equals("bots") || v.equals("bvb") || v.equals("bot")) BotConfig.setPvpMode("bots");
+                    else if (v.equals("all") || v.equals("ffa") || v.equals("on") || v.equals("players")) BotConfig.setPvpMode("all");
+                    else if (v.equals("off") || v.equals("none") || v.equals("false")) BotConfig.setPvpMode("off");
+                    else throw new CommandException("/bot pvp off|bots|all");
+                }
+                String desc = "bots".equals(BotConfig.pvpMode) ? "bots (Bot vs Bot)"
+                        : "all".equals(BotConfig.pvpMode) ? "all (Bot vs Bot vs Player FFA)"
+                        : "off (peaceful)";
+                msg(s, "Bot PvP: " + desc + " (/bot pvp off|bots|all).");
                 return;
             }
             case "timber": {
@@ -238,7 +253,8 @@ public class CommandBot extends CommandBase {
 
     @Override
     public List<String> getTabCompletions(MinecraftServer server, ICommandSender sender, String[] a, BlockPos pos) {
-        if (a.length == 1) return getListOfStringsMatchingLastWord(a, "list", "status", "order", "help", "model", "spawn", "remove", "forget", "tp", "perm", "rollback", "test");
+        if (a.length == 1) return getListOfStringsMatchingLastWord(a, "list", "status", "order", "help", "pvp", "model", "spawn", "remove", "forget", "tp", "perm", "rollback", "test");
+        if (a.length == 2 && a[0].equals("pvp")) return getListOfStringsMatchingLastWord(a, "off", "bots", "all");
         if (a.length == 2 && !a[0].equals("spawn") && !a[0].equals("test") && !a[0].equals("model")) {
             List<String> n = new ArrayList<>();
             for (Bot b : BotManager.INSTANCE.all()) n.add(b.name);

@@ -37,6 +37,7 @@ public final class BotConfig {
     public static boolean allowPlace = true;
     public static boolean useContainers = true;
     public static boolean pvp = false;          // bots may fight players of enemy factions
+    public static String pvpMode = "off";       // off (default), bots (Bot vs Bot), all (Bot vs Bot vs Player FFA)
     public static boolean selfDefense = true;   // bots hit back at a player who attacks them (needs pvp for players)
     public static boolean skipNightWithoutBots = true; // the night passes when every real player sleeps
     public static boolean shareQuestsInTeam = true;
@@ -179,6 +180,18 @@ public final class BotConfig {
         if (cfg != null) { cfg.get("features", "botChat", level).set(level); cfg.save(); }
     }
 
+    /** /bot pvp off|bots|all, saved. */
+    public static void setPvpMode(String mode) {
+        String m = "bots".equalsIgnoreCase(mode) ? "bots" : "all".equalsIgnoreCase(mode) ? "all" : "off";
+        pvpMode = m;
+        pvp = !"off".equals(m);
+        if (cfg != null) {
+            cfg.get("behaviour", "pvpMode", m).set(m);
+            cfg.get("behaviour", "pvp", pvp).set(pvp);
+            cfg.save();
+        }
+    }
+
     public static void load(File file) {
         cfg = new Configuration(file);
         cfg.load();
@@ -204,6 +217,8 @@ public final class BotConfig {
         allowPlace = cfg.getBoolean("allowPlace", b, allowPlace, "Bots may place blocks.");
         useContainers = cfg.getBoolean("useContainers", b, useContainers, "Bots may use chests, furnaces and machines.");
         pvp = cfg.getBoolean("pvp", b, pvp, "Bots may fight players of enemy factions.");
+        pvpMode = cfg.getString("pvpMode", b, pvpMode, "Optional PvP mode: off (default, peaceful), bots (Bot vs Bot), all (Bot vs Bot vs Player FFA).", new String[]{"off", "bots", "all"});
+        if (!"off".equals(pvpMode)) pvp = true;
         selfDefense = cfg.getBoolean("selfDefense", b, selfDefense, "Bots hit back at players who attack them (only with pvp on).");
         skipNightWithoutBots = cfg.getBoolean("skipNightWithoutBots", b, skipNightWithoutBots, "Night passes once every real player sleeps.");
         shareQuestsInTeam = cfg.getBoolean("shareQuestsInTeam", b, shareQuestsInTeam, "A quest done by one member counts for the whole faction.");

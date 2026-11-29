@@ -68,7 +68,7 @@ public final class Routines {
                 }
             }
         }
-        int r = b.routineStep++ % 9;
+        int r = b.routineStep++ % 10;
         switch (r) {
             case 0: return new Obtain(Want.of(Items.COAL), b.body.count(Want.of(Items.COAL)) + 16);
             case 1: return new Obtain(Want.ore("oreIron"), b.body.count(Want.ore("oreIron")) + 8);
@@ -89,13 +89,13 @@ public final class Routines {
                 // expand base around home with varied structures (up to 8, ending with a castle)
                 int built = b.stats.getOrDefault("routineHouses", 0);
                 if (home == null || b.dim() != 0 || built >= 8) return chest != null ? new Store(chest) : new Explore(96);
-                String[] kinds = {"house", "tower", "house", "wall", "house", "tower", "house", "castle"};
+                String[] kinds = {"house", "barn", "greenhouse", "watchtower", "tower", "wall", "bridge", "castle"};
                 String kind = kinds[Math.min(built, kinds.length - 1)];
                 int[][] ring = {{12, 0}, {-14, 0}, {0, -14}, {14, 14}, {-14, -14}, {14, -14}, {-14, 14}, {22, 0}};
                 int[] off = ring[built % ring.length];
                 b.stats.put("routineHouses", built + 1);
                 BlockPos at = b.entity.world.getTopSolidOrLiquidBlock(home.add(off[0], 0, off[1]));
-                return new Construct.BuildPlan(Blueprint.of(kind, kind.equals("wall") ? 11 : 0), at, built & 3);
+                return new Construct.BuildPlan(Blueprint.of(kind, kind.equals("wall") ? 11 : kind.equals("bridge") ? 7 : 0), at, built & 3);
             }
             case 5: { // the pack's machines: ores and the like through the ones it knows (macerator first: two dusts an ore)
                 for (Machines.Recipe mr : Machines.all) {
@@ -113,8 +113,57 @@ public final class Routines {
             case 7:
                 if (chest != null && b.body.freeSlots() < 16) return new Store(chest);
                 // fall through
+            case 8: {
+                // independent neighbourly visit & trade when peaceful
+                if ("off".equals(BotConfig.pvpMode)) {
+                    Task visit = socialTradeTask(b);
+                    if (visit != null) return visit;
+                }
+                return new Explore(128);
+            }
             default:
                 return new Explore(128);
         }
+    }
+
+    /** Picks a nearby independent bot to visit and swap surplus supplies with. */
+    public static Task socialTradeTask(Bot b) {
+        if (!"off".equals(BotConfig.pvpMode) || b.entity == null) return null;
+        Bot peer = null;
+        double bestD = 48 * 48;
+        for (Bot o : com.mrmcclean.tekkitbots.BotManager.INSTANCE.all()) {
+            if (o == b || o.entity == null || o.dim() != b.dim()) continue;
+            double d = o.entity.getDistanceSq(b.entity);
+            if (d < bestD && d > 9) { bestD = d; peer = o; }
+        }
+        if (peer == null) return null;
+        final Bot target = peer;
+        return new Task() {
+            boolean done;
+            @Override public String describe() { return "visiting " + target.name + " to trade"; }
+            @Override protected Status run(Bot self) {
+                if (done || target.entity == null || target.dim() != self.dim() || age > 20 * 25) return Status.DONE;
+                if (self.entity.getDistanceSq(target.entity) > 16) {
+                    return start(new Basic.GoTo(target.body.feet(), 2.5, false, 20 * 20));
+                }
+                // swap a spare stack if we have extra cobble/coal/logs
+                net.minecraft.item.Item[] offer = {net.minecraft.item.Item.getItemFromBlock(Blocks.COBBLESTONE), Items.COAL, Items.BREAD, Items.IRON_INGOT};
+                for (net.minecraft.item.Item it : offer) {
+                    int have = self.body.count(Want.of(it));
+                    int peerHas = target.body.count(Want.of(it));
+                    if (have >= 16 && peerHas < 8) {
+                        int give = Math.min(8, have / 2);
+                        ItemStack stack = new ItemStack(it, give);
+                        if (self.body.take(Want.of(it), give) > 0 && target.entity.inventory.addItemStackToInventory(stack)) {
+                            self.say("Dropped off " + give + " " + stack.getDisplayName() + " for " + target.name + ".");
+                            self.talk.diary("traded " + give + " " + stack.getDisplayName() + " with " + target.name);
+                            break;
+                        }
+                    }
+                }
+                done = true;
+                return Status.DONE;
+            }
+        };
     }
 }
