@@ -77,7 +77,19 @@ public final class Construct {
                 if (!done) break;
                 index++; navFails = 0; blockStall = 0;
             }
-            if (index >= plan.blocks.size()) return Status.DONE;
+            if (index >= plan.blocks.size()) {
+                // Light the front corners of the finished build if carrying torches
+                if (b.body.count(s -> s.getItem() == net.minecraft.item.Item.getItemFromBlock(Blocks.TORCH)) > 0) {
+                    int[][] corners = {{0, 1, -1}, {plan.width - 1, 1, -1}};
+                    for (int[] c : corners) {
+                        BlockPos tp = at(new int[]{c[0], c[1], c[2], 0});
+                        if (w.isAirBlock(tp) && w.getBlockState(tp.down()).isFullCube() && Protection.canBotPlace(b, tp)) {
+                            b.body.place(tp, s -> s.getItem() == net.minecraft.item.Item.getItemFromBlock(Blocks.TORCH));
+                        }
+                    }
+                }
+                return Status.DONE;
+            }
             int[] pb = plan.blocks.get(index);
             BlockPos pos = at(pb);
             IBlockState there = w.getBlockState(pos);

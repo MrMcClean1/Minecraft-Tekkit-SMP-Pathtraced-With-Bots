@@ -684,7 +684,8 @@ public final class Bot {
         World w = entity.world;
         Entity best = null;
         double bd = Double.MAX_VALUE;
-        List<EntityLivingBase> near = w.getEntitiesWithinAABB(EntityLivingBase.class, entity.getEntityBoundingBox().grow(12, 6, 12), e -> e != null && e != entity && e.isEntityAlive());
+        int range = "off".equals(BotConfig.pvpMode) ? 12 : 16;
+        List<EntityLivingBase> near = w.getEntitiesWithinAABB(EntityLivingBase.class, entity.getEntityBoundingBox().grow(range, 6, range), e -> e != null && e != entity && e.isEntityAlive());
         for (EntityLivingBase e : near) {
             if (e instanceof EntityCreeper && orders.peek() != null && orders.peek().kind == Order.Kind.FOLLOW) continue;
             if (Boss.isBoss(e)) continue; // handled on their own
@@ -702,7 +703,9 @@ public final class Bot {
                 hostile = tgt == entity || d < 25 || tgt instanceof EntityPlayer && Factions.get().sameSide(tgt.getUniqueID(), uuid) || tgt instanceof EntityPlayer && tgt.getUniqueID().equals(leader);
                 if (!canSee(e)) hostile = hostile && d < 9;
             } else if (e instanceof EntityPlayer && e != entity) {
-                hostile = attackedBy(e.getUniqueID()) && Protection.canBotAttack(this, e) && d < 100;
+                boolean isBot = BotManager.INSTANCE.isBot((EntityPlayer) e);
+                boolean pvpTarget = ("bots".equals(BotConfig.pvpMode) && isBot) || "all".equals(BotConfig.pvpMode);
+                hostile = ((pvpTarget && d < 256 && canSee(e)) || (attackedBy(e.getUniqueID()) && d < 100)) && Protection.canBotAttack(this, e);
             }
             if (hostile && unreachableThreats.getOrDefault(e.getUniqueID(), 0L) > w.getTotalWorldTime()
                     && !(d <= 2.6 * 2.6 && canSee(e)) && !(e instanceof EntityCreeper)) continue;

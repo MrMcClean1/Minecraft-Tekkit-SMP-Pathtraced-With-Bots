@@ -107,6 +107,7 @@ public final class ModelPlanner {
         int mobs = 0;
         for (EntityLivingBase e : b.entity.world.getEntitiesWithinAABB(EntityLivingBase.class, b.entity.getEntityBoundingBox().grow(16), x -> x instanceof IMob && com.mrmcclean.tekkitbots.CompanionSenses.visible(b, x, 16))) mobs++;
         if (mobs > 0) s.append(mobs).append(" visible hostile mobs within 16 blocks. ");
+        if (!"off".equals(BotConfig.pvpMode)) s.append("PvP mode is ").append(BotConfig.pvpMode).append(". ");
         com.mrmcclean.tekkitbots.town.Town town = com.mrmcclean.tekkitbots.town.Town.of(b);
         if (town != null) {
             com.mrmcclean.tekkitbots.town.Town.Job tj = town.jobOf(b);
@@ -156,6 +157,22 @@ public final class ModelPlanner {
         if (b.body.count(b.body::isFood) < 3) o.add(new Option("get some food", () -> new Obtain(Want.food(), 6)));
         if (b.home() != null && b.home().distanceSq(b.body.feet()) > 24 * 24) o.add(new Option("go home", () -> new Basic.GoTo(b.home(), 3)));
         if (b.home() == null) o.add(new Option("build a shelter to live in", Home.BuildShelter::new));
+        if (town == null && b.home() != null && b.dim() == 0) {
+            o.add(new Option("expand personal base (barn, greenhouse, watchtower, or bridge)", () -> {
+                int built = b.stats.getOrDefault("routineHouses", 0);
+                String[] kinds = {"house", "barn", "greenhouse", "watchtower", "tower", "wall", "bridge", "castle"};
+                String kind = kinds[built % kinds.length];
+                int[][] ring = {{12, 0}, {-14, 0}, {0, -14}, {14, 14}, {-14, -14}, {14, -14}, {-14, 14}, {22, 0}};
+                int[] off = ring[built % ring.length];
+                b.stats.put("routineHouses", built + 1);
+                BlockPos at = b.entity.world.getTopSolidOrLiquidBlock(b.home().add(off[0], 0, off[1]));
+                return new Construct.BuildPlan(Blueprint.of(kind, kind.equals("wall") ? 11 : kind.equals("bridge") ? 7 : 0), at, built & 3);
+            }));
+            if ("off".equals(BotConfig.pvpMode)) {
+                Task trade = Routines.socialTradeTask(b);
+                if (trade != null) o.add(new Option("visit a nearby independent bot to trade supplies", () -> trade));
+            }
+        }
         o.add(new Option("explore for new places and resources", () -> new Explore(96)));
         // on the Moon or Mars without this place's dungeon schematics: the raid (a boss fight) is a choice of its own
         // (not again straight after a raid failed: the logs had one retried two thousand times)

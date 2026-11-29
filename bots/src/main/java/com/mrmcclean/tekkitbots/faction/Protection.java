@@ -78,9 +78,14 @@ public final class Protection {
     public static boolean canBotAttack(Bot b, Entity e) {
         if (e instanceof EntityPlayer) {
             EntityPlayer p = (EntityPlayer) e;
-            if (!BotConfig.pvp || !b.perm("pvp")) return false;
+            if (!b.perm("pvp")) return false;
+            if (p.capabilities.isCreativeMode || p.isSpectator()) return false;
+            if (p instanceof net.minecraft.entity.player.EntityPlayerMP && BotConfig.invulnerableFor((net.minecraft.entity.player.EntityPlayerMP) p)) return false;
             Factions f = Factions.get();
             if (f.sameSide(p.getUniqueID(), b.uuid)) return false;
+            if ("all".equals(BotConfig.pvpMode)) return true;
+            if ("bots".equals(BotConfig.pvpMode) && BotManager.INSTANCE.isBot(p)) return true;
+            if (!BotConfig.pvp) return false;
             if (f.enemies(f.of(b.uuid), f.of(p.getUniqueID()))) return true;
             return BotConfig.selfDefense && b.attackedBy(p.getUniqueID());
         }
