@@ -4,7 +4,7 @@
 "must" words, any case) and its ACTION line is the expected one; it also has to keep the game's line rules (one line
 of at most 20 words before ACTION).
 
-  python eval_chat.py --models qwen3.5:4b,tekkit-qwen:4b --data data\\quest-test.jsonl
+  python eval_chat.py --models qwen3.5:4b,minecraft-qwen:4b --data data\\quest-test.jsonl
 """
 import argparse, json, re, statistics, time, urllib.request
 

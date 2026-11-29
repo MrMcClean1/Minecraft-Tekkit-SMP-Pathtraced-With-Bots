@@ -6,7 +6,7 @@ Ollama no longer loads LoRA adapters, and only quantizes safetensors imports to 
 merge the adapter into the full weights, convert with llama.cpp (model and vision projector as two GGUFs), quantize
 the model to Q4_K_M with llama-quantize, then ollama create from both files.
 
-  venv\\Scripts\\python export.py --run runs\\planner-v2 --name tekkit-qwen:4b
+  venv\\Scripts\\python export.py --run runs\\planner-v2 --name minecraft-qwen:4b
 
 Needs training\\llama.cpp (converter) and training\\llama-bin\\llama-quantize.exe (llama.cpp's Windows CPU build).
 For another PC (the GTX 1060 server): copy runs\\<name>\\model-q4_k_m.gguf, mmproj-f16.gguf and Modelfile.gguf over
@@ -44,7 +44,7 @@ def merge(base, adapter, out):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--run", required=True)
-    ap.add_argument("--name", default="tekkit-qwen:4b")
+    ap.add_argument("--name", default="minecraft-qwen:4b")
     ap.add_argument("--base", default=os.path.join(TRAINING, "base", "Qwen3.5-4B"))
     ap.add_argument("--keep", action="store_true", help="keep the merged weights and the f16 model (8 GB each)")
     a = ap.parse_args()

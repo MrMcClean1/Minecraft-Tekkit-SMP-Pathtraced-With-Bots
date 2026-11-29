@@ -21,7 +21,7 @@ Full instructions: [docs/INSTALL.md](docs/INSTALL.md).
 ## What you need
 
 - **Path tracer:** a GPU with OpenGL 4.3, which covers any card from the last ten years. Vulkan ray tracing needs an RT-capable card (NVIDIA RTX, AMD RX 6000 or newer, Intel Arc); without one it uses OpenGL compute. It was developed on an AMD Radeon RX 7900 XT.
-- **Bots:** nothing extra. For the optional local chat model: [Ollama](https://ollama.com) and about 7 GB of VRAM for the default model (smaller ones work too). See [docs/LOCAL-MODEL.md](docs/LOCAL-MODEL.md).
+- **Bots:** nothing extra. For the optional local AI brain: [Ollama](https://ollama.com) and ~3.4 GB of VRAM for `qwen3.5:4b` (auto-pulled) or our fine-tuned **`minecraft-qwen:4b`** model on [GitHub Releases](../../releases) (99.5% planner, 95% chat, 25/25 eval; also works with Classic, Indev, Alpha, Beta, and Beta Modpack bots). See [docs/LOCAL-MODEL.md](docs/LOCAL-MODEL.md) and [tools/model-training/README.md](tools/model-training/README.md).
 - **Java 8** for the game. Building needs Java 25 (Gradle) and downloads Java 8 for the mods.
 
 ## Talking to the bots
