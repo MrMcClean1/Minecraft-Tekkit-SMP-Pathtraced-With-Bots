@@ -35,6 +35,7 @@ public final class BotConfig {
     public static boolean fairVision = true;    // bots only "see" ores that touch air (no x-ray)
     public static boolean allowBreak = true;
     public static boolean allowPlace = true;
+    public static boolean sounds = true;        // bots make a player's sounds (steps, blocks, getting hurt)
     public static boolean useContainers = true;
     public static boolean pvp = false;          // bots may fight players of enemy factions
     public static String pvpMode = "off";       // off (default), bots (Bot vs Bot), all (Bot vs Bot vs Player FFA)
@@ -215,6 +216,7 @@ public final class BotConfig {
         fairVision = cfg.getBoolean("fairVision", b, fairVision, "Bots only notice ores and blocks that touch air.");
         allowBreak = cfg.getBoolean("allowBreak", b, allowBreak, "Bots may break blocks.");
         allowPlace = cfg.getBoolean("allowPlace", b, allowPlace, "Bots may place blocks.");
+        sounds = cfg.getBoolean("sounds", b, sounds, "Bots make the sounds a player makes: footsteps, placing blocks, getting hurt (false: silent bots).");
         useContainers = cfg.getBoolean("useContainers", b, useContainers, "Bots may use chests, furnaces and machines.");
         pvp = cfg.getBoolean("pvp", b, pvp, "Bots may fight players of enemy factions.");
         pvpMode = cfg.getString("pvpMode", b, pvpMode, "Optional PvP mode: off (default, peaceful), bots (Bot vs Bot), all (Bot vs Bot vs Player FFA).", new String[]{"off", "bots", "all"});

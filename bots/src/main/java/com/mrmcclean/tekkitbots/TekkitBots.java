@@ -160,6 +160,12 @@ public class TekkitBots {
         }
     }
 
+    /** sounds=false in tekkitbots.cfg: the sounds a bot makes as a player (steps, placing, getting hurt) aren't played. */
+    @SubscribeEvent
+    public void onBotSound(net.minecraftforge.event.entity.PlaySoundAtEntityEvent e) {
+        if (!BotConfig.sounds && e.getEntity() instanceof EntityPlayerMP && BotManager.INSTANCE.botOf((EntityPlayerMP) e.getEntity()) != null) e.setCanceled(true);
+    }
+
     @SubscribeEvent
     public void onHurt(LivingHurtEvent e) {
         if (!(e.getEntityLiving() instanceof EntityPlayerMP)) return;
