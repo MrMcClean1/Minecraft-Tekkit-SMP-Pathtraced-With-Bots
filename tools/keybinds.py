@@ -40,7 +40,8 @@ MOVES = {
     "Path tracer on/off": (65, 64),            # F7 (More Overlays) -> F6
     "Path tracer view": (199, 88),             # Home (Smooth Font) -> F12
     "Path tracer denoiser": (67, 207),         # F9 (More Overlays) -> End
-    "Path tracer preset": (62, 210),           # F4 (MAtmos) -> Insert
+    "Path tracer preset": (210, 62),           # Insert -> F4 (consistent across all versions)
+    "MAtmos": (62, 210),                       # F4 -> Insert (frees F4 for Path tracer preset)
     "Bot order wheel (hold)": (47, 0),         # an early build had its own key: now it's holding H
 }
 

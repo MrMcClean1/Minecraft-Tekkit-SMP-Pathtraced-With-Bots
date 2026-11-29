@@ -151,8 +151,16 @@ public final class PtHooks {
             PathTracer.Preset next = p == null ? PathTracer.Preset.FAITHFUL : all[(p.ordinal() + 1) % all.length];
             pt.apply(next);
             PtSettings.save();
-            if (mc.ingameGUI != null) mc.ingameGUI.getChatGUI().printChatMessage(new TextComponentString("Path tracer preset: " + next.label
-                    + (next == PathTracer.Preset.OFF ? " (Minecraft's renderer)" : "")));
+            if (mc.ingameGUI != null) {
+                StringBuilder list = new StringBuilder();
+                for (int i = 0; i < all.length; i++) {
+                    if (i > 0) list.append(", ");
+                    list.append(all[i] == next ? "[" + all[i].label + "]" : all[i].label);
+                }
+                mc.ingameGUI.getChatGUI().printChatMessage(new TextComponentString("Path tracer preset: " + next.label
+                        + (next == PathTracer.Preset.OFF ? " (Minecraft's renderer)" : "")
+                        + " | Presets (F4): " + list));
+            }
         }
     }
 }
