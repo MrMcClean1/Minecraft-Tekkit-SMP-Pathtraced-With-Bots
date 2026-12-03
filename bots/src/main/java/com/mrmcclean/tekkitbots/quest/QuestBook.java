@@ -299,6 +299,11 @@ public final class QuestBook {
         String title = chapterTitle(q.chapter) + ": " + q.title;
         Bot b = BotManager.INSTANCE.botOf(p);
         if (b != null) { b.talk.diary("finished the quest \"" + q.title + "\""); b.voice.event("quest", q.title); }
+        else {
+            int usableTotal = 0;
+            for (Quest qq : byId.values()) if (qq.usable) usableTotal++;
+            BotRoster.recordChapter(BotRoster.CHAPTER_KEY, p.getName(), pr.done.get(p.getUniqueID()).size(), usableTotal);
+        }
         for (EntityPlayerMP o : BotManager.INSTANCE.humans()) {
             if (o == p) o.sendMessage(new TextComponentString(TextFormatting.GOLD + "[Quest] " + TextFormatting.RESET + "Done: " + title + nextHint(o)));
             else if (who.contains(o.getUniqueID())) o.sendMessage(new TextComponentString(TextFormatting.GOLD + "[Quest] " + TextFormatting.RESET + p.getName() + " finished " + title + " for the team."));
