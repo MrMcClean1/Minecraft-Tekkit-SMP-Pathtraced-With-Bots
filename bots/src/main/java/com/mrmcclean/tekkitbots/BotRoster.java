@@ -31,6 +31,17 @@ public final class BotRoster {
         return new File(ttaDir(), "bot-roster.properties");
     }
 
+    /** Builds the Patchouli Through the Ages Chapter 5 Handbook stack (empty if Patchouli is toggled off). */
+    public static ItemStack makeHandbook() {
+        net.minecraft.item.Item book = net.minecraftforge.fml.common.registry.ForgeRegistries.ITEMS.getValue(new net.minecraft.util.ResourceLocation("patchouli", "guide_book"));
+        if (book == null) return ItemStack.EMPTY;
+        ItemStack stack = new ItemStack(book, 1);
+        net.minecraft.nbt.NBTTagCompound tag = new net.minecraft.nbt.NBTTagCompound();
+        tag.setString("patchouli:book", "patchouli:through_the_ages");
+        stack.setTagCompound(tag);
+        return stack;
+    }
+
     public static void recordChapter(String key, String player, int done, int total) {
         try {
             File dir = ttaDir();
@@ -73,6 +84,8 @@ public final class BotRoster {
             String diary = recentDiary(b);
             if (!diary.isEmpty()) row.put("diary", diary);
             row.put("chapters", mergeChapter(row.getOrDefault("chapters", ""), ERA_NAME));
+            long worldDays = b.entity != null && b.entity.world != null ? Math.max(1L, (b.entity.world.getWorldTime() / 24000L) + 1L) : 1L;
+            row.put("stats", "days=" + worldDays + ",role=" + b.personality.role.name().toLowerCase(Locale.ROOT));
         }
         if (!writeEntries(f, entries)) return "Could not write roster file: " + f.getAbsolutePath();
         return "Exported " + picked.size() + " bot" + (picked.size() == 1 ? "" : "s") + " to " + f.getName() + " (Through the Ages roster).";
@@ -112,8 +125,10 @@ public final class BotRoster {
             }
             b.talk.diary("arrived from " + origin);
             String ksText = ks == null ? "" : " Still got my " + keepsake.replace('_', ' ') + ".";
+            String chaptersVisited = row.getOrDefault("chapters", "");
+            String chText = chaptersVisited.contains(",") ? " Been through: " + chaptersVisited + "." : "";
             String who = sender == null ? "" : ", " + sender.getName();
-            b.say("Made it here from " + origin + who + "!" + ksText);
+            b.say("Made it here from " + origin + who + "!" + ksText + chText);
             imported++;
             if (names.length() > 0) names.append(", ");
             names.append(name);
@@ -234,7 +249,7 @@ public final class BotRoster {
             String name = pr.getProperty(pre + "name", "").trim();
             if (name.isEmpty()) continue;
             Map<String, String> row = new LinkedHashMap<>();
-            for (String k : new String[]{"name", "owner", "archetype", "origin", "keepsake", "diary", "chapters"}) {
+            for (String k : new String[]{"name", "owner", "archetype", "origin", "keepsake", "diary", "chapters", "stats"}) {
                 String v = pr.getProperty(pre + k);
                 if (v != null) row.put(k, v);
             }
