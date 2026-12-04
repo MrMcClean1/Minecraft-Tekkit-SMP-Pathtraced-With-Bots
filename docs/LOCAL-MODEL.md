@@ -32,7 +32,7 @@ To download it yourself instead: `ollama pull qwen3.5:4b`.
 |---|---|---|
 | **`minecraft-qwen:4b`** (recommended custom fine-tune, v5) | 3.4 GB in graphics memory | Fine-tuned on 13,150 Minecraft planner, quest, and chat examples (`tools/model-training/README.md`): **99.5%** planner, **97.0%** quest answers, **95.0%** chat orders, **25/25** eval in ~0.16 s (RTX 5070 Ti) / ~1.0 s (GTX 1060 6 GB). Works across Tekkit SMP, Beta 1.7.3, Beta Modpack, Alpha 1.1.2, Indev, and Classic 0.30. Download from GitHub Releases (`model-minecraft-qwen-4b-v5`), run `install-minecraft-qwen.ps1`, then `/bot model use minecraft-qwen:4b`. |
 | `qwen3.5:4b` (auto-pull default, every version) | 3.1 GB in graphics memory | Base model pulled automatically by Ollama if you do not install `minecraft-qwen:4b`: 19/25 in game (20/25 with alternative prompts), planner 5/5, 0.19 s a reply. |
-| `bonsai-2:9b` | 3.2 GB | Good instruction following. Run with thinking off (the mod sends `think: false`), so replies come in 1–3 s on a recent GPU. |
+| `bonsai-2:9b` | 3.2 GB | Good instruction following. Run with thinking off (the mod sends `think: false`), so replies come in 1-3 s on a recent GPU. |
 | `qwen3.5:4b` | ~3.4 GB | Faster, for smaller cards, or to leave more VRAM to the path tracer. |
 | `llama3.2:3b` | ~2 GB | Fastest of these, and good at following the ACTION format. |
 | `gemma4:e4b` | ~10 GB download | Gemma 4's small model. |
@@ -56,7 +56,7 @@ To download it yourself instead: `ollama pull qwen3.5:4b`.
 | `deepseek-r1:8b` | 14/25 | | 0/5 | 7 s (always thinks) | 5.2 GB |
 
 What came out of it (bots 2.1.2): the planner prompt now says staying alive comes first; the filter takes typos ("foll0w", "exlpore") and "gimme"/"hand me"; models that always think (gpt-oss, DeepSeek-R1) used to answer nothing (they spent the whole reply budget thinking) and now get a thinking budget. A clearer action list in the chat prompt was tried and made the small models worse, so it stayed as it was. Run it again after pulling a model: `powershell -File tools\bot-model-eval.ps1 -Models "name1,name2" -Out docs\bot-model-eval.md` (`-V2` tries the alternative prompts).
-VRAM is shared with the path tracer. A 20 GB card holds both comfortably; on 8–12 GB use a 3–4B model.
+VRAM is shared with the path tracer. A 20 GB card holds both comfortably; on 8-12 GB use a 3-4B model.
 
 On a dedicated server, such as a Raspberry Pi, the model has its own settings (`servermodel`), and it's off until you turn it on. There's a small-model setup built for that in [PI-MODEL.md](PI-MODEL.md).
 

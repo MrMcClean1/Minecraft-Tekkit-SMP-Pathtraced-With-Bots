@@ -6,9 +6,9 @@ On a dedicated server, the bots' language model is off unless you turn it on. Th
 
 | Model | RAM in use (about) | Replies on a Pi 4 (estimate) | Notes |
 |---|---|---|---|
-| `granite4.2:3b` (default) | 2–2.5 GB | 15–40 s | The best quality that fits. It mostly follows the chat format; the mod drops any action your words don't point at. |
-| `qwen3.5:2b-q4_K_M` | 2–2.5 GB | 15–40 s | The old default: 6/9 in tests. |
-| `qwen3.5:0.8b` | 1–1.3 GB | 5–15 s | Faster and plainer. It often leaves out the action line, so bots stick to their scripted orders. |
+| `granite4.2:3b` (default) | 2-2.5 GB | 15-40 s | The best quality that fits. It mostly follows the chat format; the mod drops any action your words don't point at. |
+| `qwen3.5:2b-q4_K_M` | 2-2.5 GB | 15-40 s | The old default: 6/9 in tests. |
+| `qwen3.5:0.8b` | 1-1.3 GB | 5-15 s | Faster and plainer. It often leaves out the action line, so bots stick to their scripted orders. |
 | `qwen3.5:4b-q4_K_M` | 3.3 GB plus context | too slow | Doesn't leave room for anything else in 3.5 GB. |
 
 I tested the 2B model's answers on a PC, not a Pi; the Pi timings are estimates for a Pi 4's CPU. Run `/bot model` in game to see whether replies arrive in time, and raise `timeoutMs` if they don't.
