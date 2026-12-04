@@ -186,6 +186,20 @@ public class TekkitBots {
     }
 
     @SubscribeEvent
+    public void onPlayerLogin(PlayerEvent.PlayerLoggedInEvent e) {
+        if (!(e.player instanceof EntityPlayerMP) || BotManager.INSTANCE.isBot(e.player) || BotTest.running()) return;
+        EntityPlayerMP p = (EntityPlayerMP) e.player;
+        net.minecraft.nbt.NBTTagCompound data = p.getEntityData();
+        net.minecraft.nbt.NBTTagCompound persisted = data.getCompoundTag(EntityPlayer.PERSISTED_NBT_TAG);
+        if (persisted.getBoolean("tta_ch5_handbook")) return;
+        net.minecraft.item.ItemStack book = BotRoster.makeHandbook();
+        if (book.isEmpty()) return;
+        persisted.setBoolean("tta_ch5_handbook", true);
+        data.setTag(EntityPlayer.PERSISTED_NBT_TAG, persisted);
+        if (!p.inventory.addItemStackToInventory(book)) p.dropItem(book, false);
+    }
+
+    @SubscribeEvent
     public void onCrafted(PlayerEvent.ItemCraftedEvent e) { QuestBook.crafted(e.player, e.crafting); }
 
     @SubscribeEvent

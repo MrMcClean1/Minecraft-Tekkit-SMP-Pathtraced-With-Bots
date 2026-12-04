@@ -145,6 +145,10 @@ public final class Dungeons {
                     }
                     if (boss != null) {
                         if (!Boss.mayFight(b) && !Boss.solo()) { phase = "the boss is too strong alone: getting ready"; Task g = Boss.gearUp(b); return g != null ? start(g) : Status.RUNNING; }
+                        if (b.entity.getHealth() < 12.0f && healForBoss(b)) {
+                            phase = "healing mid-fight against " + boss.getName();
+                            return Status.RUNNING;
+                        }
                         if (!fighting) { stage("fighting the " + boss.getName()); fighting = true; }
                         return start(new Melee(boss)); // close in and strike, however it jumps about (a dungeon boss isn't given up on)
                     }
@@ -214,6 +218,31 @@ public final class Dungeons {
                 }
             }
             return Status.RUNNING;
+        }
+
+        private boolean healForBoss(Bot b) {
+            if (b.entity == null) return false;
+            net.minecraft.entity.player.InventoryPlayer inv = b.entity.inventory;
+            int foodSlot = -1;
+            int bestVal = 0;
+            for (int i = 0; i < inv.mainInventory.size(); i++) {
+                ItemStack st = inv.mainInventory.get(i);
+                if (st.isEmpty() || !(st.getItem() instanceof net.minecraft.item.ItemFood)) continue;
+                int heal = ((net.minecraft.item.ItemFood) st.getItem()).getHealAmount(st);
+                if (st.getItem() == net.minecraft.init.Items.GOLDEN_APPLE) heal = 100;
+                if (heal > bestVal) { bestVal = heal; foodSlot = i; }
+            }
+            if (foodSlot < 0) return false;
+            ItemStack st = inv.mainInventory.get(foodSlot);
+            boolean gapple = st.getItem() == net.minecraft.init.Items.GOLDEN_APPLE;
+            st.shrink(1);
+            b.entity.getFoodStats().addStats(gapple ? 4 : Math.min(8, bestVal), gapple ? 1.2f : 0.8f);
+            b.entity.heal(gapple ? 8.0f : 4.0f);
+            if (gapple) {
+                b.entity.addPotionEffect(new net.minecraft.potion.PotionEffect(net.minecraft.init.MobEffects.REGENERATION, 100, 1));
+                b.entity.addPotionEffect(new net.minecraft.potion.PotionEffect(net.minecraft.init.MobEffects.ABSORPTION, 2400, 0));
+            }
+            return true;
         }
 
         @Override protected Status subFinished(Bot b, Task s, Status st) {

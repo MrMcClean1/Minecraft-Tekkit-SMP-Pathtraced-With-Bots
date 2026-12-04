@@ -75,6 +75,18 @@ public class CommandBot extends CommandBase {
             case "machines":
                 msg(s, com.mrmcclean.tekkitbots.MachineLoader.INSTANCE.describe(server));
                 return;
+            case "handbook": {
+                if (!(s instanceof EntityPlayerMP)) throw new CommandException("Only a player can receive the handbook.");
+                net.minecraft.item.ItemStack book = com.mrmcclean.tekkitbots.BotRoster.makeHandbook();
+                if (book.isEmpty()) {
+                    msg(s, "Patchouli is currently disabled. Enable it in Through the Ages Hub -> Optional Mods to use the Chapter 5 Handbook.");
+                    return;
+                }
+                EntityPlayerMP pl = (EntityPlayerMP) s;
+                if (!pl.inventory.addItemStackToInventory(book)) pl.dropItem(book, false);
+                msg(s, "Given Through the Ages: Chapter 5 Handbook.");
+                return;
+            }
             case "next": {
                 if (!(s instanceof EntityPlayerMP)) throw new CommandException("Only a player has a next step.");
                 if (!BotConfig.progressionGuide) { msg(s, "The progression guide is off (/bot guide on)."); return; }
