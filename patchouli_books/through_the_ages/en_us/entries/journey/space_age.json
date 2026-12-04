@@ -1,0 +1,18 @@
+{
+  "name": "Chapter 5: The Space Age",
+  "icon": "minecraft:fireworks",
+  "category": "journey",
+  "sortnum": 1,
+  "pages": [
+    {
+      "type": "text",
+      "title": "Final Chapter Goals",
+      "text": "1. Import or recruit your Tekkit companion team (/bot import or /bot spawn).$(br)2. Build power and processing (IC2 Classic / BuildCraft / AE2).$(br)3. Complete Quest Book milestones to record Chapter 5 progress.$(br)4. Construct a Galacticraft rocket and explore the Moon, Mars, and Asteroids."
+    },
+    {
+      "type": "text",
+      "title": "Optional Enhancements",
+      "text": "Chapter 5 includes toggleable enhancements (toggle anytime in the Through the Ages Hub -> Optional Mods):$(br)- Clumps (XP orb merging)$(br)- Packet Fixer (large NBT protection)$(br)- Cherished Worlds (pin your main world)$(br)- AmbientSounds 3 (biome soundscapes)$(br)- Patchouli (this handbook)"
+    }
+  ]
+}

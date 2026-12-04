@@ -1,0 +1,18 @@
+{
+  "name": "Importing Your Companions",
+  "icon": "minecraft:diamond_pickaxe",
+  "category": "journey",
+  "sortnum": 0,
+  "pages": [
+    {
+      "type": "text",
+      "title": "Cross-Era Bot Roster",
+      "text": "Every era in Through the Ages shares one companion roster at ~/.minecraft-through-the-ages/bot-roster.properties.$(br2)In Classic 0.30, Indev, Alpha 1.1.2, or Beta 1.7.3, run /bot export [name] to save your companion's name, archetype, keepsake item, and diary."
+    },
+    {
+      "type": "text",
+      "title": "Summoning in Tekkit",
+      "text": "In Tekkit SMP 1.12.2, run:$(br2)/bot import [name]$(br2)Your bot arrives as a Tekkit companion with a matching role (builder, miner, farmer, guard, or explorer), a 1.12 keepsake item, and a record of every era it has visited."
+    }
+  ]
+}
