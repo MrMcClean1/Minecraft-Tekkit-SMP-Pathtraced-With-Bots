@@ -201,7 +201,7 @@ First public version.
 - **An optional local AI model for chat:** Ollama or LM Studio, `qwen3.5:9b` by default. It's on in single player, and bots fall back to scripts when it isn't there. Actions the model picks only run when the player's words point at them.
 - **Chat from playing it:** loose wording ("get some wood guys", "a lot of wood for Cody"), group orders ("2 farm wood", "the other 2 go mining"), "protect me", "what are you all working on?"; requests from players are brought to them; a bot answering you by name is heard however far away it is; the model no longer addresses itself or makes up coordinates; followers spread out instead of piling onto you; "Something to eat" takes any food.
 - **Talking:** answers to "how do I make X?", "what should I do next?" and "what did you do today?" from the pack's own data and the bot's diary; jobs ("you're our miner") and manner ("be quieter") given in chat; with the model, memory of the conversation and of each player, reactions to events in the bot's own voice, and a language filter.
-- **A server model setup for multiplayer and the Raspberry Pi:** off until enabled. `qwen3.5:2b-q4_K_M` in about 2–2.5 GB, one request at a time, players first, a cap per player, a short queue, and a shared prompt that model servers can reuse.
+- **A server model setup for multiplayer and the Raspberry Pi:** off until enabled. `qwen3.5:2b-q4_K_M` in about 2-2.5 GB, one request at a time, players first, a cap per player, a short queue, and a shared prompt that model servers can reuse.
 - **Scaling settings** for servers and the Raspberry Pi.
 - **The bot test.**
 
