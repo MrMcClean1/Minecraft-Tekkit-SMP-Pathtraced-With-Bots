@@ -62,7 +62,7 @@ BLUEPRINT_LIBRARY = [
     ]),
     ("sun greenhouse", "farmer", [
         ["|#.#|", "#...#", "#...#", "#...#", "|###|"],
-        ["|...| ", ".....", ".....", ".....", "|...|"],
+        ["|...|", ".....", ".....", ".....", "|...|"],
         ["|...|", ".....", ".....", ".....", "|...|"],
         ["=====", "=...=", "=====", "=...=", "====="],
     ]),
@@ -111,6 +111,30 @@ BLUEPRINT_LIBRARY = [
     ("woodland house", "architect", [
         ["|#.#|", "#...#", "#...#", "#...#", "|###|"],
         ["|=|=|", "=...=", ".....", "=...=", "|===|"],
+        ["|===|", "=...=", "=...=", "=...=", "|===|"],
+        ["=====", "=====", "=====", "=====", "====="],
+    ]),
+    ("island lighthouse", "explorer", [
+        ["##.##", "#...#", "#...#", "#...#", "#####"],
+        ["##.##", "#...#", ".....", "#...#", "#####"],
+        ["|###|", "#...#", ".....", "#...#", "|###|"],
+        ["#.#.#", ".....", ".....", ".....", "#.#.#"],
+    ]),
+    ("hardcore bunker", "miner", [
+        ["##.##", "#...#", "#...#", "#...#", "#####"],
+        ["#####", "#...#", "#...#", "#...#", "#####"],
+        ["#####", "#...#", "#...#", "#...#", "#####"],
+        ["#####", "#####", "#####", "#####", "#####"],
+    ]),
+    ("aether shrine", "architect", [
+        ["|#.#|", "#...#", "#...#", "#...#", "|###|"],
+        ["|...|", ".....", ".....", ".....", "|...|"],
+        ["|===|", "=...=", "=...=", "=...=", "|===|"],
+        ["=====", "=...=", "=...=", "=...=", "====="],
+    ]),
+    ("harbor boathouse", "farmer", [
+        ["|=|=|", "=...=", "=...=", "=...=", "|===|"],
+        ["|...|", ".....", ".....", ".....", "|...|"],
         ["|===|", "=...=", "=...=", "=...=", "|===|"],
         ["=====", "=====", "=====", "=====", "====="],
     ]),
@@ -250,6 +274,24 @@ CHAT_PAIRS = [
     ("trade?", "Sure, I have spare {item} if you want to swap."),
     ("how is your base", "Coming along well, got a chest, furnace, cobble path, and a {build}."),
     ("watch out for creepers", "Already backing off whenever one gets close!"),
+    ("ready for the aether?", "Always ready for the Aether, let us stock up on Ambrosium and Zanite first."),
+    ("should we raid a battle tower?", "Gear up with food and torches first, the Battle Tower Golem hits hard at the top."),
+    ("have you seen tropicraft yet?", "Love Tropicraft, palm islands and bamboo make great beach outposts."),
+    ("what about the twilight forest?", "Keep torches handy for Twilight Forest hollow hills and watch the boss lairs."),
+    ("how do we form a party?", "Run /bot party to bring a three bot squad for bodyguard, base defense, and gathering."),
+    ("are we playing hardcore?", "True one life in Hardcore, so stay indoors at night and check /hof for fallen heroes."),
+    ("where do my items go if i die?", "Softcore saves your gear in a death chest where you fall unless you turned it off."),
+    ("what is our next goal?", "Check the pinned goal line at the top or press K to see all pack goals."),
+    ("how do i bring you to the next era?", "Use /bot export here, then /bot import in the next era so I keep my keepsake and diary."),
+    ("remember classic and indev?", "Sure do, we built our first shelter in Classic and settled a finite island in Indev."),
+    ("how do indev scenarios work?", "Press F8 or run /scenario to pick Castaway, Paradise, Sky, Woods, Hell, or Flat islands."),
+    ("what comforts are in alpha golden age?", "Press G for waypoints, the top compass strip, /recipes, death chest, and optional /rest."),
+    ("how do i set a waypoint in alpha?", "Use /wp add home to save your spot and follow it on the top compass strip."),
+    ("can we write a journal in beta?", "Craft a Book and Quill to log coords, shrines, and boss runs right in game."),
+    ("how do i craft copper tools?", "Smelt copper ore from Not Copper Tools and check Always More Items for the recipes."),
+    ("found a mineshaft!", "Nice find, watch for cave spawners and grab rails and chests along the tunnels."),
+    ("elemental arrows worth making?", "Definitely, fire and lightning arrows make quick work of Battle Towers and Aether bosses."),
+    ("can we play on lan?", "BetaLAN lets you open a singleplayer Beta world straight to LAN from the pause menu."),
 ]
 
 
@@ -257,9 +299,9 @@ def gen_chat_example(rng):
     name = rng.choice(NAMES)
     arch, trait, builds = rng.choice(ARCHETYPES)
     q, tpl = rng.choice(CHAT_PAIRS)
-    task = rng.choice(["wheat farm", "branch mine", "cobble path", "new barn", "iron smelting", "perimeter torches"])
+    task = rng.choice(["wheat farm", "branch mine", "cobble path", "new barn", "iron smelting", "perimeter torches", "Aether gear prep", "island settlement"])
     build = rng.choice(builds)
-    item = rng.choice(["bread", "coal", "cobblestone", "iron ingots", "wood logs"])
+    item = rng.choice(["bread", "coal", "cobblestone", "iron ingots", "wood logs", "torches", "Zanite", "copper ingots"])
     ans = tpl.format(name=name, arch=arch, task=task, build=build, item=item)
     user = f"Bot: {name} ({arch}). Player says: {q}"
     return {"messages": [
@@ -281,8 +323,8 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--test-out", required=True)
     ap.add_argument("--plans", type=int, default=4000)
-    ap.add_argument("--blueprints", type=int, default=600)
-    ap.add_argument("--chats", type=int, default=1400)
+    ap.add_argument("--blueprints", type=int, default=800)
+    ap.add_argument("--chats", type=int, default=2200)
     ap.add_argument("--seed", type=int, default=42)
     a = ap.parse_args()
 

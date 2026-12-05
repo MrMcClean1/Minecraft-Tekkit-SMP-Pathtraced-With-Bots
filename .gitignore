@@ -11,3 +11,6 @@ _xfer/
 *.class
 music/build/
 music/.gradle/
+
+__pycache__/
+*.pyc
