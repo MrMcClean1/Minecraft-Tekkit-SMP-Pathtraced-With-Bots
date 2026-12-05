@@ -54,6 +54,17 @@ Modpack). On another PC (the server), copy `model-q4_k_m.gguf`, `mmproj-f16.gguf
 | qwen3.5:4b | 256/400 (64.0%) | worst: going home at night 5/37, to bed 1/6, raids 3/10 (eval-base.md) |
 | minecraft-qwen:4b-planner (planner-v2: 6000 examples, 2 epochs, rank 16, loss 0.050, 37 min on an RTX 5070 Ti) | 396/400 (99.0%) | home 36/37, bed 6/6, rest 62/62, food 55/55, raid 10/10; 263 ms median against 283 |
 
+**minecraft-qwen:4b (all-v6)** (true 5-era universal model: Tekkit planner-v3 6,000 + real CompanionLab logs 150 + quests 4,000 + updated chat-v6 3,200 + Classic/Indev/Alpha/Beta/Modpack plans, blueprints & new-mod chat 3,600 = 16,950 examples, 2 epochs, loss 0.062, ~83 min on RTX 5070 Ti) and **minecraft-qwen:0.8b (v2)** (9,550 examples across all 5 eras, 2 epochs, loss 0.107, ~10 min on RTX 5070 Ti):
+
+| Test | minecraft-qwen:4b (v5) | minecraft-qwen:4b (v6) | minecraft-qwen:0.8b (v2) |
+|---|---|---|---|
+| Tekkit Planner held-out (400) | 99.5% (398/400) | **98.8%** (395/400, 0 bad, 255 ms) | - |
+| Tekkit Planner real game calls (150) | 100.0% (150/150) | **100.0%** (150/150, 0 bad, 219 ms) | - |
+| Tekkit Quest questions (300) | 97.0% (291/300) | **96.3%** (289/300, 300/300 rules, 167 ms) | - |
+| Tekkit Chat orders, small talk, new mods (300) | 95.0% (285/300) | **96.0%** (288/300, 300/300 rules, 150 ms) | - |
+| Classic/Indev/Alpha/Beta Blueprints (30, incl. 4 new) | not trained | **100.0%** (30/30, 567 ms) | **100.0%** (30/30, 235 ms) |
+| Classic/Indev/Alpha/Beta Planner format (150) | not trained | **100.0%** valid (76.7% exact, 164 ms) | **100.0%** valid (73.3% exact, 85 ms) |
+
 **minecraft-qwen:4b (all-v5)** (formerly `tekkit-qwen:4b`; planner-v3 6000 + real CompanionLab logs 150 + quests 4000 + chat 3000 = 13,150 examples, 2 epochs, loss 0.056, 72 min on RTX 5070 Ti; works across Tekkit SMP, Beta 1.7.3, Beta Modpack, Alpha 1.1.2, Indev, and Classic 0.30):
 
 | Test | qwen3.5:4b | minecraft-qwen:4b (v4) | minecraft-qwen:4b (v5) |
