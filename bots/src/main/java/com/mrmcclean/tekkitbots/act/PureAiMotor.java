@@ -11,10 +11,15 @@ import com.mrmcclean.tekkitbots.social.LocalModel;
 import net.minecraft.block.Block;
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.EntityLiving;
 import net.minecraft.entity.EntityLivingBase;
+import net.minecraft.entity.IProjectile;
+import net.minecraft.entity.SharedMonsterAttributes;
+import net.minecraft.entity.ai.attributes.IAttributeInstance;
 import net.minecraft.entity.item.EntityItem;
 import net.minecraft.entity.monster.IMob;
 import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.entity.projectile.EntityFireball;
 import net.minecraft.init.Blocks;
 import net.minecraft.item.ItemBlock;
 import net.minecraft.item.ItemFood;
@@ -154,14 +159,78 @@ public final class PureAiMotor {
      * Ticks Pure-AI raw motor control for one bot. Returns true if Pure-AI actively drove this tick,
      * or false if Ollama is offline/unavailable so the caller falls back cleanly to scripted control.
      */
-    /** True when Chain-of-Action selective micro-AI should take local control (close combat or no active scripted task). */
+    /** Smart variable threat-aware combat range (melee 8m, ranged 16m, bosses 32m, Ghast/Blaze/Dragon artillery 64m-100m with LOS + incoming fireballs). */
+    private static boolean isBoss(EntityLivingBase le) {
+        if (le.getMaxHealth() >= 60f) return true;
+        String n = le.getName().toLowerCase(Locale.ROOT);
+        return n.contains("boss") || n.contains("wither") || n.contains("dragon") || n.contains("hydra") || n.contains("naga") || n.contains("lich") || n.contains("valkyrie");
+    }
+
+    private static boolean isLongRange(EntityLivingBase le) {
+        String n = le.getName().toLowerCase(Locale.ROOT);
+        if (n.contains("ghast") || n.contains("dragon") || n.contains("wither") || n.contains("blaze") || n.contains("valkyrie") || n.contains("wyvern")) {
+            return true;
+        }
+        IAttributeInstance fr = le.getEntityAttribute(SharedMonsterAttributes.FOLLOW_RANGE);
+        return (le instanceof IMob) && fr != null && fr.getAttributeValue() >= 48.0;
+    }
+
+    private static boolean isRanged(EntityLivingBase le) {
+        String n = le.getName().toLowerCase(Locale.ROOT);
+        return n.contains("skeleton") || n.contains("creeper") || n.contains("blaze") || n.contains("ghast") || n.contains("witch") || n.contains("shulker") || n.contains("guardian");
+    }
+
+    private static boolean isIncomingProjectile(EntityPlayerMP p, Entity e) {
+        if (!(e instanceof EntityFireball || e instanceof IProjectile) || !e.isEntityAlive() || e.onGround) return false;
+        if (e instanceof EntityFireball && ((EntityFireball) e).shootingEntity == p) return false;
+        double d2 = e.getDistanceSq(p);
+        if (d2 > 28.0 * 28.0 || d2 < 0.04) return false;
+        double spd2 = e.motionX * e.motionX + e.motionY * e.motionY + e.motionZ * e.motionZ;
+        if (spd2 < 0.004) return false;
+        double tx = p.posX - e.posX, ty = (p.posY + p.getEyeHeight()) - e.posY, tz = p.posZ - e.posZ;
+        double dot = (e.motionX * tx + e.motionY * ty + e.motionZ * tz) / Math.sqrt(spd2 * (tx * tx + ty * ty + tz * tz) + 1e-6);
+        return dot > 0.35;
+    }
+
+    private static boolean isThreatInRange(EntityPlayerMP p, EntityLivingBase le) {
+        if (le == p || !le.isEntityAlive() || !(le instanceof IMob || isBoss(le))) return false;
+        double longMax = BotConfig.microAiLongRange;
+        double req;
+        if (isLongRange(le)) {
+            IAttributeInstance fr = le.getEntityAttribute(SharedMonsterAttributes.FOLLOW_RANGE);
+            double r = (fr != null && fr.getAttributeValue() >= 32.0) ? fr.getAttributeValue() : longMax;
+            req = Math.min(longMax, Math.max(BotConfig.microAiBossRange, r));
+        } else if (isBoss(le)) {
+            req = BotConfig.microAiBossRange;
+        } else if (isRanged(le)) {
+            req = BotConfig.microAiRangedRange;
+        } else {
+            req = BotConfig.microAiCombatRange;
+        }
+        boolean aggro = (le instanceof EntityLiving && ((EntityLiving) le).getAttackTarget() == p) || p.getRevengeTarget() == le;
+        if (aggro) {
+            IAttributeInstance fr = le.getEntityAttribute(SharedMonsterAttributes.FOLLOW_RANGE);
+            double r = (fr != null && fr.getAttributeValue() > 24.0) ? fr.getAttributeValue() : 24.0;
+            req = Math.min(longMax, Math.max(req, r));
+        }
+        double d2 = p.getDistanceSq(le);
+        if (d2 > req * req) return false;
+        if (d2 <= BotConfig.microAiRangedRange * BotConfig.microAiRangedRange) return true;
+        return p.getRevengeTarget() == le || p.canEntityBeSeen(le);
+    }
+
     public static boolean shouldTakeMicroControl(Bot bot) {
         if (bot.entity == null || bot.entity.world == null) return false;
         if (bot.task == null) return true;
         EntityPlayerMP p = bot.entity;
-        AxisAlignedBB box = p.getEntityBoundingBox().grow(6.0, 3.0, 6.0);
-        List<Entity> mobs = p.world.getEntitiesInAABBexcluding(p, box, e -> e instanceof IMob && e.isEntityAlive());
-        return !mobs.isEmpty();
+        double maxR = Math.max(BotConfig.microAiLongRange, Math.max(BotConfig.microAiBossRange, BotConfig.microAiRangedRange));
+        AxisAlignedBB box = p.getEntityBoundingBox().grow(maxR, Math.min(36.0, Math.max(12.0, maxR * 0.5)), maxR);
+        List<Entity> ents = p.world.getEntitiesInAABBexcluding(p, box, Entity::isEntityAlive);
+        for (Entity e : ents) {
+            if (isIncomingProjectile(p, e)) return true;
+            if (e instanceof EntityLivingBase && isThreatInRange(p, (EntityLivingBase) e)) return true;
+        }
+        return false;
     }
 
     public static boolean tick(Bot bot) {
@@ -261,6 +330,16 @@ public final class PureAiMotor {
         p.swingArm(EnumHand.MAIN_HAND);
         Vec3d eye = new Vec3d(p.posX, p.posY + p.getEyeHeight(), p.posZ);
         Vec3d look = p.getLookVec();
+        // Deflect incoming Ghast/Blaze fireballs within 4.5m in front
+        AxisAlignedBB fbBox = p.getEntityBoundingBox().expand(look.x * 4.5, look.y * 4.5, look.z * 4.5).grow(1.2);
+        List<EntityFireball> fbs = w.getEntitiesWithinAABB(EntityFireball.class, fbBox, fb -> fb.isEntityAlive() && fb.shootingEntity != p);
+        for (EntityFireball fb : fbs) {
+            Vec3d to = new Vec3d(fb.posX - eye.x, fb.posY - eye.y, fb.posZ - eye.z).normalize();
+            if (to.dotProduct(look) > 0.45) {
+                p.attackTargetEntityWithCurrentItem(fb);
+                return true;
+            }
+        }
         AxisAlignedBB box = p.getEntityBoundingBox().expand(look.x * 3.5, look.y * 3.5, look.z * 3.5).grow(1.0);
         List<EntityLivingBase> mobs = w.getEntitiesWithinAABB(EntityLivingBase.class, box, e -> e != p && e.isEntityAlive());
         EntityLivingBase best = null;
@@ -396,10 +475,26 @@ public final class PureAiMotor {
         String tgts = scanTargets(w, p, feet, yaw);
         if (!tgts.isEmpty()) sb.append("TARGETS:").append(tgts).append('\n');
 
-        // Nearest 6 entities
-        AxisAlignedBB box = new AxisAlignedBB(feet).grow(14.0, 6.0, 14.0);
-        List<Entity> near = w.getEntitiesInAABBexcluding(p, box, e -> (e instanceof EntityLivingBase || e instanceof EntityItem) && e.isEntityAlive());
-        Collections.sort(near, Comparator.comparingDouble(e -> e.getDistanceSq(p)));
+        // Smart variable threat radar (incoming fireballs <=28m, melee 8m, ranged 16m, bosses 32m, Ghast/Blaze/Dragon artillery up to 64-100m with LOS)
+        double scanR = Math.max(14.0, Math.min(80.0, BotConfig.microAiLongRange));
+        AxisAlignedBB box = new AxisAlignedBB(feet).grow(scanR, Math.min(36.0, Math.max(12.0, scanR * 0.5)), scanR);
+        List<Entity> near = w.getEntitiesInAABBexcluding(p, box, e -> {
+            if (!e.isEntityAlive()) return false;
+            if (isIncomingProjectile(p, e)) return true;
+            if (e instanceof EntityItem) return e.getDistanceSq(p) <= 14.0 * 14.0;
+            if (e instanceof EntityLivingBase) {
+                EntityLivingBase le = (EntityLivingBase) e;
+                if (le instanceof IMob || isBoss(le)) return isThreatInRange(p, le);
+                return e.getDistanceSq(p) <= 14.0 * 14.0;
+            }
+            return false;
+        });
+        Collections.sort(near, Comparator.comparingDouble(e -> {
+            double d = e.getDistanceSq(p);
+            if (isIncomingProjectile(p, e)) return d * 0.05;
+            if (e instanceof EntityLivingBase && (isBoss((EntityLivingBase) e) || isLongRange((EntityLivingBase) e))) return d * 0.25;
+            return d;
+        }));
         sb.append("ENTITIES:");
         if (near.isEmpty()) sb.append(" none");
         else {
@@ -409,7 +504,9 @@ public final class PureAiMotor {
                 double ex = e.posX - p.posX, ez = e.posZ - p.posZ;
                 double d = Math.hypot(ex, ez);
                 int rel = (int) MathHelper.wrapDegrees((float) (Math.toDegrees(Math.atan2(-ex, ez)) - yaw));
-                String tag = (e instanceof IMob) ? "!" : (e instanceof EntityItem ? "$" : "");
+                String tag = (isIncomingProjectile(p, e) || (e instanceof EntityLivingBase && (isBoss((EntityLivingBase) e) || isLongRange((EntityLivingBase) e))))
+                        ? "!!"
+                        : ((e instanceof IMob) ? "!" : (e instanceof EntityItem ? "$" : ""));
                 String nm = (e instanceof EntityItem) ? ("drop:" + shortItem(((EntityItem) e).getItem())) : e.getName().toLowerCase(Locale.ROOT);
                 sb.append(' ').append(tag).append(nm).append('@').append(String.format(Locale.ROOT, "%.1f", d)).append('(').append(rel).append("d)");
             }

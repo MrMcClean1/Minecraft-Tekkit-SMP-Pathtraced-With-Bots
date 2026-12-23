@@ -62,6 +62,10 @@ public final class BotConfig {
     public static int llmMaxPerMinute = 20;
     public static boolean pureAiMode = false;
     public static boolean selectiveMicroAi = true;
+    public static double microAiCombatRange = 8.0;
+    public static double microAiRangedRange = 16.0;
+    public static double microAiBossRange = 32.0;
+    public static double microAiLongRange = 64.0;
     public static String pureAiModel = "minecraft-qwen:0.8b";
     public static int pureAiIntervalTicks = 12;
 
@@ -247,7 +251,11 @@ public final class BotConfig {
         llmTimeoutMs = cfg.getInt("timeoutMs", l, llmTimeoutMs, 500, 60000, "Longer than this and the bot answers from its script.");
         llmMaxPerMinute = cfg.getInt("maxPerMinute", l, llmMaxPerMinute, 1, 600, "Most model calls a minute (all bots).");
         pureAiMode = cfg.getBoolean("pureAiMode", l, pureAiMode, "Full Pure-AI raw motor control replacing scripted tasks (default false: Hybrid + selectiveMicroAi is recommended; toggle via /bot pureai on|off).");
-        selectiveMicroAi = cfg.getBoolean("selectiveMicroAi", l, selectiveMicroAi, "Chain-of-Action Hybrid: use minecraft-qwen:0.8b for close-range combat (hostile within 6m) and idle foraging while ModelPlanner + Task/Nav handle quests, rockets, and machines.");
+        selectiveMicroAi = cfg.getBoolean("selectiveMicroAi", l, selectiveMicroAi, "Chain-of-Action Hybrid: use minecraft-qwen:0.8b for dynamic-range combat and idle foraging while ModelPlanner + Task/Nav handle quests, rockets, and machines.");
+        microAiCombatRange = cfg.getFloat("microAiCombatRange", l, (float) microAiCombatRange, 4f, 32f, "Engagement range (blocks) for standard melee hostiles.");
+        microAiRangedRange = cfg.getFloat("microAiRangedRange", l, (float) microAiRangedRange, 6f, 48f, "Engagement range (blocks) for mid-range ranged/explosive hostiles (skeletons, creepers, witches, shulkers).");
+        microAiBossRange = cfg.getFloat("microAiBossRange", l, (float) microAiBossRange, 12f, 64f, "Engagement range (blocks) for bosses and high-HP threats (maxHealth >= 60).");
+        microAiLongRange = cfg.getFloat("microAiLongRange", l, (float) microAiLongRange, 24f, 100f, "Max variable combat range (blocks) for long-range flyers/artillery (Ghasts, Blazes, Dragons, Withers) and active attackers with line of sight.");
         pureAiModel = cfg.getString("pureAiModel", l, pureAiModel, "Fast lightweight Ollama model for Pure-AI raw motor controls.");
         pureAiIntervalTicks = cfg.getInt("pureAiIntervalTicks", l, pureAiIntervalTicks, 4, 40, "Server ticks between Pure-AI motor decisions.");
 
