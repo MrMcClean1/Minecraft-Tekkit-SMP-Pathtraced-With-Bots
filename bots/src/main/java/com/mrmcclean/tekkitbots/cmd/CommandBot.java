@@ -184,6 +184,19 @@ public class CommandBot extends CommandBase {
                 msg(s, b.name + " is " + b.questState() + ".");
                 return;
             }
+            case "pureai": {
+                if (a.length > 1 && (a[1].equalsIgnoreCase("on") || a[1].equalsIgnoreCase("off") || a[1].equalsIgnoreCase("true") || a[1].equalsIgnoreCase("false"))) {
+                    if (!admin(server, s)) throw new CommandException("Only an admin can toggle Pure-AI mode.");
+                    boolean on = a[1].equalsIgnoreCase("on") || a[1].equalsIgnoreCase("true");
+                    BotConfig.pureAiMode = on;
+                    if (BotConfig.cfg != null) {
+                        BotConfig.cfg.get("localmodel", "pureAiMode", true).set(on);
+                        BotConfig.cfg.save();
+                    }
+                }
+                msg(s, "[PureAI] 2-tier raw motor mode is " + (BotConfig.pureAiMode ? "ON (" + BotConfig.pureAiModel + ")" : "OFF (scripted)") + ".");
+                return;
+            }
             case "model":
                 if (a.length == 2 && (a[1].equalsIgnoreCase("off") || a[1].equalsIgnoreCase("on"))) {
                     // /bot model off: no model, its graphics memory back to the path tracer; /bot model on: back again

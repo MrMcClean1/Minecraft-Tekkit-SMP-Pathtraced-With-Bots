@@ -52,6 +52,7 @@ public final class Bot {
     public final Body body = new Body(this);
     public final Navigator nav = new Navigator(this);
     public final Keys keys = new Keys();
+    public final com.mrmcclean.tekkitbots.act.PureAiMotor.State pureAi = new com.mrmcclean.tekkitbots.act.PureAiMotor.State();
     public final Random rand;
     public EntityPlayerMP entity;
     public int deadTicks;
@@ -172,6 +173,10 @@ public final class Bot {
             return;
         }
         unstuck = null;
+        if (BotConfig.pureAiMode && com.mrmcclean.tekkitbots.act.PureAiMotor.tick(this)) {
+            applyKeys();
+            return;
+        }
         Task active = task;
         if (active != null) {
             Task.Status s;
