@@ -173,7 +173,8 @@ public final class Bot {
             return;
         }
         unstuck = null;
-        if (BotConfig.pureAiMode && com.mrmcclean.tekkitbots.act.PureAiMotor.tick(this)) {
+        if ((BotConfig.pureAiMode || (BotConfig.selectiveMicroAi && com.mrmcclean.tekkitbots.act.PureAiMotor.shouldTakeMicroControl(this)))
+                && com.mrmcclean.tekkitbots.act.PureAiMotor.tick(this)) {
             applyKeys();
             return;
         }

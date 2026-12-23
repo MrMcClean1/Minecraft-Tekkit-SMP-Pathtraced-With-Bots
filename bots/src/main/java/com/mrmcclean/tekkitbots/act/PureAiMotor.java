@@ -154,8 +154,18 @@ public final class PureAiMotor {
      * Ticks Pure-AI raw motor control for one bot. Returns true if Pure-AI actively drove this tick,
      * or false if Ollama is offline/unavailable so the caller falls back cleanly to scripted control.
      */
+    /** True when Chain-of-Action selective micro-AI should take local control (close combat or no active scripted task). */
+    public static boolean shouldTakeMicroControl(Bot bot) {
+        if (bot.entity == null || bot.entity.world == null) return false;
+        if (bot.task == null) return true;
+        EntityPlayerMP p = bot.entity;
+        AxisAlignedBB box = p.getEntityBoundingBox().grow(6.0, 3.0, 6.0);
+        List<Entity> mobs = p.world.getEntitiesInAABBexcluding(p, box, e -> e instanceof IMob && e.isEntityAlive());
+        return !mobs.isEmpty();
+    }
+
     public static boolean tick(Bot bot) {
-        if (!BotConfig.pureAiMode || bot.entity == null || bot.entity.world == null) return false;
+        if ((!BotConfig.pureAiMode && !BotConfig.selectiveMicroAi) || bot.entity == null || bot.entity.world == null) return false;
         EntityPlayerMP p = bot.entity;
         World w = p.world;
         long now = w.getTotalWorldTime();

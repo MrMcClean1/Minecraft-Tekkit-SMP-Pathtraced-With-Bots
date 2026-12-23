@@ -60,7 +60,8 @@ public final class BotConfig {
     public static String llmModel = "qwen3.5:4b";
     public static int llmTimeoutMs = 8000;
     public static int llmMaxPerMinute = 20;
-    public static boolean pureAiMode = true;
+    public static boolean pureAiMode = false;
+    public static boolean selectiveMicroAi = true;
     public static String pureAiModel = "minecraft-qwen:0.8b";
     public static int pureAiIntervalTicks = 12;
 
@@ -245,7 +246,8 @@ public final class BotConfig {
         llmModel = cfg.getString("model", l, llmModel, "The model's name on that server. qwen3.5:4b (3.1 GB in graphics memory, leaves the most to the path tracer), huihui_ai/gemma-4-abliterated:12b (7.5 GB, best at loose wording), qwen3.5:9b (5.9 GB). Any model works: /bot model use <name>.");
         llmTimeoutMs = cfg.getInt("timeoutMs", l, llmTimeoutMs, 500, 60000, "Longer than this and the bot answers from its script.");
         llmMaxPerMinute = cfg.getInt("maxPerMinute", l, llmMaxPerMinute, 1, 600, "Most model calls a minute (all bots).");
-        pureAiMode = cfg.getBoolean("pureAiMode", l, pureAiMode, "2-tier Pure-AI raw motor control (0.8b motor + 4b planner; default true, toggle via /bot pureai on|off).");
+        pureAiMode = cfg.getBoolean("pureAiMode", l, pureAiMode, "Full Pure-AI raw motor control replacing scripted tasks (default false: Hybrid + selectiveMicroAi is recommended; toggle via /bot pureai on|off).");
+        selectiveMicroAi = cfg.getBoolean("selectiveMicroAi", l, selectiveMicroAi, "Chain-of-Action Hybrid: use minecraft-qwen:0.8b for close-range combat (hostile within 6m) and idle foraging while ModelPlanner + Task/Nav handle quests, rockets, and machines.");
         pureAiModel = cfg.getString("pureAiModel", l, pureAiModel, "Fast lightweight Ollama model for Pure-AI raw motor controls.");
         pureAiIntervalTicks = cfg.getInt("pureAiIntervalTicks", l, pureAiIntervalTicks, 4, 40, "Server ticks between Pure-AI motor decisions.");
 
