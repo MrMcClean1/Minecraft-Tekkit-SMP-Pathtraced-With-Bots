@@ -29,6 +29,11 @@ public final class Camera {
      */
     private static final java.nio.FloatBuffer MV = org.lwjgl.BufferUtils.createFloatBuffer(16), PR = org.lwjgl.BufferUtils.createFloatBuffer(16);
 
+    /** 0 = Behind-the-Back (centered), 1 = Alpha 1.0.16 Shoulder Right, 2 = Shoulder Left. */
+    public static int thirdPersonStyle = 1;
+    public static float shoulderOffset = 0.85f;
+    public static void cycleThirdPersonStyle() { thirdPersonStyle = (thirdPersonStyle + 1) % 3; }
+
     public static Camera fromGl(Entity e, float tickDelta) {
         java.nio.FloatBuffer mv = MV, pr = PR;
         mv.clear(); pr.clear();
@@ -52,6 +57,13 @@ public final class Camera {
         c.rx = (float) (r0[0] / l0); c.ry = (float) (r0[1] / l0); c.rz = (float) (r0[2] / l0);
         c.ux = (float) (r1[0] / l1); c.uy = (float) (r1[1] / l1); c.uz = (float) (r1[2] / l1);
         c.fx = (float) (-r2[0] / l2); c.fy = (float) (-r2[1] / l2); c.fz = (float) (-r2[2] / l2);
+        // Apply Alpha 1.0.16 Over-the-Shoulder side offset when in detached third-person (F5)
+        if (thirdPersonStyle != 0 && (ex * ex + ez * ez) > 1.2) {
+            float sign = (thirdPersonStyle == 1) ? 1.0f : -1.0f;
+            double off = sign * Math.max(0.3f, Math.min(1.5f, shoulderOffset));
+            c.x += c.rx * off;
+            c.z += c.rz * off;
+        }
         c.tanHalfFov = 1f / pr.get(5);
         EntityCapture.setView(m, e.lastTickPosX + (e.posX - e.lastTickPosX) * tickDelta, e.lastTickPosY + (e.posY - e.lastTickPosY) * tickDelta,
                 e.lastTickPosZ + (e.posZ - e.lastTickPosZ) * tickDelta);

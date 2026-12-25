@@ -66,6 +66,7 @@ public final class BotConfig {
     public static double microAiRangedRange = 16.0;
     public static double microAiBossRange = 32.0;
     public static double microAiLongRange = 64.0;
+    public static boolean allowNonOpSpectate = false;
     public static String pureAiModel = "minecraft-qwen:0.8b";
     public static int pureAiIntervalTicks = 12;
 
@@ -256,6 +257,7 @@ public final class BotConfig {
         microAiRangedRange = cfg.getFloat("microAiRangedRange", l, (float) microAiRangedRange, 6f, 48f, "Engagement range (blocks) for mid-range ranged/explosive hostiles (skeletons, creepers, witches, shulkers).");
         microAiBossRange = cfg.getFloat("microAiBossRange", l, (float) microAiBossRange, 12f, 64f, "Engagement range (blocks) for bosses and high-HP threats (maxHealth >= 60).");
         microAiLongRange = cfg.getFloat("microAiLongRange", l, (float) microAiLongRange, 24f, 100f, "Max variable combat range (blocks) for long-range flyers/artillery (Ghasts, Blazes, Dragons, Withers) and active attackers with line of sight.");
+        allowNonOpSpectate = cfg.getBoolean("allowNonOpSpectate", g, allowNonOpSpectate, "Allow non-OP players on dedicated servers to use /bot spectate (Singleplayer is always open to all).");
         pureAiModel = cfg.getString("pureAiModel", l, pureAiModel, "Fast lightweight Ollama model for Pure-AI raw motor controls.");
         pureAiIntervalTicks = cfg.getInt("pureAiIntervalTicks", l, pureAiIntervalTicks, 4, 40, "Server ticks between Pure-AI motor decisions.");
 

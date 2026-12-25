@@ -264,8 +264,12 @@ public final class PureAiMotor {
             final String model = (BotConfig.pureAiModel != null && !BotConfig.pureAiModel.trim().isEmpty())
                     ? BotConfig.pureAiModel.trim() : LocalModel.model();
             POOL.submit(() -> {
-                MotorAction act = queryOllama(baseUrl + "/api/chat", model, bot.name, obs);
+                double temp = st.consecutiveFails >= 2 ? 0.70 : 0.35;
+                MotorAction act = queryOllama(baseUrl + "/api/chat", model, bot.name, obs, temp);
                 if (act != null) {
+                    if (st.consecutiveFails >= 2 && act.forward == 0 && act.strafe == 0 && Math.abs(act.dyaw) < 10f && !act.attack && !act.use) {
+                        act = new MotorAction(1, 0, (now & 1L) == 0 ? 55f : -55f, 0f, true, false, false, false, false, act.hotbar, 12, "");
+                    }
                     st.pendingAction = act;
                 } else {
                     st.offlineBackoffUntil = now + 200L; // 10s backoff before retrying Ollama
@@ -296,6 +300,19 @@ public final class PureAiMotor {
 
     private static void applyMotorTick(Bot bot, State st) {
         EntityPlayerMP p = bot.entity;
+        // Deep auto-unbury: if bot's feet or head are embedded inside solid blocks, lift up to +32 blocks to nearest air pocket
+        BlockPos feetPos = new BlockPos(MathHelper.floor(p.posX), MathHelper.floor(p.posY + 0.05), MathHelper.floor(p.posZ));
+        if (p.world.isBlockLoaded(feetPos) && p.world.getBlockState(feetPos).getMaterial().blocksMovement()) {
+            for (int up = 1; up <= 32; up++) {
+                BlockPos cand = feetPos.up(up);
+                if (p.world.isBlockLoaded(cand)
+                        && !p.world.getBlockState(cand).getMaterial().blocksMovement()
+                        && !p.world.getBlockState(cand.up()).getMaterial().blocksMovement()) {
+                    p.setPositionAndUpdate(cand.getX() + 0.5, cand.getY(), cand.getZ() + 0.5);
+                    break;
+                }
+            }
+        }
         MotorAction act = st.activeAction;
         int denom = Math.max(1, st.totalChunkTicks);
         float yaw = MathHelper.wrapDegrees(p.rotationYaw + (act.dyaw / denom));
@@ -586,13 +603,14 @@ public final class PureAiMotor {
         return n;
     }
 
-    private static MotorAction queryOllama(String endpointUrl, String model, String botName, String obs) {
+    private static MotorAction queryOllama(String endpointUrl, String model, String botName, String obs, double temperature) {
         HttpURLConnection conn = null;
         try {
             JsonObject payload = new JsonObject();
             payload.addProperty("model", model);
             payload.addProperty("stream", false);
             payload.addProperty("think", false);
+            payload.addProperty("keep_alive", "30m");
             JsonArray msgs = new JsonArray();
             JsonObject sys = new JsonObject();
             sys.addProperty("role", "system");
@@ -605,8 +623,8 @@ public final class PureAiMotor {
             payload.add("messages", msgs);
             payload.add("format", new JsonParser().parse(SCHEMA_JSON));
             JsonObject opts = new JsonObject();
-            opts.addProperty("temperature", 0.35);
-            opts.addProperty("num_predict", 110);
+            opts.addProperty("temperature", temperature);
+            opts.addProperty("num_predict", 180);
             opts.addProperty("num_ctx", 2048);
             payload.add("options", opts);
 
@@ -651,6 +669,7 @@ public final class PureAiMotor {
             boolean spr = getBool(o, "sprint", false) && !snk;
             boolean atk = getBool(o, "attack", false);
             boolean use = getBool(o, "use", false);
+            if (spr && fwd == 0 && str == 0 && !atk && !use) fwd = 1;
             int hb = Math.max(0, Math.min(8, getInt(o, "hotbar", 0)));
             int dur = Math.max(4, Math.min(20, getInt(o, "duration_ticks", 10)));
             String say = o.has("say") && o.get("say").isJsonPrimitive() ? o.get("say").getAsString() : "";

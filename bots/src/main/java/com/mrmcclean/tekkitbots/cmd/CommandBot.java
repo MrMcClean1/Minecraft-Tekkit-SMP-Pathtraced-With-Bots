@@ -38,6 +38,15 @@ public class CommandBot extends CommandBase {
         return s.canUseCommand(2, "bot");
     }
 
+    private static final Map<UUID, double[]> SPECTATE_RETURN = new HashMap<>();
+    private static final Map<UUID, net.minecraft.world.GameType> SPECTATE_MODE = new HashMap<>();
+
+    static boolean canSpectate(MinecraftServer server, ICommandSender s) {
+        if (!(s instanceof EntityPlayerMP)) return false;
+        if (server.isSinglePlayer()) return true;
+        return admin(server, s) || BotConfig.allowNonOpSpectate;
+    }
+
     static void msg(ICommandSender s, String t) { s.sendMessage(new TextComponentString(t)); }
 
     @Override
@@ -111,6 +120,37 @@ public class CommandBot extends CommandBase {
             case "nametags": {
                 if (a.length > 1 && (a[1].equalsIgnoreCase("on") || a[1].equalsIgnoreCase("off"))) BotConfig.setFeature("nametags", a[1].equalsIgnoreCase("on"));
                 msg(s, "Names over the bots: " + (BotConfig.nametags ? "on" : "off") + ".");
+                return;
+            }
+            case "spectate": case "watch": case "return": {
+                if (!(s instanceof EntityPlayerMP)) throw new CommandException("Only a player can spectate.");
+                if (!canSpectate(server, s)) throw new CommandException("Requires operator permission or allowNonOpSpectate=true.");
+                EntityPlayerMP p = (EntityPlayerMP) s;
+                String target = sub.equals("return") ? "return" : (a.length > 1 ? a[1].toLowerCase(Locale.ROOT) : "world");
+                if (target.equals("return") || target.equals("stop") || target.equals("off")) {
+                    double[] ret = SPECTATE_RETURN.remove(p.getUniqueID());
+                    net.minecraft.world.GameType gm = SPECTATE_MODE.remove(p.getUniqueID());
+                    if (ret == null) { msg(s, "[Spectate] Not currently spectating."); return; }
+                    p.connection.setPlayerLocation(ret[0], ret[1], ret[2], (float) ret[3], (float) ret[4]);
+                    p.setGameType(gm != null ? gm : net.minecraft.world.GameType.SURVIVAL);
+                    msg(s, "[Spectate] Restored your saved position and gamemode.");
+                    return;
+                }
+                if (!SPECTATE_RETURN.containsKey(p.getUniqueID())) {
+                    SPECTATE_RETURN.put(p.getUniqueID(), new double[]{p.posX, p.posY, p.posZ, p.rotationYaw, p.rotationPitch});
+                    SPECTATE_MODE.put(p.getUniqueID(), p.interactionManager.getGameType());
+                }
+                p.setGameType(net.minecraft.world.GameType.SPECTATOR);
+                if (target.equals("world") || target.equals("free")) {
+                    msg(s, "[Spectate World] Free-cam observer ON. Fly freely, /bot spectate <name> to jump to a bot, or /bot return to go back.");
+                    return;
+                }
+                Bot b = target.equals("next") ? (m.all().isEmpty() ? null : m.all().iterator().next()) : m.byName(a[1]);
+                if (b == null || b.entity == null) { msg(s, "[Spectate] Bot not found; staying in Free World Spectator mode (/bot return to exit)."); return; }
+                double rad = Math.toRadians(b.entity.rotationYaw);
+                double rightX = -Math.cos(rad), rightZ = -Math.sin(rad);
+                p.connection.setPlayerLocation(b.entity.posX + Math.sin(rad) * 3.0 + rightX * 0.9, b.entity.posY + 2.0, b.entity.posZ - Math.cos(rad) * 3.0 + rightZ * 0.9, b.entity.rotationYaw, 18f);
+                msg(s, "[Spectate] Watching " + b.name + " (" + b.status() + "). Use /bot return to restore your Survival spot.");
                 return;
             }
             case "pvp": {
