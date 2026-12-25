@@ -6,6 +6,7 @@ All original code in this repository (`pathtracer`, `bots`, `betasurvival`, `mus
 
 | Component | License | Upstream Source |
 | :--- | :--- | :--- |
+| CleanroomMC ForgeDevEnv Gradle Template (Copyright (c) 2022 CleanroomMC, used in `pathtracer/`, `bots/`, `betasurvival/`) | MIT | https://github.com/CleanroomMC/ForgeDevEnv |
 | Minecraft Forge (1.12.2) / Cleanroom & RetroFuturaGradle | LGPL-2.1 | https://github.com/CleanroomMC/Cleanroom |
 | MixinBooter & SpongePowered Mixin | MIT | https://github.com/CleanroomMC/MixinBooter |
 | Universal Tweaks (1.12.2 vanilla bugfixes: MC-2025, MC-119971, MC-4, etc.) | MIT | https://github.com/ACGaming/UniversalTweaks |
