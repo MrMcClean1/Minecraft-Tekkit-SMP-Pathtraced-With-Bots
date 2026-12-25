@@ -124,6 +124,9 @@ public final class InvTweaks112 {
 
         if (!pressed) return;
 
+        // Defer click shortcuts to bundled InventoryTweaks-1.63 when installed so there is zero double-click conflict
+        if (invTweaksModLoaded()) return;
+
         // Ctrl+Shift+Click: move ALL matching stacks from the clicked side across (100% SMP safe!)
         if (btn == 0 && GuiScreen.isShiftKeyDown() && GuiScreen.isCtrlKeyDown() && hovered.getHasStack() && !(hovered instanceof SlotCrafting)) {
             moveAllMatching(mc, gc.inventorySlots, hovered);
