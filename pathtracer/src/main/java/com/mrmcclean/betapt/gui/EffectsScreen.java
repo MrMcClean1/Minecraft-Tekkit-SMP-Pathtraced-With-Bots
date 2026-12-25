@@ -36,13 +36,15 @@ public class EffectsScreen extends GuiScreen {
         this.buttonList.add(new GuiButton(11, this.width / 2 + 5, top + 120, 150, 20, dhText()));
         this.buttonList.add(new GuiButton(13, this.width / 2 - 155, top + 144, 150, 20, "Photo, time-lapse..."));
         this.buttonList.add(new GuiButton(14, this.width / 2 + 5, top + 144, 150, 20, machineText()));
+        this.buttonList.add(new GuiButton(16, this.width / 2 - 155, top + 168, 150, 20, invTweaksText()));
         this.buttonList.add(new GuiButton(12, this.width / 2 + 5, top + 168, 150, 20, "NVIDIA RTX..."));
-        this.buttonList.add(new GuiButton(200, this.width / 2 - 155, top + 168, 150, 20, "Done"));
+        this.buttonList.add(new GuiButton(200, this.width / 2 - 100, top + 192, 200, 20, "Done"));
     }
 
     private static String dhText() { return "Far terrain (DH): " + ("off".equalsIgnoreCase(com.mrmcclean.betapt.compat.DistantHorizonsBridge.mode) ? "OFF" : "ON"); }
 
     private static String onOff(boolean b) { return b ? "ON" : "OFF"; }
+    private static String invTweaksText() { return "Inventory tweaks: " + onOff(com.mrmcclean.betapt.client.InvTweaks112.isEnabled()); }
     private static String machineText() { return "Machine light: " + onOff(com.mrmcclean.betapt.render.ModLights.enabled); }
 
     private static String testText() {
@@ -84,6 +86,7 @@ public class EffectsScreen extends GuiScreen {
             "Photo mode and time-lapse recording.",
             "IC2 machines, BuildCraft engines and lava in tanks/pipes glow.",
             "Volumetric clouds, valley mist, HDR bloom, ACES grading, caustics.",
+            "Shift-click chests/crafting, Ctrl+Shift move all, wheel transfer, sort.",
     };
     private int hovered;
 
@@ -115,6 +118,7 @@ public class EffectsScreen extends GuiScreen {
             case 12 -> { this.mc.displayGuiScreen(new RtxScreen(this)); return; }
             case 13 -> { this.mc.displayGuiScreen(new PhotoOptionsScreen(this)); return; }
             case 14 -> { com.mrmcclean.betapt.render.ModLights.enabled = !com.mrmcclean.betapt.render.ModLights.enabled; com.mrmcclean.betapt.render.ModLights.reset(); b.displayString = machineText(); return; }
+            case 16 -> { com.mrmcclean.betapt.client.InvTweaks112.toggle(); b.displayString = invTweaksText(); return; }
             case 200 -> { this.mc.displayGuiScreen(this.parent); return; }
             default -> { return; }
         }
@@ -129,10 +133,10 @@ public class EffectsScreen extends GuiScreen {
         hovered = 0;
         for (Object o : this.buttonList) {
             GuiButton w = (GuiButton) o;
-            if (w.id >= 1 && w.id <= 15 && mouseX >= w.x && mouseY >= w.y && mouseX < w.x + 150 && mouseY < w.y + 20) hovered = w.id;
+            if (w.id >= 1 && w.id <= 16 && mouseX >= w.x && mouseY >= w.y && mouseX < w.x + 150 && mouseY < w.y + 20) hovered = w.id;
         }
         String help = hovered > 0 ? HELP[hovered] : "Presets set these too. Done on the main page saves.";
-        this.drawCenteredString(this.fontRenderer, help, this.width / 2, Math.min(this.height - 10, top + 194), 0xA0A0A0); // under Done
+        this.drawCenteredString(this.fontRenderer, help, this.width / 2, Math.min(this.height - 10, top + 216), 0xA0A0A0); // under Done
         super.drawScreen(mouseX, mouseY, delta);
     }
 }

@@ -29,6 +29,7 @@ public class BetaPT {
         com.mrmcclean.betapt.config.BetaPTKeys.register();
         net.minecraftforge.common.MinecraftForge.EVENT_BUS.register(com.mrmcclean.betapt.gui.PtGuis.EVENTS);
         net.minecraftforge.common.MinecraftForge.EVENT_BUS.register(com.mrmcclean.betapt.client.PtHooks.INSTANCE);
+        net.minecraftforge.common.MinecraftForge.EVENT_BUS.register(com.mrmcclean.betapt.client.InvTweaks112.INSTANCE);
         com.mrmcclean.betapt.test.PackTest.arm(net.minecraft.client.Minecraft.getMinecraft());
         com.mrmcclean.betapt.test.LiveProbe.launch(net.minecraft.client.Minecraft.getMinecraft());
         com.mrmcclean.betapt.client.HitchWatch.start(net.minecraft.client.Minecraft.getMinecraft());
