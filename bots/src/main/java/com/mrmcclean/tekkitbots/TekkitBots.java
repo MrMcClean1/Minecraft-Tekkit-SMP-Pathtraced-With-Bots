@@ -18,6 +18,7 @@ import net.minecraftforge.event.ServerChatEvent;
 import net.minecraftforge.event.entity.living.LivingDeathEvent;
 import net.minecraftforge.event.entity.living.LivingHurtEvent;
 import net.minecraftforge.event.world.BlockEvent;
+import net.minecraftforge.event.world.WorldEvent;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.common.event.*;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
@@ -85,6 +86,15 @@ public class TekkitBots {
     public void serverStopping(FMLServerStoppingEvent e) {
         BotManager.INSTANCE.serverStopping();
         MachineLoader.INSTANCE.forget();
+    }
+
+    /** 112-03: Release per-dimension cached chunk references on dimension unload to prevent memory leaks. */
+    @SubscribeEvent
+    public void onWorldUnload(WorldEvent.Unload e) {
+        if (e.getWorld() == null || e.getWorld().isRemote) return;
+        try {
+            BotManager.INSTANCE.onDimensionUnload(e.getWorld());
+        } catch (Throwable ignored) {}
     }
 
     // ------------------------------------------------------------------ events

@@ -110,7 +110,23 @@ public final class BotManager {
         saveRoster();
         bots.clear();
         tickets.clear();
+        ticketCentre.clear();
         server = null;
+    }
+
+    /** Releases chunk tickets bound to an unloading dimension so world references cannot leak across dim switches. */
+    public void onDimensionUnload(World unloaded) {
+        if (unloaded == null) return;
+        Iterator<Map.Entry<UUID, ForgeChunkManager.Ticket>> it = tickets.entrySet().iterator();
+        while (it.hasNext()) {
+            Map.Entry<UUID, ForgeChunkManager.Ticket> en = it.next();
+            ForgeChunkManager.Ticket t = en.getValue();
+            if (t != null && t.world == unloaded) {
+                try { ForgeChunkManager.releaseTicket(t); } catch (Throwable ignored) {}
+                ticketCentre.remove(en.getKey());
+                it.remove();
+            }
+        }
     }
 
     // ------------------------------------------------------------------ spawning
