@@ -19,10 +19,12 @@ public final class BetaPTKeys {
     /** Steps through the presets: Off (Minecraft's renderer), Beta, Faithful, Realistic, Cinematic. */
     public static final KeyBinding PRESET = new KeyBinding("Path tracer preset", Keyboard.KEY_F4, CAT);
     /** Photo mode (when switched on in Path Tracer > Effects > Photo, time-lapse...): pause and add up a noise-free still. */
-    public static final KeyBinding PHOTO = new KeyBinding("Path tracer photo mode", Keyboard.KEY_F8, CAT);
+    public static final KeyBinding PHOTO = new KeyBinding("Path tracer photo mode", Keyboard.KEY_F9, CAT);
+    /** Cycle F5 third-person camera style (Centered / Shoulder Right / Shoulder Left), rebindable in Options > Controls. */
+    public static final KeyBinding F5_STYLE = new KeyBinding("F5 camera style", Keyboard.KEY_F8, CAT);
     /** Time-lapse (when switched on in Path Tracer > Effects > Photo, time-lapse...): a camera keyframe where you are. */
     public static final KeyBinding KEYFRAME = new KeyBinding("Path tracer time-lapse keyframe", Keyboard.KEY_NEXT, CAT);
-    public static final KeyBinding[] ALL = {TOGGLE, VIEW, DENOISER, LOOK, PRESET, PHOTO, KEYFRAME};
+    public static final KeyBinding[] ALL = {TOGGLE, VIEW, DENOISER, LOOK, PRESET, F5_STYLE, PHOTO, KEYFRAME};
 
     private static final int[] SPARE = {Keyboard.KEY_INSERT, Keyboard.KEY_F6, Keyboard.KEY_F12, Keyboard.KEY_END, Keyboard.KEY_PRIOR,
             Keyboard.KEY_NEXT, Keyboard.KEY_PAUSE, Keyboard.KEY_SCROLL, Keyboard.KEY_NUMPAD7, Keyboard.KEY_NUMPAD9};

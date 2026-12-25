@@ -33,6 +33,9 @@ public final class InvTweaks112 {
     private InvTweaks112() {}
 
     public static boolean enabled = true;
+    public static int maxCraftClicks = 64;
+    public static String deferInvTweaksMods = "inventorytweaks,invtweaks";
+    public static String deferMouseTweaksMods = "mousetweaks";
     private static boolean loaded = false;
     private static Boolean hasInvTweaksMod = null;
     private static Boolean hasMouseTweaksMod = null;
@@ -55,6 +58,11 @@ public final class InvTweaks112 {
             try (FileInputStream in = new FileInputStream(f)) { p.load(in); } catch (Exception ignored) {}
         }
         enabled = Boolean.parseBoolean(p.getProperty("enabled", "true").trim());
+        try { maxCraftClicks = Math.max(1, Math.min(256, Integer.parseInt(p.getProperty("maxCraftClicks", "64").trim()))); } catch (Exception ignored) {}
+        deferInvTweaksMods = p.getProperty("deferInvTweaksMods", deferInvTweaksMods).trim();
+        deferMouseTweaksMods = p.getProperty("deferMouseTweaksMods", deferMouseTweaksMods).trim();
+        hasInvTweaksMod = null;
+        hasMouseTweaksMod = null;
         save();
     }
 
@@ -62,6 +70,9 @@ public final class InvTweaks112 {
         File f = new File(cfgDir(), "inventorycontrols.properties");
         Properties p = new Properties();
         p.setProperty("enabled", "" + enabled);
+        p.setProperty("maxCraftClicks", "" + maxCraftClicks);
+        p.setProperty("deferInvTweaksMods", deferInvTweaksMods);
+        p.setProperty("deferMouseTweaksMods", deferMouseTweaksMods);
         if (f.getParentFile() != null) f.getParentFile().mkdirs();
         try (FileOutputStream out = new FileOutputStream(f)) {
             p.store(out, "Inventory Tweaks QoL controls (enabled by default; toggle in Path Tracer > Effects)");
@@ -90,13 +101,22 @@ public final class InvTweaks112 {
         } catch (Throwable ignored) {}
     }
 
+    private static boolean anyModLoaded(String csv) {
+        if (csv == null || csv.isEmpty()) return false;
+        for (String id : csv.split(",")) {
+            String t = id.trim();
+            if (!t.isEmpty() && Loader.isModLoaded(t)) return true;
+        }
+        return false;
+    }
+
     private static boolean invTweaksModLoaded() {
-        if (hasInvTweaksMod == null) hasInvTweaksMod = Loader.isModLoaded("inventorytweaks");
+        if (hasInvTweaksMod == null) hasInvTweaksMod = anyModLoaded(deferInvTweaksMods);
         return hasInvTweaksMod;
     }
 
     private static boolean mouseTweaksModLoaded() {
-        if (hasMouseTweaksMod == null) hasMouseTweaksMod = Loader.isModLoaded("mousetweaks");
+        if (hasMouseTweaksMod == null) hasMouseTweaksMod = anyModLoaded(deferMouseTweaksMods);
         return hasMouseTweaksMod;
     }
 
@@ -167,7 +187,7 @@ public final class InvTweaks112 {
         if (first.isEmpty()) return;
         int maxStack = first.getMaxStackSize();
         int crafted = 0;
-        for (int i = 0; i < 64 && crafted < maxStack; i++) {
+        for (int i = 0; i < maxCraftClicks && crafted < maxStack; i++) {
             ItemStack cur = resultSlot.getStack();
             if (cur.isEmpty() || cur.getItem() != first.getItem() || cur.getMetadata() != first.getMetadata()) break;
             if (crafted > 0 && crafted + cur.getCount() > maxStack) break;

@@ -55,9 +55,9 @@ public final class BotConfig {
     // optional local language model (chat wording only; everything else stays scripted)
     public static String llmMode = "auto";       // auto: on in single player, off on a dedicated server; on; off
     public static boolean llmAutoPull = true;    // ask Ollama to download the model if it's missing
-    public static String llmApi = "ollama";     // "ollama" (/api/chat) or "openai" (LM Studio, llama.cpp server: /v1/chat/completions)
-    public static String llmUrl = "http://localhost:11434";
-    public static String llmModel = "qwen3.5:4b";
+    public static String llmApi = envStr("BOT_MODEL_API", "ollama");     // "ollama" (/api/chat) or "openai" (LM Studio, llama.cpp server: /v1/chat/completions)
+    public static String llmUrl = envUrl("BOT_MODEL_URL", envUrl("OLLAMA_HOST", "http://localhost:11434"));
+    public static String llmModel = envStr("BOT_MODEL", "qwen3.5:4b");
     public static int llmTimeoutMs = 8000;
     public static int llmMaxPerMinute = 20;
     public static boolean pureAiMode = false;
@@ -67,7 +67,7 @@ public final class BotConfig {
     public static double microAiBossRange = 32.0;
     public static double microAiLongRange = 64.0;
     public static boolean allowNonOpSpectate = false;
-    public static String pureAiModel = "minecraft-qwen:0.8b";
+    public static String pureAiModel = envStr("BOT_PURE_AI_MODEL", "minecraft-qwen:0.8b");
     public static int pureAiIntervalTicks = 12;
 
     // dimensions
@@ -106,9 +106,21 @@ public final class BotConfig {
 
     // the model on a dedicated server (a Raspberry Pi, say)
     public static boolean serverLlm = false;
-    public static String serverLlmApi = "ollama";
-    public static String serverLlmUrl = "http://localhost:11434";
-    public static String serverLlmModel = "granite4.2:3b";
+    public static String serverLlmApi = envStr("BOT_SERVER_MODEL_API", "ollama");
+    public static String serverLlmUrl = envUrl("BOT_SERVER_MODEL_URL", envUrl("OLLAMA_HOST", "http://localhost:11434"));
+    public static String serverLlmModel = envStr("BOT_SERVER_MODEL", "granite4.2:3b");
+
+    private static String envStr(String key, String def) {
+        String v = System.getProperty(key);
+        if (v == null || v.trim().isEmpty()) v = System.getenv(key);
+        return (v != null && !v.trim().isEmpty()) ? v.trim() : def;
+    }
+
+    private static String envUrl(String key, String def) {
+        String v = envStr(key, "");
+        if (v.isEmpty()) return def;
+        return (v.startsWith("http://") || v.startsWith("https://")) ? v : ("http://" + v);
+    }
     public static int serverLlmTimeoutMs = 45000;
     public static int serverLlmMaxPerMinute = 8;
     public static int serverLlmPerPlayerPerMinute = 3;

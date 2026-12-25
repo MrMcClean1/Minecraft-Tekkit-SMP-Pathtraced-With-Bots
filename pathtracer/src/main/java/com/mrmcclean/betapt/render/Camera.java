@@ -29,10 +29,88 @@ public final class Camera {
      */
     private static final java.nio.FloatBuffer MV = org.lwjgl.BufferUtils.createFloatBuffer(16), PR = org.lwjgl.BufferUtils.createFloatBuffer(16);
 
-    /** 0 = Behind-the-Back (centered), 1 = Alpha 1.0.16 Shoulder Right, 2 = Shoulder Left. */
-    public static int thirdPersonStyle = 1;
-    public static float shoulderOffset = 0.85f;
-    public static void cycleThirdPersonStyle() { thirdPersonStyle = (thirdPersonStyle + 1) % 3; }
+    /** 0 = Behind-the-Back (centered), 1 = Shoulder Right, 2 = Shoulder Left. Persisted in config/camera.properties. */
+    public static int thirdPersonStyle = 0;
+    public static double centeredDistance = 4.0;
+    public static double shoulderDistance = 3.4;
+    public static float shoulderOffset = 0.55f;
+    public static float shoulderLiftY = 0.10f;
+    public static double wallClipPadding = 0.18;
+    public static boolean aimConvergenceEnabled = true;
+    public static double defaultAimDistance = 5.5;
+    public static double minAimDistance = 2.0;
+    public static double maxAimDistance = 16.0;
+    public static double aimConvergeSmoothing = 0.25;
+    private static boolean configLoaded = false;
+    private static java.io.File configFile = null;
+
+    public static void ensureConfigLoaded(net.minecraft.client.Minecraft mc) {
+        if (configLoaded) return;
+        configLoaded = true;
+        try {
+            java.io.File dir = new java.io.File(mc != null && mc.gameDir != null ? mc.gameDir : new java.io.File("."), "config");
+            configFile = new java.io.File(dir, "camera.properties");
+            if (configFile.isFile()) {
+                java.util.Properties p = new java.util.Properties();
+                try (java.io.FileInputStream in = new java.io.FileInputStream(configFile)) { p.load(in); }
+                thirdPersonStyle = Math.max(0, Math.min(2, parseInt(p, "f5Style", thirdPersonStyle)));
+                centeredDistance = clamp(parseDouble(p, "centeredDistance", centeredDistance), 1.0, 12.0);
+                shoulderDistance = clamp(parseDouble(p, "shoulderDistance", shoulderDistance), 1.0, 12.0);
+                shoulderOffset = (float) clamp(parseDouble(p, "shoulderOffset", shoulderOffset), 0.15, 1.5);
+                shoulderLiftY = (float) clamp(parseDouble(p, "shoulderLiftY", shoulderLiftY), -0.5, 1.0);
+                wallClipPadding = clamp(parseDouble(p, "wallClipPadding", wallClipPadding), 0.05, 0.5);
+                aimConvergenceEnabled = Boolean.parseBoolean(p.getProperty("aimConvergenceEnabled", Boolean.toString(aimConvergenceEnabled)).trim());
+                defaultAimDistance = clamp(parseDouble(p, "defaultAimDistance", defaultAimDistance), 1.5, 32.0);
+                minAimDistance = clamp(parseDouble(p, "minAimDistance", minAimDistance), 0.5, 16.0);
+                maxAimDistance = clamp(parseDouble(p, "maxAimDistance", maxAimDistance), Math.max(2.0, minAimDistance), 64.0);
+                aimConvergeSmoothing = clamp(parseDouble(p, "aimConvergeSmoothing", aimConvergeSmoothing), 0.05, 1.0);
+            }
+            saveConfig();
+        } catch (Throwable ignored) {}
+    }
+
+    public static void saveConfig() {
+        if (configFile == null) return;
+        try {
+            if (configFile.getParentFile() != null) configFile.getParentFile().mkdirs();
+            java.util.Properties p = new java.util.Properties();
+            p.setProperty("f5Style", Integer.toString(thirdPersonStyle));
+            p.setProperty("centeredDistance", Double.toString(centeredDistance));
+            p.setProperty("shoulderDistance", Double.toString(shoulderDistance));
+            p.setProperty("shoulderOffset", Float.toString(shoulderOffset));
+            p.setProperty("shoulderLiftY", Float.toString(shoulderLiftY));
+            p.setProperty("wallClipPadding", Double.toString(wallClipPadding));
+            p.setProperty("aimConvergenceEnabled", Boolean.toString(aimConvergenceEnabled));
+            p.setProperty("defaultAimDistance", Double.toString(defaultAimDistance));
+            p.setProperty("minAimDistance", Double.toString(minAimDistance));
+            p.setProperty("maxAimDistance", Double.toString(maxAimDistance));
+            p.setProperty("aimConvergeSmoothing", Double.toString(aimConvergeSmoothing));
+            try (java.io.FileOutputStream out = new java.io.FileOutputStream(configFile)) {
+                p.store(out, "F5 Third-Person Camera Settings (f5Style: 0=Centered, 1=Shoulder Right, 2=Shoulder Left)");
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    public static void setThirdPersonStyle(int style) {
+        thirdPersonStyle = ((style % 3) + 3) % 3;
+        saveConfig();
+    }
+
+    public static void cycleThirdPersonStyle() {
+        setThirdPersonStyle(thirdPersonStyle + 1);
+    }
+
+    private static int parseInt(java.util.Properties p, String k, int def) {
+        try { return Integer.parseInt(p.getProperty(k, Integer.toString(def)).trim()); } catch (Exception e) { return def; }
+    }
+
+    private static double parseDouble(java.util.Properties p, String k, double def) {
+        try { return Double.parseDouble(p.getProperty(k, Double.toString(def)).trim()); } catch (Exception e) { return def; }
+    }
+
+    private static double clamp(double v, double lo, double hi) {
+        return Math.max(lo, Math.min(hi, v));
+    }
 
     public static Camera fromGl(Entity e, float tickDelta) {
         java.nio.FloatBuffer mv = MV, pr = PR;
@@ -57,13 +135,6 @@ public final class Camera {
         c.rx = (float) (r0[0] / l0); c.ry = (float) (r0[1] / l0); c.rz = (float) (r0[2] / l0);
         c.ux = (float) (r1[0] / l1); c.uy = (float) (r1[1] / l1); c.uz = (float) (r1[2] / l1);
         c.fx = (float) (-r2[0] / l2); c.fy = (float) (-r2[1] / l2); c.fz = (float) (-r2[2] / l2);
-        // Apply Alpha 1.0.16 Over-the-Shoulder side offset when in detached third-person (F5)
-        if (thirdPersonStyle != 0 && (ex * ex + ez * ez) > 1.2) {
-            float sign = (thirdPersonStyle == 1) ? 1.0f : -1.0f;
-            double off = sign * Math.max(0.3f, Math.min(1.5f, shoulderOffset));
-            c.x += c.rx * off;
-            c.z += c.rz * off;
-        }
         c.tanHalfFov = 1f / pr.get(5);
         EntityCapture.setView(m, e.lastTickPosX + (e.posX - e.lastTickPosX) * tickDelta, e.lastTickPosY + (e.posY - e.lastTickPosY) * tickDelta,
                 e.lastTickPosZ + (e.posZ - e.lastTickPosZ) * tickDelta);
