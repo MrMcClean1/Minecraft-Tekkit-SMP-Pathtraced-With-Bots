@@ -47,6 +47,17 @@ public class CommandBot extends CommandBase {
         return admin(server, s) || BotConfig.allowNonOpSpectate;
     }
 
+    public static void restoreOnLogout(net.minecraft.entity.player.EntityPlayer player) {
+        if (!(player instanceof EntityPlayerMP)) return;
+        EntityPlayerMP p = (EntityPlayerMP) player;
+        double[] ret = SPECTATE_RETURN.remove(p.getUniqueID());
+        net.minecraft.world.GameType gm = SPECTATE_MODE.remove(p.getUniqueID());
+        if (ret != null) {
+            p.setPositionAndRotation(ret[0], ret[1], ret[2], (float) ret[3], (float) ret[4]);
+            p.setGameType(gm != null ? gm : net.minecraft.world.GameType.SURVIVAL);
+        }
+    }
+
     static void msg(ICommandSender s, String t) { s.sendMessage(new TextComponentString(t)); }
 
     @Override
@@ -147,6 +158,7 @@ public class CommandBot extends CommandBase {
                 }
                 Bot b = target.equals("next") ? (m.all().isEmpty() ? null : m.all().iterator().next()) : m.byName(a[1]);
                 if (b == null || b.entity == null) { msg(s, "[Spectate] Bot not found; staying in Free World Spectator mode (/bot return to exit)."); return; }
+                if (p.dimension != b.entity.dimension) { msg(s, "[Spectate] " + b.name + " is in dimension " + b.entity.dimension + "; move to that dimension first or fly freely (/bot return to exit)."); return; }
                 double rad = Math.toRadians(b.entity.rotationYaw);
                 double rightX = -Math.cos(rad), rightZ = -Math.sin(rad);
                 p.connection.setPlayerLocation(b.entity.posX + Math.sin(rad) * 3.0 + rightX * 0.9, b.entity.posY + 2.0, b.entity.posZ - Math.cos(rad) * 3.0 + rightZ * 0.9, b.entity.rotationYaw, 18f);

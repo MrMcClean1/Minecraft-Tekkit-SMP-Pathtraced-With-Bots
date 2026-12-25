@@ -247,7 +247,10 @@ public class TekkitBots {
     }
 
     @SubscribeEvent
-    public void onLogout(PlayerEvent.PlayerLoggedOutEvent e) { com.mrmcclean.tekkitbots.quest.QuestNet.loggedOut(e.player); }
+    public void onLogout(PlayerEvent.PlayerLoggedOutEvent e) {
+        com.mrmcclean.tekkitbots.cmd.CommandBot.restoreOnLogout(e.player);
+        com.mrmcclean.tekkitbots.quest.QuestNet.loggedOut(e.player);
+    }
 
     @SubscribeEvent
     public void onLogin(PlayerEvent.PlayerLoggedInEvent e) {
