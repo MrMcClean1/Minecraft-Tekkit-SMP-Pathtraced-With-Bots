@@ -17,7 +17,8 @@
     "TessellatorMixin",
     "GlStateManagerMixin",
     "MouseHelperMixin",
-    "GuiScreenMixin"
+    "GuiScreenMixin",
+    "F5CameraAlignMixin"
   ],
   "injectors": {
     "defaultRequire": 1
