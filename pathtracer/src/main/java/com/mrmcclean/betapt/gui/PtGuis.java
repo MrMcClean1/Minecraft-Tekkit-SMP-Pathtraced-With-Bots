@@ -24,9 +24,14 @@ public final class PtGuis implements IModGuiFactory {
         GuiScreen g = e.getGui();
         GuiButton done = null;
         for (GuiButton b : e.getButtonList()) if (b.id == 200) done = b;
-        int y = done != null ? done.y : g.height - 27;
-        if (done != null) { done.x = g.width / 2 - 155; done.width = 150; }
-        e.getButtonList().add(new GuiButton(BUTTON_ID, g.width / 2 + 5, y, 150, 20, "Path Tracer..."));
+        UiLayout l = new UiLayout(g.width, g.height, 1, false, false);
+        int y = done != null ? done.y : (g.height - 26);
+        int h = done != null ? done.height : 20;
+        if (done != null) {
+            done.x = l.colX(0, 2);
+            done.width = l.colW(0, 2);
+        }
+        e.getButtonList().add(new PtButton(BUTTON_ID, l.colX(1, 2), y, l.colW(1, 2), h, "Path Tracer..."));
     }
 
     @SubscribeEvent

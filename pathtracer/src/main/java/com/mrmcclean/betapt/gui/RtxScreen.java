@@ -15,18 +15,24 @@ public class RtxScreen extends GuiScreen {
 
     public RtxScreen(GuiScreen parent) { this.parent = parent; }
 
+    private UiLayout layout;
+
     @Override
     public void initGui() {
-        int left = this.width / 2 - 155, right = this.width / 2 + 5, top = this.height / 6;
+        UiLayout l = this.layout = new UiLayout(this.width, this.height, 7, true, false);
+        int c0x = l.colX(0, 2), c0w = l.colW(0, 2);
+        int c1x = l.colX(1, 2), c1w = l.colW(1, 2);
+        int bh = l.btnH;
         this.buttonList.clear();
-        this.buttonList.add(new GuiButton(1, left, top, 150, 20, text(1)));
-        this.buttonList.add(new GuiButton(2, right, top, 150, 20, text(2)));
-        this.buttonList.add(new GuiButton(3, left, top + 24, 150, 20, text(3)));
-        this.buttonList.add(new GuiButton(4, right, top + 24, 150, 20, text(4)));
-        this.buttonList.add(new GuiButton(5, left, top + 48, 150, 20, text(5)));
-        this.buttonList.add(new GuiButton(6, right, top + 48, 150, 20, text(6)));
-        this.buttonList.add(new GuiButton(7, left, top + 72, 150, 20, text(7)));
-        this.buttonList.add(new GuiButton(200, this.width / 2 - 100, top + 156, 200, 20, "Done"));
+        this.buttonList.add(new PtButton(1, c0x, l.rowY(0), c0w, bh, text(1)));
+        this.buttonList.add(new PtButton(2, c1x, l.rowY(0), c1w, bh, text(2)));
+        this.buttonList.add(new PtButton(3, c0x, l.rowY(1), c0w, bh, text(3)));
+        this.buttonList.add(new PtButton(4, c1x, l.rowY(1), c1w, bh, text(4)));
+        this.buttonList.add(new PtButton(5, c0x, l.rowY(2), c0w, bh, text(5)));
+        this.buttonList.add(new PtButton(6, c1x, l.rowY(2), c1w, bh, text(6)));
+        this.buttonList.add(new PtButton(7, c0x, l.rowY(3), c0w, bh, text(7)));
+        int dw = l.centerW(200);
+        this.buttonList.add(new PtButton(200, l.centerX(dw), l.rowY(6), dw, bh, "Done"));
     }
 
     private static String onOff(boolean b) { return b ? "ON" : "OFF"; }
@@ -91,26 +97,29 @@ public class RtxScreen extends GuiScreen {
     @Override
     public void drawScreen(int mouseX, int mouseY, float delta) {
         this.drawDefaultBackground();
-        int top = this.height / 6;
-        if (top - 20 >= 2) this.drawCenteredString(this.fontRenderer, "NVIDIA RTX", this.width / 2, top - 20, 0xFFFFFF);
+        UiLayout l = this.layout != null ? this.layout : new UiLayout(this.width, this.height, 7, true, false);
+        this.drawCenteredString(this.fontRenderer, "NVIDIA RTX", this.width / 2, l.titleY, 0xFFFFFF);
         int hovered = 0;
         for (Object o : this.buttonList) {
             GuiButton w = (GuiButton) o;
-            if (w.id >= 1 && w.id <= 7 && mouseX >= w.x && mouseY >= w.y && mouseX < w.x + 150 && mouseY < w.y + 20) hovered = w.id;
+            if (w.id >= 1 && w.id <= 7 && mouseX >= w.x && mouseY >= w.y && mouseX < w.x + w.width && mouseY < w.y + w.height) hovered = w.id;
         }
         String status = VkBridge.nvStatus.isEmpty() ? "Status shows once the Vulkan tracer runs (Hardware RT: ON)." : VkBridge.nvStatus;
-        this.drawCenteredString(this.fontRenderer, hovered > 0 ? HELP[hovered] : "", this.width / 2, top + 102, 0xA0A0A0);
-        // the status can be long: split it over lines that fit
+        int infoTop = l.rowY(4);
+        int maxInfoY = l.rowY(6) - 10;
+        this.drawCenteredString(this.fontRenderer, hovered > 0 ? HELP[hovered] : "", this.width / 2, infoTop, 0xA0A0A0);
         java.util.List<String> lines = new java.util.ArrayList<>();
         StringBuilder line = new StringBuilder();
-        int maxChars = Math.max(20, (this.width - 20) / 6); // about 6 pixels a letter
+        int maxChars = Math.max(20, (this.width - 20) / 6);
         for (String word : status.split(" ")) {
             if (line.length() > 0 && line.length() + 1 + word.length() > maxChars) { lines.add(line.toString()); line.setLength(0); }
             line.append(line.length() > 0 ? " " : "").append(word);
         }
         lines.add(line.toString());
-        for (int i = 0; i < Math.min(3, lines.size()); i++)
-            this.drawCenteredString(this.fontRenderer, lines.get(i), this.width / 2, top + 116 + i * 11, 0x80FF80);
+        for (int i = 0; i < Math.min(3, lines.size()); i++) {
+            int ly = infoTop + 12 + i * 10;
+            if (ly <= maxInfoY) this.drawCenteredString(this.fontRenderer, lines.get(i), this.width / 2, ly, 0x80FF80);
+        }
         super.drawScreen(mouseX, mouseY, delta);
     }
 }
